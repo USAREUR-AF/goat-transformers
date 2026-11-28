@@ -57,6 +57,7 @@ vectors, and the same change in the other six engines.
 | XML namespaces and prefixes | documents whose elements carry a prefix | Designed |
 | Text and value forms | a time with no fraction at a whole second and three digits otherwise; a scaled value rounded to the decimal places its source states; UTF-8 text in a binary field | Built, seven engines (spec 0.55) |
 | Output conditions | a JSON member written as `null` when its key is absent; a protobuf scalar left out at its proto3 default; a value refused outside a range, or wrapped into it; an absent-value sentinel given as a range | Built, seven engines (spec 0.56) |
+| Degrees, minutes and a hemisphere letter in one text field | `dmh:<d>:<u>:<f>:<PN>:<c>` on `text`: degrees and minutes, or degrees, minutes and seconds, with an optional fraction, the hemisphere letter and a checksum digit (required, optional or none) in one field or column | Built, seven engines (spec 0.104) |
 
 The Designed rows come from generating packs for whole public catalogs
 (MAVLink, NMEA 2000, Mode S, Remote ID) and from the comparisons in
