@@ -15,7 +15,8 @@ option `stop <code>` and `bit_order msb-lsb`, the load rules of the
 `inner <format> [partial]` line of 0.34, the part lines of 0.64,
 `part:<sep>:<n>`, `unlisted` and `const ... part`, the transforms of 0.55:
 `iso8601_si`, the decimal places of `uscale` and `sscale`, `utf8` on bits, and the
-options of 0.56: `null`, `implicit`, `range` and range sentinels) and
+options of 0.56: `null`, `implicit`, `range` and range sentinels, and the
+`dmh` transform of 0.104) and
 imports no engine, so a generator
 stays independent of the engines it writes packs for.
 
@@ -85,7 +86,8 @@ PROTOBUF_TRANSFORMS = {"pstring": "string", "pvarint": "int", "psint": "int",
                        "pdouble": "float", "pfloat": "float"}
 # 0.10 "Transforms for `text`": `int:<w>` is `int` with a parameter; `dec`,
 # `dm`, `hms` and `hms_dmy` are valid on this wire only.
-RECORD_TRANSFORMS = dict(TEXT_TRANSFORMS, dec="float", dm="float", hms="float", hms_dmy="int")
+RECORD_TRANSFORMS = dict(TEXT_TRANSFORMS, dec="float", dm="float", hms="float", hms_dmy="int",
+                         dmh="float")   # dmh: engine-spec 0.104
 del RECORD_TRANSFORMS["iso8601_short"]   # 0.18 ruling 21: xml, json and geojson only
 del RECORD_TRANSFORMS["iso8601_si"]      # 0.55, the same wires
 PAIR_TRANSFORMS = ("dm", "hms_dmy")
@@ -1669,6 +1671,11 @@ class _Loader:
                   and targs[2][0] != targs[2][1])
         elif name in ("hms", "hms_dmy"):
             ok = len(targs) == 1 and number(targs[0], 0, 3)
+        elif name == "dmh":   # 0.104
+            ok = (len(targs) == 5 and number(targs[0], 1, 3) and targs[1] in ("m", "s")
+                  and number(targs[2], 0, 9) and len(targs[3]) == 2
+                  and all("A" <= c <= "Z" for c in targs[3]) and targs[3][0] != targs[3][1]
+                  and targs[4] in ("sum", "opt", "none"))
         else:
             ok = not targs
         if not ok:

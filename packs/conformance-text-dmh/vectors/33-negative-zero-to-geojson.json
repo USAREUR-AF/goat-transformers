@@ -1,0 +1,15 @@
+{
+  "name": "negative-zero-to-geojson",
+  "from": "conformance-text-dmh",
+  "to": "geojson",
+  "input": "M/0000S0/00000W0",
+  "expect": "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,0]},\"properties\":{}}",
+  "model": {
+    "@kind": "m",
+    "probe.s1": "M",
+    "lat": "0",
+    "lon": "0"
+  },
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): ruling 5: -0; ruling 3 of 0.1.1: negative zero is written 0."
+}

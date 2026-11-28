@@ -1,0 +1,12 @@
+{
+  "name": "dmh-08-degrees-do-not-fit-into-s",
+  "from": "geojson",
+  "to": "conformance-text-dmh",
+  "input": "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[1000,10]},\"properties\":{}}",
+  "context": {
+    "probe.s1": "S"
+  },
+  "expect_error": "transform-encode",
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): conversion from geojson; the context gives probe.s1, which selects the kind by its requires (0.6, 0.20). lon 1000 has degrees 1000, more than d = 3 digits."
+}

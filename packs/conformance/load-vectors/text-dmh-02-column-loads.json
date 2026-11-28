@@ -1,0 +1,7 @@
+{
+  "name": "text-dmh-02-column-loads",
+  "models": [
+    "module core\nversion 0.1.0\ndistribution public\nsource \"probe\"\nkey uid string -\nkey lat float deg\nkey lon float deg\n"
+  ],
+  "pack": "format probe\nversion 0.104.0\ndistribution public\nsource \"probe\"\nwire text\nfield lat 0:0:12 dmh:2:s:2:NS:opt\nfield lon 0:12:13 dmh:3:s:2:EW:none\n"
+}

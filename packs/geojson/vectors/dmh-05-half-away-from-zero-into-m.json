@@ -1,0 +1,12 @@
+{
+  "name": "dmh-05-half-away-from-zero-into-m",
+  "from": "geojson",
+  "to": "conformance-text-dmh",
+  "input": "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[-20.375,-10.375]},\"properties\":{}}",
+  "context": {
+    "probe.s1": "M"
+  },
+  "expect": "M/1023S6/02023W7",
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): conversion from geojson; the context gives probe.s1, which selects the kind by its requires (0.6, 0.20). 10.375*60 = 622.5 and 20.375*60 = 1222.5 exactly; half away from zero gives 623 and 1223 (half to even would give 622 and 1222)."
+}

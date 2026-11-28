@@ -1,0 +1,15 @@
+{
+  "name": "minutes-fifty-nine-with-fraction",
+  "from": "conformance-text-dmh",
+  "to": "conformance-text-dmh",
+  "input": "M/4859.99999999999999999N9/01131E6",
+  "expect": "M/4900N3/01131E6",
+  "model": {
+    "@kind": "m",
+    "probe.s1": "M",
+    "lat": "49",
+    "lon": "11.516666666666667"
+  },
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): ruling 15 of 0.10: 59 is accepted; the double nearest 59.99999999999999999 is 60.0, 48 + 60/60 = 49 -> 4900N3; input checksum 4+8+5+9+9*17 = 179 -> 9."
+}

@@ -1,0 +1,8 @@
+{
+  "name": "text-dmh-03-on-json",
+  "models": [
+    "module core\nversion 0.1.0\ndistribution public\nsource \"probe\"\nkey uid string -\nkey lat float deg\nkey lon float deg\n"
+  ],
+  "pack": "format probe\nversion 0.104.0\ndistribution public\nsource \"probe\"\nwire json\nfield lat lat dmh:2:m:0:NS:sum\n",
+  "expect_error": "bad-directive"
+}

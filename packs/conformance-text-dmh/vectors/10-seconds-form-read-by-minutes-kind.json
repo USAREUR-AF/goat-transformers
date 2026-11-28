@@ -1,0 +1,15 @@
+{
+  "name": "seconds-form-read-by-minutes-kind",
+  "from": "conformance-text-dmh",
+  "to": "conformance-text-dmh",
+  "input": "M/480731N3/0113029E6",
+  "expect": "M/4808N0/01130E5",
+  "model": {
+    "@kind": "m",
+    "probe.s1": "M",
+    "lat": "48.125277777777775",
+    "lon": "11.508055555555556"
+  },
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): ruling 1; 48 + (420 + 31)/3600, n = round(|x|*60) = round(2887.516..) = 2888 -> 4808N0; 11 + (1800 + 29)/3600, n = round(690.48..) = 690 -> 01130E5."
+}

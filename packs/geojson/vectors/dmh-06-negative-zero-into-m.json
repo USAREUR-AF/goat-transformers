@@ -1,0 +1,12 @@
+{
+  "name": "dmh-06-negative-zero-into-m",
+  "from": "geojson",
+  "to": "conformance-text-dmh",
+  "input": "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[0,-0.0]},\"properties\":{}}",
+  "context": {
+    "probe.s1": "M"
+  },
+  "expect": "M/0000N0/00000E0",
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): conversion from geojson; the context gives probe.s1, which selects the kind by its requires (0.6, 0.20). ruling 5: -0.0 (2b of 0.11) has n = 0, so the first letter N is written."
+}

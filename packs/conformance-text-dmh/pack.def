@@ -1,0 +1,45 @@
+# Conformance probe pack for `dmh` (spec 0.104). Public. A record with `/`
+# between fields; field 0 names the kind and is also probe.s1, so a
+# conversion from another format chooses the kind by context. Exercises both
+# forms, the three checksum modes, one digit of degrees, columns, carries,
+# a degree overflow and negative zero.
+format        conformance-text-dmh
+version       0.104.0
+distribution  public
+source        "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+uses          probe
+wire          text
+delimiter     /
+
+field    probe.s1     0       string
+
+kind     m
+when     0            M
+requires probe.s1=M
+field    lat          1       dmh:2:m:0:NS:sum
+field    lon          2       dmh:3:m:0:EW:sum
+
+kind     s
+when     0            S
+requires probe.s1=S
+field    lat          1       dmh:2:s:2:NS:sum
+field    lon          2       dmh:3:s:2:EW:sum
+
+kind     o
+when     0            O
+requires probe.s1=O
+field    lat          1       dmh:2:m:3:NS:opt
+field    lon          2       dmh:3:m:3:EW:opt
+
+kind     n
+when     0            N
+requires probe.s1=N
+field    lat          1       dmh:2:s:0:NS:none
+field    lon          2       dmh:3:s:0:EW:none
+field    probe.a      3       dmh:1:m:1:PQ:none   optional
+
+kind     c
+when     0            C
+requires probe.s1=C
+field    lat          1:0:12  dmh:2:s:1:NS:sum
+field    lon          1:12:13 dmh:3:s:1:EW:sum

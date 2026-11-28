@@ -1,0 +1,15 @@
+{
+  "name": "zero-south-is-negative-zero-written-north",
+  "from": "conformance-text-dmh",
+  "to": "conformance-text-dmh",
+  "input": "M/0000S0/00000W0",
+  "expect": "M/0000N0/00000E0",
+  "model": {
+    "@kind": "m",
+    "probe.s1": "M",
+    "lat": "0",
+    "lon": "0"
+  },
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): ruling 5: all zero with S decodes as -0; encode of -0 has n = 0 and writes the first letter."
+}

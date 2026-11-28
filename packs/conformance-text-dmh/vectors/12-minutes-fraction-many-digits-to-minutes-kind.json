@@ -1,0 +1,15 @@
+{
+  "name": "minutes-fraction-many-digits-to-minutes-kind",
+  "from": "conformance-text-dmh",
+  "to": "conformance-text-dmh",
+  "input": "M/4807.987654321N4/01131.5E1",
+  "expect": "M/4808N0/01132E7",
+  "model": {
+    "@kind": "m",
+    "probe.s1": "M",
+    "lat": "48.13312757201667",
+    "lon": "11.525"
+  },
+  "source": "constructed; derived by tools/gen/conformance-dmh-vectors.py from spec/engine-spec.md Versions 0.10 and 0.104 (Python standard library, no engine run)",
+  "reference": "spec/engine-spec.md Version 0.104 (dmh): ruling 2: checksum 4+8+0+7+9+8+7+6+5+4+3+2+1 = 64 -> 4, 0+1+1+3+1+5 = 11 -> 1; minutes 7.98.. round to 8; 31.5 minutes: n = round(691.5) = 692 (half away from zero)."
+}

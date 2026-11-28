@@ -20,6 +20,7 @@ SCRIPTS = (
     "conformance-charset-vectors.py",
     "conformance-cond-vectors.py",
     "conformance-derive16-vectors.py",
+    "conformance-dmh-vectors.py",
     "conformance-emptygroup-vectors.py",
     "conformance-extents-vectors.py",
     "conformance-gates-vectors.py",

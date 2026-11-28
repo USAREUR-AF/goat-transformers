@@ -7801,3 +7801,120 @@ mapped keys, right after the `key-type-mismatch` check of the same line.
 
 Stated, not yet pinned by a vector: a submessage holding only fields that
 `implicit` leaves out, without a `when … present`.
+
+# Version 0.104: degrees, minutes and a hemisphere letter in one text field
+
+Status: Written. `dm` (0.10) reads a latitude or longitude whose hemisphere
+letter is a second field. Several line-oriented military and maritime text
+formats write the number and the letter in one field, often with seconds,
+and some follow the letter with a checksum digit: `4807N9` (48°07′ N, digit
+sum 19, checksum 9) and `480712.34N9` (48°07′12.34″ N). This version reads
+and writes that field.
+
+```
+field  <key> <locator> dmh:<d>:<u>:<f>:<PN>:<c>
+```
+
+Valid on `text` only, on a field or a column (`bad-directive` elsewhere,
+and on a pair). It yields `float`.
+
+| Parameter | Values |
+|---|---|
+| `<d>` | 1 to 3: the number of digits of degrees |
+| `<u>` | `m` or `s`: encode writes minutes (`m`), or minutes and seconds (`s`) |
+| `<f>` | 0 to 9: the fraction digits encode writes after the last unit |
+| `<PN>` | two different letters `A` to `Z`: the first for a value of 0 or more, the second for a negative value (`NS`, `EW`) |
+| `<c>` | `sum`, `opt` or `none`: the checksum digit after the letter is required, optional or not allowed |
+
+Below, `P` and `N` stand for the first and the second letter of `<PN>`.
+
+## Decode
+
+The text has this shape, else `transform-decode`:
+
+1. `d + 2` or `d + 4` digits: the degrees (`d` digits), the minutes (two
+   digits) and, when there are `d + 4`, the seconds (two digits). This is
+   the **minutes form** or the **seconds form**, whatever `<u>` is.
+2. Optionally `.` and one or more digits: the fraction of the last unit.
+3. One letter, `P` or `N` of the parameters (case counts).
+4. With `sum`, exactly one digit; with `opt`, one digit or none; with
+   `none`, nothing. Nothing else follows.
+
+Minutes of 60 or more, or seconds of 60 or more, compared as the two-digit
+integers before any fraction (ruling 15 of 0.10), are `transform-decode`.
+
+The **checksum** is the sum of every digit before the letter (degrees,
+minutes, seconds and fraction digits; not the `.`), modulo 10. A checksum
+digit that differs from it is `transform-decode`.
+
+The value, in doubles:
+
+- minutes form: `degrees + minutes / 60`, where `minutes` is the double
+  nearest the decimal of the minutes digits with their fraction (as `dm`);
+- seconds form: `degrees + (60 × mm + seconds) / 3600`, where `mm` is the
+  integer of the two minute digits, `60 × mm` is exact, and `seconds` is the
+  double nearest the decimal of the seconds digits with their fraction; the
+  sum is one double addition, then the division, then the addition of the
+  degrees.
+
+The value is negated for `N`.
+
+## Encode
+
+The value `x` must be finite, else `transform-encode`. With `p = 10^f`:
+
+- `m` (minutes form): `n = round(|x| × 60 × p)`; the degrees are
+  `n div (60 × p)`, the minutes `(n mod (60 × p)) div p`, the fraction
+  `n mod p`;
+- `s` (seconds form): `n = round(|x| × 3600 × p)`; the degrees are
+  `n div (3600 × p)`, with `r = n mod (3600 × p)` the minutes
+  `r div (60 × p)`, the seconds `(r mod (60 × p)) div p`, the fraction
+  `r mod p`.
+
+The products are computed in doubles from left to right and `round` is half
+away from zero (rule 2 of the 0.10 transforms); an `n` of 2^53 or more is
+`transform-encode`. The text is the degrees as `d` digits, the minutes as two
+digits, in the seconds form the seconds as two digits, then, when `f` is not
+0, `.` and the fraction as `f` digits; then the letter `N` when `x < 0` and
+`n > 0`, else `P`; then, with `sum` and `opt`, the checksum digit of the text
+before the letter. Degrees that do not fit `d` digits are `transform-encode`.
+
+## Load errors
+
+`bad-directive`: `dmh` on another wire, on a pair, with a parameter outside
+the table, with fewer or more than five parameters, or with two equal
+letters.
+
+## Rulings for 0.104
+
+1. **Both forms decode.** The number of digits before the `.` (or before the
+   letter, without one) decides the form: `d + 2` minutes, `d + 4` seconds,
+   any other number `transform-decode`. `<u>` and `<f>` are for encode only,
+   as `<f>` of `dm` is.
+2. **What the checksum counts.** Digits only, the fraction digits included:
+   `480712.34N9` has 4+8+0+7+1+2+3+4 = 29, checksum 9; `01131E6` has 6. The
+   letter and the `.` are not counted.
+3. **`opt`.** A text that ends with the letter has no checksum and decodes;
+   one that ends with a digit after the letter is checked. Encode writes the
+   checksum with `opt` as with `sum`.
+4. **No range of degrees.** Decode reads any degrees of `d` digits:
+   `9100N0` with `dmh:2:m:0:NS:sum` is 91. A pack that needs 90 or 180 as a
+   limit states it elsewhere.
+5. **Zero.** All digits zero with `N` decodes as −0 (the negation of 0), as
+   `dm` does. Encode of 0 and of −0 writes the first letter, since `n` is 0.
+6. **A carry.** Rounding happens once, on `n`, so a value whose seconds round
+   to 60 carries into the minutes and the degrees: 30.999999999 with
+   `dmh:2:s:0:NS:none` writes `310000N`.
+7. **Columns.** `dmh` is not one of the numeric transforms of 0.10: a column
+   is read with its trailing spaces removed, and written padded with spaces
+   on the right.
+8. **Same-format round trip.** A text converts to itself unchanged when it
+   is in the form encode writes: the form of `<u>`, `f` fraction digits, the
+   checksum digit with `sum` and `opt`.
+9. **Fraction digits on decode** are one or more, any number; the decimal is
+   read as the double nearest it.
+
+### Stated, not yet pinned by a vector
+
+10. Ruling 5 for decode: a negative zero cannot be told from 0 in a model
+    value or in the output of the probe packs.
