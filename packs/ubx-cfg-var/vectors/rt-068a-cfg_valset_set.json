@@ -1,0 +1,11 @@
+{
+  "name": "ubx-cfg-var-roundtrip-cfg_valset_set",
+  "from": "ubx-cfg-var",
+  "to": "ubx-cfg-var",
+  "input": "b562068a0600480503291df2",
+  "expect": "b562068a0600480503291df2",
+  "model": {
+    "@kind": "cfg_valset_set",
+    "ubxcfg.cfg_valset_set_data.#": "2"
+  }
+}

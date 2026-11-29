@@ -5,7 +5,7 @@
     "ubx-"
   ],
   "members": {
-    "pattern": "^ubx-(.+)$",
+    "pattern": "^ubx-(.+?)(?:-var)?$",
     "label": "{n} message classes",
     "list": false
   }

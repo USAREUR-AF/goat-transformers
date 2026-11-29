@@ -1,0 +1,11 @@
+{
+  "name": "ubx-cfg-var-roundtrip-cfg_rinv",
+  "from": "ubx-cfg-var",
+  "to": "ubx-cfg-var",
+  "input": "b5620634030002d3a8",
+  "expect": "b5620634030002d3a8",
+  "model": {
+    "@kind": "cfg_rinv",
+    "ubxcfg.cfg_rinv_data.#": "2"
+  }
+}

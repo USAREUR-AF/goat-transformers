@@ -1,0 +1,11 @@
+{
+  "name": "ubx-log-var-roundtrip-log_string_set",
+  "from": "ubx-log-var",
+  "to": "ubx-log-var",
+  "input": "b56221040200ae83",
+  "expect": "b56221040200ae83",
+  "model": {
+    "@kind": "log_string_set",
+    "ubxlog.log_string_set_byte.#": "2"
+  }
+}

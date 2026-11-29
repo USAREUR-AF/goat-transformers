@@ -1,0 +1,11 @@
+{
+  "name": "ubx-rxm-var-roundtrip-rxm_meas20",
+  "from": "ubx-rxm-var",
+  "to": "ubx-rxm-var",
+  "input": "b56202840200bf94",
+  "expect": "b56202840200bf94",
+  "model": {
+    "@kind": "rxm_meas20",
+    "ubxrxm.rxm_meas20_pay.#": "2"
+  }
+}

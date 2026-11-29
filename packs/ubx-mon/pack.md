@@ -97,14 +97,14 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 3 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-mon-var`.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| MON-PT2 | GET | 0x0A 0x2B | a group repeated by field `numRfChn` |
 | MON-RF-V0 | GET | 0x0A 0x38 | the same class and id as kind `mon_rf`, both counted groups |
-| MON-SPT | GET | 0x0A 0x2F | a group repeated by field `numSensor` |
-| MON-VER | GET | 0x0A 0x04 | a group repeated to the end of the payload |
 | MON-COMMS | POLL | 0x0A 0x36 | an empty payload: a kind needs at least one field |
 | MON-GNSS | POLL | 0x0A 0x28 | an empty payload: a kind needs at least one field |
 | MON-HW | POLL | 0x0A 0x09 | an empty payload: a kind needs at least one field |
@@ -121,11 +121,6 @@ Definitions with no kind:
 | MON-SPAN | POLL | 0x0A 0x31 | an empty payload: a kind needs at least one field |
 | MON-TXBUF | POLL | 0x0A 0x08 | an empty payload: a kind needs at least one field |
 | MON-VER | POLL | 0x0A 0x04 | an empty payload: a kind needs at least one field |
-
-3 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
 
 1 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

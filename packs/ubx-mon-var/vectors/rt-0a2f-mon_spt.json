@@ -1,0 +1,12 @@
+{
+  "name": "ubx-mon-var-roundtrip-mon_spt",
+  "from": "ubx-mon-var",
+  "to": "ubx-mon-var",
+  "input": "b5620a2f24009702021c6c431af14118efc66ce343371a8bf1dec832422741e6183aef8dc6e19d352513",
+  "expect": "b5620a2f24009702021c6c431af14118efc66ce343371a8bf1dec832422741e6183aef8dc6e19d352513",
+  "model": {
+    "@kind": "mon_spt",
+    "ubxmon.mon_spt_sensor.#": "2",
+    "ubxmon.mon_spt_res.#": "2"
+  }
+}

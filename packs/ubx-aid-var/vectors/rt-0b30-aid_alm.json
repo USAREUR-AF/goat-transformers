@@ -1,0 +1,11 @@
+{
+  "name": "ubx-aid-var-roundtrip-aid_alm",
+  "from": "ubx-aid-var",
+  "to": "ubx-aid-var",
+  "input": "b5620b301000b7c7b62b8e1b3b7f8cca991761cd7c03",
+  "expect": "b5620b301000b7c7b62b8e1b3b7f8cca991761cd7c03",
+  "model": {
+    "@kind": "aid_alm",
+    "ubxaid.aid_alm_optblock.#": "2"
+  }
+}

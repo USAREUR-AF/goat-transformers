@@ -1,0 +1,12 @@
+{
+  "name": "ubx-rxm-var-roundtrip-rxm_spartn_key",
+  "from": "ubx-rxm-var",
+  "to": "ubx-rxm-var",
+  "input": "b562023616001802c659edc49b5c72b03a03c299705f47b31d6fedc2",
+  "expect": "b562023616001802c659edc49b5c72b03a03c299705f47b31d6fedc2",
+  "model": {
+    "@kind": "rxm_spartn_key",
+    "ubxrxm.rxm_spartn_key_key1.#": "2",
+    "ubxrxm.rxm_spartn_key_key2.#": "2"
+  }
+}

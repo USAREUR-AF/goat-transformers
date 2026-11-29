@@ -1,0 +1,11 @@
+{
+  "name": "ubx-mga-var-roundtrip-mga_dbd",
+  "from": "ubx-mga-var",
+  "to": "ubx-mga-var",
+  "input": "b56213800e00efffaa1200000000c6532f66c499",
+  "expect": "b56213800e00efffaa1200000000c6532f66c499",
+  "model": {
+    "@kind": "mga_dbd",
+    "ubxmga.mga_dbd_data.#": "2"
+  }
+}

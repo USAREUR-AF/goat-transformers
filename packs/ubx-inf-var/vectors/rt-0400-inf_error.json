@@ -1,0 +1,11 @@
+{
+  "name": "ubx-inf-var-roundtrip-inf_error",
+  "from": "ubx-inf-var",
+  "to": "ubx-inf-var",
+  "input": "b56204000200e5ba",
+  "expect": "b56204000200e5ba",
+  "model": {
+    "@kind": "inf_error",
+    "ubxinf.inf_error_message.#": "2"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ubx-mon-var-derived-mon-spt-one-sensor-two-results",
+  "from": "ubx-mon-var",
+  "to": "ubx-mon-var",
+  "input": "b5620a2f2000000102000512010305000100020000002efbffff0500010003000000cd810100",
+  "expect": "b5620a2f2000000102000512010305000100020000002efbffff0500010003000000cd810100",
+  "model": {
+    "@kind": "mon_spt",
+    "ubxmon.mon_spt_version": "0",
+    "ubxmon.mon_spt_sensor.#": "1",
+    "ubxmon.mon_spt_res.#": "2",
+    "ubxmon.mon_spt_res[0].ubxmon.mon_spt_res_value": "-1234"
+  },
+  "source": "synthetic: values chosen for this vector, in the layout of MON-SPT (class 0x0A, id 0x2F) in pyubx2 v1.4.1 src/pyubx2/ubxtypes_get.py; frame without its checksum; derived by hand with a standalone Python program, no engine run",
+  "reference": "pyubx2 MON-SPT: version U1, numSensor U1, numRes U1, reserved0 U1, sensor_grp x numSensor (sensorId U1, drvVer X1, testState U1, drvFileName U1), res_grp x numRes (sensorIdRes U2, sensorType U2, resType U2, reserved1 U2, value I4), all little-endian. engine-spec 0.21 count lines written with the item counts (1, 2); length 0x0020 = 32 = 4 + 4 + 2 x 12; value -1234 = 0xfffffb2e, 98765 = 0x000181cd"
+}

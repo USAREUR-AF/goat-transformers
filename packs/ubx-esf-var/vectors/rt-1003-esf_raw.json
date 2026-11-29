@@ -1,0 +1,11 @@
+{
+  "name": "ubx-esf-var-roundtrip-esf_raw",
+  "from": "ubx-esf-var",
+  "to": "ubx-esf-var",
+  "input": "b56210031400a97de02f7e80c31b55d4476f5383a6072ad72a5b",
+  "expect": "b56210031400a97de02f7e80c31b55d4476f5383a6072ad72a5b",
+  "model": {
+    "@kind": "esf_raw",
+    "ubxesf.esf_raw_data.#": "2"
+  }
+}

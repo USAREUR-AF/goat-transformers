@@ -112,20 +112,18 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 5 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-rxm-var`.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| RXM-MEAS20 | GET | 0x02 0x84 | a group repeated to the end of the payload |
-| RXM-MEAS50 | GET | 0x02 0x86 | a group repeated to the end of the payload |
-| RXM-MEASC12 | GET | 0x02 0x82 | a group repeated to the end of the payload |
-| RXM-MEASD12 | GET | 0x02 0x80 | a group repeated to the end of the payload |
 | RXM-PMP-V1 | GET | 0x02 0x72 | a field of type UPMP whose length the payload length gives |
-| RXM-SPARTN-KEY | GET | 0x02 0x36 | a group repeated by field `numKeys` |
 | RXM-PMP-V0 | SET | 0x02 0x72 | the same class, id and payload length as kind `rxm_pmp_v0` |
 | RXM-PMP-V1 | SET | 0x02 0x72 | a field of type UPMP whose length the payload length gives |
 | RXM-QZSSL6 | SET | 0x02 0x73 | the same class, id and payload length as kind `rxm_qzssl6` |
-| RXM-SPARTN-KEY | SET | 0x02 0x36 | a group repeated by field `numKeys` |
+| RXM-SPARTN-KEY | SET | 0x02 0x36 | a group repeated by field `numKeys`; in a sequential pack: the same class and id as kind `rxm_spartn_key` of this pack |
 | RXM-ALM | POLL | 0x02 0x30 | an empty payload: a kind needs at least one field |
 | RXM-COR | POLL | 0x02 0x34 | an empty payload: a kind needs at least one field |
 | RXM-EPH | POLL | 0x02 0x31 | an empty payload: a kind needs at least one field |
@@ -147,10 +145,8 @@ Definitions with no kind:
 | RXM-SVSI | POLL | 0x02 0x20 | an empty payload: a kind needs at least one field |
 | RXM-TM | POLL | 0x02 0x74 | an empty payload: a kind needs at least one field |
 
-8 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
+3 of them have a variable part that neither this pack nor the sequential
+pack `ubx-rxm-var` can state; the reason after `in a sequential pack` says why.
 
 2 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

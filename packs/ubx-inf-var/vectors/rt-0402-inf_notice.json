@@ -1,0 +1,11 @@
+{
+  "name": "ubx-inf-var-roundtrip-inf_notice",
+  "from": "ubx-inf-var",
+  "to": "ubx-inf-var",
+  "input": "b56204020200c398",
+  "expect": "b56204020200c398",
+  "model": {
+    "@kind": "inf_notice",
+    "ubxinf.inf_notice_message.#": "2"
+  }
+}

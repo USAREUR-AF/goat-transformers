@@ -1,0 +1,11 @@
+{
+  "name": "ubx-aid-var-roundtrip-aid_aop_poll",
+  "from": "ubx-aid-var",
+  "to": "ubx-aid-var",
+  "input": "b5620b330200d9ae",
+  "expect": "b5620b330200d9ae",
+  "model": {
+    "@kind": "aid_aop_poll",
+    "ubxaid.aid_aop_poll_svid.#": "2"
+  }
+}
