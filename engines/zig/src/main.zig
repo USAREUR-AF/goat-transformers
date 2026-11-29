@@ -9,7 +9,8 @@
 // Transforms: string, float, int, iso8601_ms, iso8601_s, bool, uint, twos,
 // linscale:<maxpos>:<range>, uscale/sscale:<factor>[:<offset>], f32, f64,
 // ascii, pstring, pvarint, psint, pdouble, pfloat; on text also int:<w>,
-// dec:<f>[:<w>], dm:<d>:<f>:<PN>, hms:<f>, hms_dmy:<f> (spec Version 0.10).
+// dec:<f>[:<w>], dm:<d>:<f>:<PN>, hms:<f>, hms_dmy:<f> (spec Version 0.10),
+// dmh:<d>:<u>:<f>:<PN>:<c> (Version 0.104).
 // Model modules and distribution (spec Version 0.4), message kinds
 // (`kind` / `when` / `requires`, spec Version 0.5) and the mapping rules of
 // spec Version 0.6 (`const`, `default`, `map` / `via`, the field options
@@ -402,6 +403,8 @@ const TKind = enum {
     dm,
     hms,
     hms_dmy,
+    // Version 0.104: degrees, minutes and a hemisphere letter in one field
+    dmh,
     // the `tlv` wire only (Version 0.13)
     utf8,
     hex,
@@ -457,7 +460,7 @@ fn kindCategory(k: TKind) KindCat {
         .uint, .twos, .linscale, .uscale, .sscale, .f32_, .f64_, .ascii, .sixbit => .bits,
         .uiscale, .siscale, .smag, .smscale, .f32scale, .f64scale, .chars, .octal, .code => .bits,
         .pstring, .pvarint, .psint, .pdouble, .pfloat => .proto,
-        .int_w, .dec, .dm, .hms, .hms_dmy => .rec,
+        .int_w, .dec, .dm, .hms, .hms_dmy, .dmh => .rec,
         .utf8, .hex => .tlv,
         .text_, .bytes, .epoch_s => .cbor,
     };
@@ -500,6 +503,9 @@ const Transform = struct {
     d: usize = 0,
     letp: u8 = 0,
     letn: u8 = 0,
+    // dmh (Version 0.104): encode writes seconds; the checksum digit
+    secs: bool = false,
+    ck: enum { sum, opt, none } = .none,
     // the exact scales of 0.15 (uiscale, siscale, iscale): the factor in
     // lowest terms (den > 0) and the integer offset
     num: i64 = 1,
@@ -1421,7 +1427,7 @@ fn textIfOk(text: []const u8) bool {
 fn yields(k: TKind) KeyType {
     return switch (k) {
         .string, .pstring, .ascii, .sixbit, .utf8, .hex, .chars, .octal, .text_, .bytes, .code, .codestr, .part => .string,
-        .float, .linscale, .uscale, .sscale, .f32_, .f64_, .pdouble, .pfloat, .dec, .dm, .hms, .smscale, .f32scale, .f64scale, .tscale => .float,
+        .float, .linscale, .uscale, .sscale, .f32_, .f64_, .pdouble, .pfloat, .dec, .dm, .dmh, .hms, .smscale, .f32scale, .f64scale, .tscale => .float,
         .int, .iso8601_ms, .iso8601_short, .iso8601_s, .iso8601_si, .bool_, .uint, .twos, .pvarint, .psint, .int_w, .hms_dmy, .uiscale, .siscale, .smag, .iscale, .epoch_s, .codenum => .int,
     };
 }
@@ -1740,9 +1746,9 @@ fn parseTransform(alloc: std.mem.Allocator, s: []const u8) !Transform {
     // the transforms of the `text` wire: a parameter out of range, missing
     // or extra is `bad-directive` (Version 0.10, rule 1)
     const bd = E.@"bad-directive";
-    const TextHead = enum { int, dec, dm, hms, hms_dmy };
+    const TextHead = enum { int, dec, dm, dmh, hms, hms_dmy };
     const th = std.meta.stringToEnum(TextHead, head) orelse return parseValueTransform(alloc, head, s[head.len..]);
-    var ps: [4][]const u8 = undefined;
+    var ps: [5][]const u8 = undefined;
     var np: usize = 0;
     while (it.next()) |part| {
         if (np == ps.len) return bd;
@@ -1770,6 +1776,15 @@ fn parseTransform(alloc: std.mem.Allocator, s: []const u8) !Transform {
             const l = ps[2];
             if (l.len != 2 or l[0] < 'A' or l[0] > 'Z' or l[1] < 'A' or l[1] > 'Z' or l[0] == l[1]) return bd;
             return .{ .kind = .dm, .d = try num(ps[0], 1, 3), .f = try num(ps[1], 0, 9), .letp = l[0], .letn = l[1] };
+        },
+        .dmh => {
+            if (np != 5) return bd;
+            const l = ps[3];
+            if (l.len != 2 or l[0] < 'A' or l[0] > 'Z' or l[1] < 'A' or l[1] > 'Z' or l[0] == l[1]) return bd;
+            const secs = if (std.mem.eql(u8, ps[1], "m")) false else if (std.mem.eql(u8, ps[1], "s")) true else return bd;
+            const Ck = std.meta.FieldType(Transform, .ck);
+            const ck = std.meta.stringToEnum(Ck, ps[4]) orelse return bd;
+            return .{ .kind = .dmh, .d = try num(ps[0], 1, 3), .secs = secs, .f = try num(ps[2], 0, 9), .letp = l[0], .letn = l[1], .ck = ck };
         },
         .hms, .hms_dmy => {
             if (np != 1) return bd;
@@ -10181,8 +10196,57 @@ fn textDecode(t: Transform, raw: []const u8) !MV {
             const secs = std.fmt.parseFloat(f64, h.secs) catch return E.@"transform-decode";
             break :blk MV{ .float = @as(f64, @floatFromInt(h.h * 3600 + h.m * 60)) + secs };
         },
+        .dmh => MV{ .float = try dmhDecode(t, raw) },
         else => E.@"transform-decode",
     };
+}
+
+// Version 0.104: `d + 2` or `d + 4` digits, optionally `.` and digits, the
+// letter, then the checksum digit as `<c>` allows.
+fn dmhDecode(t: Transform, s: []const u8) !f64 {
+    const td = E.@"transform-decode";
+    var i: usize = 0;
+    while (i < s.len and isDigit(s[i])) i += 1;
+    const whole = i;
+    if (whole != t.d + 2 and whole != t.d + 4) return td;
+    if (i < s.len and s[i] == '.') {
+        i += 1;
+        const f0 = i;
+        while (i < s.len and isDigit(s[i])) i += 1;
+        if (i == f0) return td;
+    }
+    const num = s[0..i];
+    if (i >= s.len) return td;
+    const letter = s[i];
+    if (letter != t.letp and letter != t.letn) return td;
+    const tail = s[i + 1 ..];
+    switch (t.ck) {
+        .sum => if (tail.len != 1) return td,
+        .opt => if (tail.len > 1) return td,
+        .none => if (tail.len != 0) return td,
+    }
+    if (tail.len == 1) {
+        if (!isDigit(tail[0])) return td;
+        var sum: u32 = 0;
+        for (num) |c| if (isDigit(c)) {
+            sum += c - '0';
+        };
+        if (sum % 10 != tail[0] - '0') return td;
+    }
+    const d = t.d;
+    const deg: f64 = @floatFromInt(try digitsToInt(s[0..d]));
+    const mm = try digitsToInt(s[d .. d + 2]);
+    if (mm >= 60) return td;
+    var v: f64 = undefined;
+    if (whole == d + 2) {
+        const mins = std.fmt.parseFloat(f64, num[d..]) catch return td;
+        v = deg + mins / 60.0;
+    } else {
+        if (try digitsToInt(s[d + 2 .. d + 4]) >= 60) return td;
+        const secs = std.fmt.parseFloat(f64, num[d + 2 ..]) catch return td;
+        v = deg + (@as(f64, @floatFromInt(60 * mm)) + secs) / 3600.0;
+    }
+    return if (letter == t.letn) -v else v;
 }
 
 fn daysInMonth(y: i64, m: i64) i64 {
@@ -10324,6 +10388,33 @@ fn textEncodeValue(alloc: std.mem.Allocator, t: Transform, mv: MV) !TextOut {
             try fixedDigits(&buf, um % unit, 2 + t.f, t.f);
             const letter: u8 = if (x < 0 and m > 0) t.letn else t.letp;
             return .{ .a = buf.items, .b = try alloc.dupe(u8, &[_]u8{letter}) };
+        },
+        .dmh => {
+            const x = try mvFloat(mv);
+            if (!std.math.isFinite(x)) return te;
+            const p: u64 = @intFromFloat(pow10[t.f]);
+            const per: f64 = if (t.secs) 3600.0 else 60.0;
+            const n = try roundExact(@abs(x) * per * pow10[t.f]);
+            const un: u64 = @intCast(n);
+            const unit: u64 = (if (t.secs) @as(u64, 3600) else 60) * p;
+            const deg = un / unit;
+            var tmp: [24]u8 = undefined;
+            const ds = std.fmt.bufPrint(&tmp, "{d}", .{deg}) catch unreachable;
+            if (ds.len > t.d) return te; // the degrees do not fit `d` digits
+            try fixedDigits(&buf, deg, t.d, 0);
+            const r = un % unit;
+            if (t.secs) {
+                try fixedDigits(&buf, r / (60 * p), 2, 0);
+                try fixedDigits(&buf, r % (60 * p), 2 + t.f, t.f);
+            } else {
+                try fixedDigits(&buf, r, 2 + t.f, t.f);
+            }
+            var sum: u32 = 0;
+            for (buf.items) |c| if (isDigit(c)) {
+                sum += c - '0';
+            };
+            try buf.append(if (x < 0 and n > 0) t.letn else t.letp);
+            if (t.ck != .none) try buf.append('0' + @as(u8, @intCast(sum % 10)));
         },
         .hms => {
             const n = try roundExact((try mvFloat(mv)) * pow10[t.f]);

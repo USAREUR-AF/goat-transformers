@@ -57,6 +57,7 @@ bool valid_on_text(Transform t) {
         case Transform::IntW:
         case Transform::Dec:
         case Transform::Dm:
+        case Transform::Dmh:  // v0.104
         case Transform::Hms:
         case Transform::HmsDmy:
         case Transform::CodeStr:  // v0.46
@@ -188,6 +189,82 @@ double finite_model(const Value& v) {
     return x;
 }
 
+// ---------------------------------------------------------------- dmh (v0.104)
+
+// The checksum of 0.104: the sum of the digits of `s`, modulo 10.
+char dmh_checksum(std::string_view s) {
+    unsigned sum = 0;
+    for (char c : s)
+        if (is_digit(c)) sum += static_cast<unsigned>(c - '0');
+    return static_cast<char>('0' + sum % 10);
+}
+
+// `d+2` or `d+4` digits, an optional `.` and fraction, the letter, and the
+// checksum digit the mode asks for. Throws std::invalid_argument.
+double dmh_decode(const FieldLine& f, const std::string& s) {
+    const std::size_t d = static_cast<std::size_t>(f.text_d);
+    const auto bad = [&](const std::string& why) { return std::invalid_argument(why + ": \"" + s + "\""); };
+    std::size_t k = 0;
+    while (k < s.size() && is_digit(s[k])) ++k;
+    const std::size_t whole = k;
+    if (whole != d + 2 && whole != d + 4)
+        throw bad("not " + std::to_string(d + 2) + " or " + std::to_string(d + 4) + " digits before the fraction or letter");
+    if (k < s.size() && s[k] == '.') {
+        ++k;
+        const std::size_t from = k;
+        while (k < s.size() && is_digit(s[k])) ++k;
+        if (k == from) throw bad("a '.' without fraction digits");
+    }
+    const std::size_t letter = k;
+    if (letter >= s.size() || (s[letter] != f.text_p && s[letter] != f.text_n))
+        throw bad("no letter " + std::string(1, f.text_p) + " or " + std::string(1, f.text_n) + " after the number");
+    const std::size_t tail = s.size() - letter - 1;
+    if (tail > 1 || (tail == 1 && (f.text_check == 0 || !is_digit(s[letter + 1]))) || (tail == 0 && f.text_check == 2))
+        throw bad(f.text_check == 2 ? "the letter is not followed by exactly one checksum digit"
+                  : f.text_check == 1 ? "the letter is followed by something other than one checksum digit or nothing"
+                                      : "text after the letter");
+    if (tail == 1 && s[letter + 1] != dmh_checksum(std::string_view(s).substr(0, letter)))
+        throw bad("the checksum digit is not the digit sum of the number modulo 10");
+    unsigned degrees = 0, minutes = 0, seconds = 0;
+    fixed_number(s, 0, d, degrees);
+    fixed_number(s, d, 2, minutes);
+    if (minutes >= 60) throw bad("minutes of 60 or more");
+    double value;
+    if (whole == d + 2) {
+        double mins;
+        if (!text_decimal(std::string_view(s).substr(d, letter - d), mins)) throw bad("bad minutes");
+        value = static_cast<double>(degrees) + mins / 60.0;
+    } else {
+        fixed_number(s, d + 2, 2, seconds);
+        if (seconds >= 60) throw bad("seconds of 60 or more");
+        double secs;
+        if (!text_decimal(std::string_view(s).substr(d + 2, letter - d - 2), secs)) throw bad("bad seconds");
+        value = static_cast<double>(degrees) + (static_cast<double>(60 * minutes) + secs) / 3600.0;
+    }
+    return s[letter] == f.text_n ? -value : value;
+}
+
+// The text of a finite value. Throws std::invalid_argument.
+std::string dmh_encode(const FieldLine& f, double x) {
+    const int fd = f.text_f;
+    const std::uint64_t p = kIntPow10[fd];
+    const double per = f.text_seconds ? 3600.0 : 60.0;
+    const std::uint64_t n = static_cast<std::uint64_t>(rounded(std::fabs(x) * per * kPow10[fd]));
+    const std::uint64_t unit = static_cast<std::uint64_t>(per) * p;
+    const std::uint64_t degrees = n / unit, r = n % unit;
+    const std::string deg = std::to_string(degrees);
+    if (deg.size() > static_cast<std::size_t>(f.text_d))
+        throw std::invalid_argument("degrees " + deg + " do not fit " + std::to_string(f.text_d) + " digits");
+    std::string out = digits_of(degrees, static_cast<std::size_t>(f.text_d));
+    if (f.text_seconds) out += digits_of(r / (60 * p), 2) + digits_of(r % (60 * p) / p, 2);
+    else out += digits_of(r / p, 2);
+    if (fd > 0) out += "." + digits_of(r % p, static_cast<std::size_t>(fd));
+    const char check = dmh_checksum(out);
+    out += x < 0 && n > 0 ? f.text_n : f.text_p;
+    if (f.text_check != 0) out += check;
+    return out;
+}
+
 // ---------------------------------------------------------------- transforms
 
 // Decode the text of a field line: `a`, and `b` for a pair. Throws std::invalid_argument.
@@ -230,6 +307,7 @@ Value text_decode(const FieldLine& f, const std::string& a, const std::string& b
             if (b[0] == f.text_n) value = -value;
             return Value::of_float(value);
         }
+        case Transform::Dmh: return Value::of_float(dmh_decode(f, a));
         case Transform::Hms: {
             unsigned h, m;
             std::string_view sec;
@@ -301,6 +379,7 @@ void text_encode(const FieldLine& f, const Value& v, std::string& a, std::string
             b = std::string(1, x < 0 && m > 0 ? f.text_n : f.text_p);
             return;
         }
+        case Transform::Dmh: a = dmh_encode(f, finite_model(v)); return;
         case Transform::Hms: {
             const int fd = f.text_f;
             const double n = rounded(finite_model(v) * kPow10[fd]);

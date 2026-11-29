@@ -232,6 +232,75 @@ class DmT(Transform):
         return (text, self.neg if x < 0 and m > 0 else self.pos)
 
 
+class DmhT(Transform):
+    """`dmh:<d>:<u>:<f>:<PN>:<c>` (0.104): degrees, minutes, optionally seconds,
+    a hemisphere letter and a checksum digit in one field."""
+
+    kind = "string"
+    yields = "float"
+    numeric = False  # ruling 7: a column keeps its leading spaces, pads on the right
+    pair = False
+
+    def __init__(self, name, d, u, f, pos, neg, c):
+        self.name = name
+        self.d = d
+        self.seconds = u == "s"
+        self.f = f
+        self.pos = pos
+        self.neg = neg
+        self.check = c
+        self.scale = float(10 ** f)
+        tail = {"sum": "([0-9])", "opt": "([0-9]?)", "none": "()"}[c]
+        # ruling 1: d + 2 or d + 4 digits decide the form, whatever <u> is
+        self.shape = re.compile(
+            r"([0-9]{%d})([0-9]{2})([0-9]{2})?(?:\.([0-9]+))?([%s%s])%s\Z" % (d, pos, neg, tail)
+        )
+
+    @staticmethod
+    def _checksum(text):
+        return sum(ord(ch) - 48 for ch in text if "0" <= ch <= "9") % 10
+
+    def decode(self, text):
+        m = self.shape.match(text)
+        if m is None:
+            raise ValueError("%s: %r is not degrees, minutes, a letter %s or %s%s" % (
+                self.name, text, self.pos, self.neg, {"sum": " and a checksum digit", "opt": "", "none": ""}[self.check]))
+        deg, mins, secs, frac, letter, digit = m.groups()
+        if int(mins) >= 60 or (secs is not None and int(secs) >= 60):
+            raise ValueError("%s: minutes or seconds of 60 or more in %r" % (self.name, text))
+        if digit and int(digit) != self._checksum(text[:m.start(5)]):
+            raise ValueError("%s: the checksum digit of %r is not %d" % (self.name, text, self._checksum(text[:m.start(5)])))
+        dot = "." + frac if frac is not None else ""
+        if secs is None:
+            value = int(deg) + float(mins + dot) / 60
+        else:
+            value = int(deg) + (60 * int(mins) + float(secs + dot)) / 3600
+        return -value if letter == self.neg else value
+
+    def encode(self, value):
+        x = _number(self.name, value)
+        p = 10 ** self.f
+        if self.seconds:
+            n = _rounded(self.name, abs(x) * 3600 * self.scale)
+            deg, r = divmod(n, 3600 * p)
+            mins, r = divmod(r, 60 * p)
+            secs, frac = divmod(r, p)
+            text = "%0*d%02d%02d" % (self.d, deg, mins, secs)
+        else:
+            n = _rounded(self.name, abs(x) * 60 * self.scale)
+            deg, r = divmod(n, 60 * p)
+            mins, frac = divmod(r, p)
+            text = "%0*d%02d" % (self.d, deg, mins)
+        if deg >= 10 ** self.d:
+            raise ValueError("%s: %d degrees do not fit %d digit(s)" % (self.name, deg, self.d))
+        if self.f:
+            text += "." + str(frac).rjust(self.f, "0")
+        letter = self.neg if x < 0 and n > 0 else self.pos
+        if self.check != "none":
+            return text + letter + str(self._checksum(text))
+        return text + letter
+
+
 def _hms_text(n, f):
     """`hhmmss[.f digits]` of `n` units of 10^-f seconds since midnight."""
     secs, frac = divmod(n, 10 ** f)
@@ -352,6 +421,8 @@ def build_transform(name):
         return DecT(name, *p)
     if head == "dm":
         return DmT(name, *p)
+    if head == "dmh":
+        return DmhT(name, *p)
     return HmsT(name, *p) if head == "hms" else HmsDmyT(name, *p)
 
 

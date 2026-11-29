@@ -805,7 +805,7 @@ public final class Pack {
     /** Every transform of the specification, by the text before its first {@code :}. */
     private static final Set<String> TRANSFORMS = Set.of("string", "float", "int", "iso8601_ms", "iso8601_short", "iso8601_s", "iso8601_si", "bool", "uint", "twos",
             "linscale", "uscale", "sscale", "f32", "f64", "ascii", "pstring", "pvarint", "psint", "pdouble", "pfloat",
-            "dec", "dm", "hms", "hms_dmy", "utf8", "hex", "sixbit",
+            "dec", "dm", "dmh", "hms", "hms_dmy", "utf8", "hex", "sixbit",
             // engine-spec 0.15
             "uiscale", "siscale", "smag", "smscale", "f32scale", "f64scale", "chars", "octal", "scale", "iscale",
             // engine-spec 0.28, the cbor wire

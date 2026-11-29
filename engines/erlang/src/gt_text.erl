@@ -217,6 +217,45 @@ decode_value({dm, D, _F, P, N}, {A, B}) ->
         <<P>> -> V;
         <<N>> -> -V
     end;
+%% Version 0.104: `dddmm[ss][.f+]` then the letter, then the checksum digit
+%% its <c> allows; the number of digits before the `.` decides the form.
+decode_value({dmh, D, _U, _F, P, N, C}, T) ->
+    {Int, R1} = take_digits(T, <<>>),
+    {Frac, R2} = case R1 of
+                     <<$., R/binary>> ->
+                         {Fd, Rf} = take_digits(R, <<>>),
+                         true = Fd =/= <<>>,
+                         {Fd, Rf};
+                     _ -> {<<>>, R1}
+                 end,
+    <<L, Ck/binary>> = R2,
+    true = L =:= P orelse L =:= N,
+    Sum = digit_sum(<<Int/binary, Frac/binary>>) rem 10,
+    case {C, Ck} of
+        {none, <<>>} -> ok;
+        {opt, <<>>} -> ok;
+        {_, <<X>>} when C =/= none, X =:= $0 + Sum -> ok
+    end,
+    Dot = case Frac of
+              <<>> -> <<>>;
+              _ -> <<$., Frac/binary>>
+          end,
+    Deg = binary_to_integer(binary:part(Int, 0, D)),
+    V = case byte_size(Int) - D of
+            2 ->
+                Min = binary:part(Int, D, 2),
+                true = binary_to_integer(Min) < 60,
+                Deg + gt_num:dec_to_float(<<Min/binary, Dot/binary>>) / 60;
+            4 ->
+                Mm = binary_to_integer(binary:part(Int, D, 2)),
+                Ss = binary:part(Int, D + 2, 2),
+                true = Mm < 60 andalso binary_to_integer(Ss) < 60,
+                Deg + (60 * Mm + gt_num:dec_to_float(<<Ss/binary, Dot/binary>>)) / 3600
+        end,
+    case L of
+        P -> V;
+        N -> -V
+    end;
 decode_value({hms, _}, T) ->
     {Whole, Seconds, _Ms} = hms_text(T),
     Whole + Seconds;
@@ -233,6 +272,11 @@ decode_value({hms_dmy, _}, {T, Date}) ->
     true = calendar:valid_date(Day),
     Days = calendar:date_to_gregorian_days(Day) - ?EPOCH_DAYS,
     Days * ?DAY_MS + Whole * 1000 + Ms.
+
+take_digits(<<C, R/binary>>, Acc) when C >= $0, C =< $9 -> take_digits(R, <<Acc/binary, C>>);
+take_digits(R, Acc) -> {Acc, R}.
+
+digit_sum(B) -> lists:sum([C - $0 || <<C>> <= B, C >= $0, C =< $9]).
 
 %% `hhmmss[.d+]` -> {H * 3600 + M * 60 as an integer, the seconds as the
 %% double nearest their decimal, the seconds as milliseconds with fraction
@@ -338,6 +382,31 @@ encode_value({dm, D, F, P, N}, V) when is_number(V) ->
                  false -> P
              end,
     {Text, <<Letter>>};
+encode_value({dmh, D, U, F, P, N, C}, V) when is_number(V) ->
+    X = float(V),
+    Per = case U of m -> 60; s -> 3600 end,
+    M = round(abs(X) * Per * p10(F)),
+    true = M < (1 bsl 53),
+    Scale = pow10(F),
+    Deg = M div (Per * Scale),
+    true = Deg < pow10(D),
+    R = M rem (Per * Scale),
+    Units = case U of
+                m -> pad0(integer_to_binary(R div Scale), 2);
+                s -> <<(pad0(integer_to_binary(R div (60 * Scale)), 2))/binary,
+                       (pad0(integer_to_binary((R rem (60 * Scale)) div Scale), 2))/binary>>
+            end,
+    Text = <<(pad0(integer_to_binary(Deg), D))/binary,
+             (point(<<Units/binary, (frac_digits(R rem Scale, F))/binary>>, F))/binary>>,
+    Letter = case X < 0 andalso M > 0 of
+                 true -> N;
+                 false -> P
+             end,
+    Ck = case C of
+             none -> <<>>;
+             _ -> <<($0 + digit_sum(Text) rem 10)>>
+         end,
+    <<Text/binary, Letter, Ck/binary>>;
 encode_value({hms, F}, V) when is_number(V) ->
     Scale = pow10(F),
     N = round(float(V) * p10(F)),

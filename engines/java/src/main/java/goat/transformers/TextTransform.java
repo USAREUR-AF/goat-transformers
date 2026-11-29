@@ -8,11 +8,14 @@ import java.util.regex.Pattern;
 /**
  * A transform of the {@code text} wire (Version 0.10): {@code string}, {@code int}, {@code float} and
  * {@code iso8601_ms} with this wire's readings, and the transforms valid only on it: {@code int:<w>},
- * {@code dec:<f>[:<w>]}, {@code dm:<d>:<f>:<PN>}, {@code hms:<f>} and {@code hms_dmy:<f>}.
+ * {@code dec:<f>[:<w>]}, {@code dm:<d>:<f>:<PN>}, {@code hms:<f>}, {@code hms_dmy:<f>} and (0.104)
+ * {@code dmh:<d>:<u>:<f>:<PN>:<c>}.
  * decode and encode throw IllegalArgumentException with a reason; the codec turns it into the error kind.
  */
 final class TextTransform {
     enum Kind { STRING, INT, FLOAT, ISO, ISOS, INTW, DEC, DM, HMS, HMS_DMY,
+        /** engine-spec 0.104: degrees, minutes and a hemisphere letter in one field. */
+        DMH,
         /** engine-spec 0.46: {@code codestr} and {@code codenum}. */
         CODES }
 
@@ -26,6 +29,10 @@ final class TextTransform {
     final int d;
     /** {@code dm}: the letters of the positive and the negative side. */
     final char pos, neg;
+    /** {@code dmh}: encode writes the seconds form ({@code <u>} is {@code s}). */
+    private boolean dmhSeconds;
+    /** {@code dmh}: the checksum digit, 0 {@code none}, 1 {@code opt}, 2 {@code sum}. */
+    private int dmhCheck;
     /** {@code codestr}, {@code codenum}: the positions. */
     private CodeSeq codes;
     /** {@code dm}: the pattern of the degrees and minutes part, built once at load (ruling 1a of 0.25). */
@@ -70,6 +77,7 @@ final class TextTransform {
         switch (head(name)) {
             case "dec":
             case "dm":
+            case "dmh":   // engine-spec 0.104
             case "hms":
             case "hms_dmy":
                 return true;
@@ -117,6 +125,19 @@ final class TextTransform {
                     }
                 }
                 break;
+            case "dmh": {   // engine-spec 0.104: dmh:<d>:<u>:<f>:<PN>:<c>
+                int check = p.length == 6 ? java.util.List.of("none", "opt", "sum").indexOf(p[5]) : -1;
+                if (check >= 0 && param(p[1], 1, 3) >= 0 && (p[2].equals("m") || p[2].equals("s")) && param(p[3], 0, 9) >= 0
+                        && p[4].length() == 2) {
+                    char a = p[4].charAt(0), b = p[4].charAt(1);
+                    if (a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z' && a != b) {
+                        t = new TextTransform(Kind.DMH, name, 0, param(p[3], 0, 9), param(p[1], 1, 3), a, b);
+                        t.dmhSeconds = p[2].equals("s");
+                        t.dmhCheck = check;
+                    }
+                }
+                break;
+            }
             case "hms":
                 if (p.length == 2 && param(p[1], 0, 3) >= 0) t = new TextTransform(Kind.HMS, name, 0, param(p[1], 0, 3), 0, ' ', ' ');
                 break;
@@ -128,7 +149,7 @@ final class TextTransform {
         }
         if (t == null) {
             throw new GtException(GtException.Code.BAD_DIRECTIVE, format, locator, where + ": transform \"" + name
-                    + "\" has parameters outside int:<w>, dec:<f>[:<w>], dm:<d>:<f>:<PN>, hms:<f>, hms_dmy:<f>");
+                    + "\" has parameters outside int:<w>, dec:<f>[:<w>], dm:<d>:<f>:<PN>, hms:<f>, hms_dmy:<f>, dmh:<d>:<u>:<f>:<PN>:<c>");
         }
         return t;
     }
@@ -143,7 +164,7 @@ final class TextTransform {
         switch (kind) {
             case STRING: return "string";
             case CODES: return codes.yields();
-            case FLOAT: case DEC: case DM: case HMS: return "float";
+            case FLOAT: case DEC: case DM: case DMH: case HMS: return "float";
             default: return "int";
         }
     }
@@ -179,12 +200,56 @@ final class TextTransform {
             case INT: case INTW: return readInt(s);
             case FLOAT: case DEC: return readFloat(s);
             case ISO: case ISOS: return Transform.parseIso(s);
+            case DMH: return dmh(s);
             case HMS: {
                 Matcher m = hms(s);
                 return (double) (Integer.parseInt(m.group(1)) * 3600 + Integer.parseInt(m.group(2)) * 60) + seconds(m);
             }
             default: throw new IllegalStateException(name + " takes two parts");
         }
+    }
+
+    /** engine-spec 0.104: the text of a {@code dmh} field to its value. */
+    private double dmh(String s) {
+        int n = s.length(), i = 0, sum = 0;
+        while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') sum += s.charAt(i++) - '0';
+        int whole = i;
+        int fracFrom = -1;
+        if (i < n && s.charAt(i) == '.') {
+            fracFrom = ++i;
+            while (i < n && s.charAt(i) >= '0' && s.charAt(i) <= '9') sum += s.charAt(i++) - '0';
+            if (i == fracFrom) throw new IllegalArgumentException("no digit after the '.': \"" + s + "\"");
+        }
+        if (whole != d + 2 && whole != d + 4) {
+            throw new IllegalArgumentException("not " + (d + 2) + " or " + (d + 4) + " digits before the fraction and the letter: \"" + s + "\"");
+        }
+        if (i >= n || (s.charAt(i) != pos && s.charAt(i) != neg)) {
+            throw new IllegalArgumentException("no letter " + pos + " or " + neg + " after the digits: \"" + s + "\"");
+        }
+        boolean negative = s.charAt(i) == neg;
+        int after = n - i - 1;
+        if (after > 1 || (after == 1 && (s.charAt(n - 1) < '0' || s.charAt(n - 1) > '9'))) {
+            throw new IllegalArgumentException("more than one checksum digit after the letter: \"" + s + "\"");
+        }
+        if (after == 0 && dmhCheck == 2) throw new IllegalArgumentException("no checksum digit after the letter: \"" + s + "\"");
+        if (after == 1 && dmhCheck == 0) throw new IllegalArgumentException("a digit after the letter, with no checksum: \"" + s + "\"");
+        if (after == 1 && s.charAt(n - 1) - '0' != sum % 10) {
+            throw new IllegalArgumentException("checksum digit " + s.charAt(n - 1) + " is not " + sum % 10 + ": \"" + s + "\"");
+        }
+        int deg = Integer.parseInt(s.substring(0, d));
+        int mm = Integer.parseInt(s.substring(d, d + 2));
+        if (mm >= 60) throw new IllegalArgumentException("minutes of 60 or more: \"" + s + "\"");
+        String frac = fracFrom < 0 ? "" : "." + s.substring(fracFrom, i);   // ruling 9: any number of fraction digits
+        double v;
+        if (whole == d + 2) {
+            double minutes = Double.parseDouble(s.substring(d, d + 2) + frac);
+            v = minutes / 60.0 + deg;
+        } else {
+            if (Integer.parseInt(s.substring(d + 2, d + 4)) >= 60) throw new IllegalArgumentException("seconds of 60 or more: \"" + s + "\"");
+            double seconds = Double.parseDouble(s.substring(d + 2, d + 4) + frac);
+            v = (60.0 * mm + seconds) / 3600.0 + deg;
+        }
+        return negative ? -v : v;
     }
 
     private static Matcher hms(String s) {
@@ -271,6 +336,7 @@ final class TextTransform {
                 if (w > 0) t = zeros(t, w);
                 return n < 0 ? "-" + t : t;
             }
+            case DMH: return encodeDmh(Transform.asDouble(v));
             case HMS: {
                 long n = rounded(Transform.asDouble(v) * POW10[f]);
                 if (n < 0 || n >= 86400L * LPOW10[f]) throw new IllegalArgumentException("time of day out of range: " + v);
@@ -278,6 +344,28 @@ final class TextTransform {
             }
             default: throw new IllegalStateException(name + " writes two parts");
         }
+    }
+
+    /** engine-spec 0.104: a value to the text of a {@code dmh} field. */
+    private String encodeDmh(double x) {
+        if (!Double.isFinite(x)) throw new IllegalArgumentException("value is not finite: " + Transform.formatOrText(x));
+        long p = LPOW10[f];
+        long n = rounded(Math.abs(x) * (dmhSeconds ? 3600.0 : 60.0) * POW10[f]);
+        long degUnit = (dmhSeconds ? 3600L : 60L) * p;
+        long deg = n / degUnit, r = n % degUnit;
+        if (deg >= LPOW10[d]) throw new IllegalArgumentException("degrees " + deg + " do not fit " + d + " digits");
+        StringBuilder b = new StringBuilder(zeros(Long.toString(deg), d));
+        if (dmhSeconds) {
+            b.append(zeros(Long.toString(r / (60L * p)), 2)).append(zeros(Long.toString(r % (60L * p) / p), 2));
+        } else {
+            b.append(zeros(Long.toString(r / p), 2));
+        }
+        if (f > 0) b.append('.').append(zeros(Long.toString(r % p), f));
+        int sum = 0;
+        for (int i = 0; i < b.length(); i++) if (b.charAt(i) != '.') sum += b.charAt(i) - '0';
+        b.append(x < 0 && n > 0 ? neg : pos);
+        if (dmhCheck > 0) b.append((char) ('0' + sum % 10));
+        return b.toString();
     }
 
     private static String clock(long secs, long frac, int f) {

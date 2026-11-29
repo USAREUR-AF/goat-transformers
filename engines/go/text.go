@@ -152,6 +152,8 @@ func (t *textTf) decode(a, b string) (Value, error) {
 			return Value{}, fmt.Errorf("the letter is %c or %c, got %q", t.pl, t.nl, b)
 		}
 		return Value{Kind: KindFloat, F: v}, nil
+	case ttDMH:
+		return t.decodeDMH(a)
 	case ttHMS:
 		h, m, sec, err := readHMS(a)
 		if err != nil {
@@ -269,6 +271,9 @@ func (t *textTf) encode(v Value) (string, string, error) {
 			letter = t.nl
 		}
 		return a, string(letter), nil
+	case ttDMH:
+		a, err := t.encodeDMH(v)
+		return a, "", err
 	case ttHMS:
 		x, err := valueToFloat(v)
 		if err != nil {
@@ -305,6 +310,133 @@ func (t *textTf) encode(v Value) (string, string, error) {
 		return a, b, nil
 	}
 	return "", "", fmt.Errorf("no transform")
+}
+
+// digitSum is the checksum of dmh (0.104 ruling 2): the sum of the digits
+// of s, modulo 10; any other character is not counted.
+func digitSum(s string) byte {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= '0' && c <= '9' {
+			n += int(c - '0')
+		}
+	}
+	return byte('0' + n%10)
+}
+
+// decodeDMH reads degrees, minutes, optionally seconds, a fraction, a
+// hemisphere letter and a checksum digit in one text (0.104, Decode).
+func (t *textTf) decodeDMH(a string) (Value, error) {
+	bad := func(why string) (Value, error) {
+		return Value{}, fmt.Errorf("dmh: %s: %q", why, a)
+	}
+	n := 0
+	for n < len(a) && a[n] >= '0' && a[n] <= '9' {
+		n++
+	}
+	d := t.d
+	if n != d+2 && n != d+4 {
+		// Ruling 1: the number of digits decides the form.
+		return bad(fmt.Sprintf("%d or %d digits before the fraction or the letter, got %d", d+2, d+4, n))
+	}
+	i := n
+	if i < len(a) && a[i] == '.' {
+		j := i + 1
+		for j < len(a) && a[j] >= '0' && a[j] <= '9' {
+			j++
+		}
+		if j == i+1 {
+			return bad("a `.` takes one or more digits")
+		}
+		i = j
+	}
+	num := a[:i]
+	if i >= len(a) || (a[i] != t.pl && a[i] != t.nl) {
+		return bad(fmt.Sprintf("the letter is %c or %c", t.pl, t.nl))
+	}
+	neg := a[i] == t.nl
+	rest := a[i+1:]
+	switch {
+	case rest == "" && t.cs != 's':
+	case len(rest) == 1 && rest[0] >= '0' && rest[0] <= '9' && t.cs != 'n':
+		if rest[0] != digitSum(num) {
+			return bad(fmt.Sprintf("the checksum digit is %c", digitSum(num)))
+		}
+	default:
+		return bad("the text after the letter is not what the checksum mode allows")
+	}
+	deg, _ := strconv.Atoi(num[:d])
+	mm, _ := strconv.Atoi(num[d : d+2])
+	if mm >= 60 {
+		return bad("minutes of 60 or more")
+	}
+	var v float64
+	if n == d+2 {
+		min, err := strconv.ParseFloat(num[d:], 64)
+		if err != nil {
+			return bad("minutes")
+		}
+		v = min/60 + float64(deg)
+	} else {
+		ss, _ := strconv.Atoi(num[d+2 : d+4])
+		if ss >= 60 {
+			return bad("seconds of 60 or more")
+		}
+		sec, err := strconv.ParseFloat(num[d+2:], 64)
+		if err != nil {
+			return bad("seconds")
+		}
+		v = (float64(60*mm)+sec)/3600 + float64(deg)
+	}
+	if neg {
+		v = -v
+	}
+	return Value{Kind: KindFloat, F: v}, nil
+}
+
+// encodeDMH writes a value in the form of <u> with f fraction digits, the
+// letter and the checksum digit (0.104, Encode).
+func (t *textTf) encodeDMH(v Value) (string, error) {
+	x, err := valueToFloat(v)
+	if err != nil {
+		return "", err
+	}
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return "", fmt.Errorf("value %v is not finite for %s", x, t.name)
+	}
+	p := pow10i[t.f]
+	units := int64(60)
+	if t.secs {
+		units = 3600
+	}
+	r := math.Round(math.Abs(x) * float64(units) * float64(p))
+	if math.IsNaN(r) || math.IsInf(r, 0) || r >= twoTo53 {
+		return "", fmt.Errorf("value %v is out of range for %s", x, t.name)
+	}
+	n := int64(r)
+	deg := n / (units * p)
+	if deg >= pow10i[t.d] {
+		return "", fmt.Errorf("value %v: %d degrees do not fit %d digits", x, deg, t.d)
+	}
+	rem := n % (units * p)
+	var a string
+	if t.secs {
+		a = padDigits(deg, t.d) + padDigits(rem/(60*p), 2) + padDigits(rem%(60*p)/p, 2)
+	} else {
+		a = padDigits(deg, t.d) + padDigits(rem/p, 2)
+	}
+	if t.f > 0 {
+		a += "." + padDigits(rem%p, t.f)
+	}
+	letter := t.pl
+	if x < 0 && n > 0 {
+		letter = t.nl
+	}
+	out := a + string(letter)
+	if t.cs != 'n' {
+		out += string(digitSum(a))
+	}
+	return out, nil
 }
 
 // hmsText writes seconds since midnight as hhmmss, then `.` and f digits of

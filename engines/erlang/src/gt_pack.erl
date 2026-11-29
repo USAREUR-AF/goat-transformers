@@ -393,6 +393,7 @@ yields(psint)      -> int;
 yields({int_w, _})    -> int;
 yields({dec, _, _})   -> float;
 yields({dm, _, _, _, _}) -> float;
+yields({dmh, _, _, _, _, _, _}) -> float;
 yields({hms, _})      -> float;
 yields({hms_dmy, _})  -> int.
 
@@ -2254,6 +2255,17 @@ transform(<<"dm:", Rest/binary>> = S) ->
             {textonly, {dm, tparam(D, 1, 3, S), tparam(F, 0, 9, S), Pos, Neg}};
         _ -> line_error('bad-directive', "~s is not dm:<d>:<f>:<PN>, two different letters A to Z", [S])
     end;
+%% dmh:<d>:<u>:<f>:<PN>:<c> (Version 0.104)
+transform(<<"dmh:", Rest/binary>> = S) ->
+    case binary:split(Rest, <<":">>, [global]) of
+        [D, U, F, <<Pos, Neg>>, C] when Pos >= $A, Pos =< $Z, Neg >= $A, Neg =< $Z, Pos =/= Neg,
+                                        (U =:= <<"m">> orelse U =:= <<"s">>),
+                                        (C =:= <<"sum">> orelse C =:= <<"opt">> orelse C =:= <<"none">>) ->
+            {textonly, {dmh, tparam(D, 1, 3, S), binary_to_atom(U), tparam(F, 0, 9, S), Pos, Neg,
+                        binary_to_atom(C)}};
+        _ -> line_error('bad-directive',
+                        "~s is not dmh:<d>:<m|s>:<f>:<PN>:<sum|opt|none>, two different letters A to Z", [S])
+    end;
 transform(<<"hms:", F/binary>> = S) -> {textonly, {hms, tparam(F, 0, 3, S)}};
 transform(<<"hms_dmy:", F/binary>> = S) -> {textonly, {hms_dmy, tparam(F, 0, 3, S)}};
 transform(T) ->
@@ -2263,7 +2275,7 @@ transform(T) ->
              <<"bool">>, <<"uint">>,
              <<"twos">>, <<"f32">>, <<"f64">>, <<"ascii">>, <<"linscale">>, <<"uscale">>,
              <<"sscale">>, <<"pstring">>, <<"pvarint">>, <<"psint">>, <<"pdouble">>,
-             <<"pfloat">>, <<"dec">>, <<"dm">>, <<"hms">>, <<"hms_dmy">>,
+             <<"pfloat">>, <<"dec">>, <<"dm">>, <<"dmh">>, <<"hms">>, <<"hms_dmy">>,
              <<"utf8">>, <<"hex">>, <<"text">>, <<"bytes">>, <<"epoch_s">>],
     case lists:member(Name, Known) of
         true -> line_error('bad-directive', "transform ~s: its parameters are not valid", [T]);

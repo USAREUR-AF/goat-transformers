@@ -102,6 +102,7 @@ KeyType transform_yields(Transform t) {
         case Transform::F64:
         case Transform::Dec:
         case Transform::Dm:
+        case Transform::Dmh:
         case Transform::Hms: return KeyType::Float;
         case Transform::Ascii:
         case Transform::Sixbit:

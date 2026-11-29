@@ -152,6 +152,7 @@ const (
 	ttHMS
 	ttHMSDMY
 	ttCode // codestr, codenum (0.46)
+	ttDMH  // dmh (0.104)
 )
 
 // textTf is a transform of the text wire. A pair transform reads and writes
@@ -163,16 +164,18 @@ type textTf struct {
 	pl, nl  byte       // dm: the letters of the positive and negative halves
 	numeric bool       // int, int:<w>, float, dec: columns trim leading spaces and pad with 0
 	pair    bool       // dm, hms_dmy
+	secs    bool       // dmh: encode writes the seconds form
+	cs      byte       // dmh: the checksum mode, 's' sum, 'o' opt, 'n' none
 	code    *transform // codestr, codenum (0.46)
 }
 
 // isTextOnlyTransform reports a transform valid only on the text wire, by its
-// name: `int:<…>`, and `dec`, `dm`, `hms`, `hms_dmy` with or without
+// name: `int:<…>`, and `dec`, `dm`, `dmh`, `hms`, `hms_dmy` with or without
 // parameters.
 func isTextOnlyTransform(name string) bool {
 	base, _, hasParam := strings.Cut(name, ":")
 	switch base {
-	case "dec", "dm", "hms", "hms_dmy":
+	case "dec", "dm", "dmh", "hms", "hms_dmy":
 		return true
 	case "int":
 		return hasParam
@@ -214,7 +217,7 @@ func resolveTextTransform(name string) (*textTf, ErrorKind, error) {
 		return nil, ErrBadDirective, fmt.Errorf("transform %q is not valid on wire text", name)
 	}
 	if !isTextOnlyTransform(name) {
-		return nil, ErrUnknownTransform, fmt.Errorf("unknown transform %q (text: string, int, float, iso8601_ms, iso8601_s, int:<w>, dec:<f>[:<w>], dm:<d>:<f>:<PN>, hms:<f>, hms_dmy:<f>)", name)
+		return nil, ErrUnknownTransform, fmt.Errorf("unknown transform %q (text: string, int, float, iso8601_ms, iso8601_s, int:<w>, dec:<f>[:<w>], dm:<d>:<f>:<PN>, dmh:<d>:<u>:<f>:<PN>:<c>, hms:<f>, hms_dmy:<f>)", name)
 	}
 	parts := strings.Split(name, ":")
 	params := parts[1:]
@@ -223,7 +226,7 @@ func resolveTextTransform(name string) (*textTf, ErrorKind, error) {
 		return n, ok && n >= lo && n <= hi
 	}
 	badParam := func() (*textTf, ErrorKind, error) {
-		return nil, ErrBadDirective, fmt.Errorf("transform %q: parameters out of range or missing (w 1-20; f 0-9 for dec and dm, 0-3 for hms and hms_dmy; d 1-3; P and N two different letters A-Z)", name)
+		return nil, ErrBadDirective, fmt.Errorf("transform %q: parameters out of range or missing (w 1-20; f 0-9 for dec, dm and dmh, 0-3 for hms and hms_dmy; d 1-3; P and N two different letters A-Z; u m or s; c sum, opt or none)", name)
 	}
 	t := &textTf{name: name}
 	var ok bool
@@ -265,6 +268,36 @@ func resolveTextTransform(name string) (*textTf, ErrorKind, error) {
 			return badParam()
 		}
 		t.pl, t.nl = pn[0], pn[1]
+	case "dmh":
+		// 0.104: on a field or a column, never a pair.
+		t.kind = ttDMH
+		if len(params) != 5 {
+			return badParam()
+		}
+		if t.d, ok = num(params[0], 1, 3); !ok {
+			return badParam()
+		}
+		switch params[1] {
+		case "m":
+		case "s":
+			t.secs = true
+		default:
+			return badParam()
+		}
+		if t.f, ok = num(params[2], 0, 9); !ok {
+			return badParam()
+		}
+		pn := params[3]
+		if len(pn) != 2 || pn[0] < 'A' || pn[0] > 'Z' || pn[1] < 'A' || pn[1] > 'Z' || pn[0] == pn[1] {
+			return badParam()
+		}
+		t.pl, t.nl = pn[0], pn[1]
+		switch params[4] {
+		case "sum", "opt", "none":
+			t.cs = params[4][0]
+		default:
+			return badParam()
+		}
 	case "hms", "hms_dmy":
 		t.kind = ttHMS
 		if parts[0] == "hms_dmy" {

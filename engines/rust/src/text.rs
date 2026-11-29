@@ -219,8 +219,104 @@ pub(crate) fn decode_one(t: &Transform, s: &str) -> Result<Value, Error> {
             let secs = secs.parse::<f64>().or_else(|_| fail("a time `hhmmss[.s]`", s))?;
             Ok(Value::F64((h * 3600 + m * 60) as f64 + secs))
         }
+        Transform::Dmh(d, _, _, pos, neg, check) => read_dmh(s, *d as usize, *pos, *neg, *check).map(Value::F64),
         _ => err(format!("transform {:?} is not valid on the text wire", t)),
     }
+}
+
+/// The checksum of `dmh`: the sum of the digits of `s`, modulo 10, as a digit.
+#[cfg(feature = "text")]
+fn dmh_sum(s: &str) -> u8 {
+    let sum: u32 = s.bytes().filter(u8::is_ascii_digit).map(|c| (c - b'0') as u32).sum();
+    b'0' + (sum % 10) as u8
+}
+
+/// `dmh` decode (engine-spec v0.104): `d + 2` or `d + 4` digits, an optional
+/// `.` and fraction digits, the letter, then the checksum digit as `check` says.
+#[cfg(feature = "text")]
+fn read_dmh(s: &str, d: usize, pos: u8, neg: u8, check: DmhCheck) -> Result<f64, Error> {
+    let shape = || Error { msg: format!("`{}` is not degrees, minutes, optional seconds and a fraction, a letter `{}` or `{}` and the checksum", s, pos as char, neg as char) };
+    let b = s.as_bytes();
+    let lead = b.iter().take_while(|c| c.is_ascii_digit()).count();
+    let seconds = match lead {
+        l if l == d + 2 => false,
+        l if l == d + 4 => true,
+        _ => return Err(shape()),
+    };
+    let mut i = lead;
+    if b.get(i) == Some(&b'.') {
+        let frac = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if frac == 0 {
+            return Err(shape());
+        }
+        i += 1 + frac;
+    }
+    let number = &s[..i];
+    let negative = match b.get(i) {
+        Some(&c) if c == pos => false,
+        Some(&c) if c == neg => true,
+        _ => return Err(shape()),
+    };
+    let tail = &b[i + 1..];
+    let digit = match (check, tail) {
+        (_, []) if check != DmhCheck::Sum => None,
+        (DmhCheck::Sum | DmhCheck::Opt, [c]) if c.is_ascii_digit() => Some(*c),
+        _ => return Err(shape()),
+    };
+    // the two-digit integers before any fraction (ruling 15 of 0.10)
+    let two = |k: usize| (b[k] - b'0') as u32 * 10 + (b[k + 1] - b'0') as u32;
+    if two(d) >= 60 {
+        return err(format!("`{}`: minutes of 60 or more", s));
+    }
+    if seconds && two(d + 2) >= 60 {
+        return err(format!("`{}`: seconds of 60 or more", s));
+    }
+    if let Some(c) = digit {
+        if c != dmh_sum(number) {
+            return err(format!("`{}`: the checksum digit is not {}", s, dmh_sum(number) as char));
+        }
+    }
+    let degrees = number[..d].parse::<f64>().map_err(|_| shape())?;
+    let x = if seconds {
+        let mm = two(d) as f64;
+        let secs = number[d + 2..].parse::<f64>().map_err(|_| shape())?;
+        degrees + (60.0 * mm + secs) / 3600.0
+    } else {
+        degrees + number[d..].parse::<f64>().map_err(|_| shape())? / 60.0
+    };
+    Ok(if negative { -x } else { x })
+}
+
+/// `dmh` encode (engine-spec v0.104).
+#[cfg(feature = "text")]
+fn write_dmh(x: f64, d: u32, secs: bool, f: u32, pos: u8, neg: u8, check: DmhCheck) -> Result<String, Error> {
+    finite(x)?;
+    let unit: u64 = if secs { 3600 } else { 60 };
+    let n = (x.abs() * unit as f64 * POW10[f as usize]).round();
+    if !n.is_finite() || n >= TWO_53 {
+        return err(format!("{} is too large", x));
+    }
+    let n = n as u64;
+    let p = POW10[f as usize] as u64;
+    let (degrees, r) = (n / (unit * p), n % (unit * p));
+    if degrees >= 10u64.pow(d) {
+        return err(format!("{} has more than {} digits of degrees", x, d));
+    }
+    let mut text = format!("{:0dw$}", degrees, dw = d as usize);
+    if secs {
+        text.push_str(&format!("{:02}{:02}", r / (60 * p), (r % (60 * p)) / p));
+    } else {
+        text.push_str(&format!("{:02}", r / p));
+    }
+    if f > 0 {
+        text.push_str(&format!(".{:0fw$}", r % p, fw = f as usize));
+    }
+    let sum = dmh_sum(&text);
+    text.push((if x < 0.0 && n > 0 { neg } else { pos }) as char);
+    if check != DmhCheck::NoSum {
+        text.push(sum as char);
+    }
+    Ok(text)
 }
 
 /// wire text of the two fields of a pair -> model value
@@ -348,6 +444,7 @@ pub(crate) fn encode_one(t: &Transform, v: &Value) -> Result<String, Error> {
             let (n, p) = (n as u64, p as u64);
             Ok(hms_text(n / p, n % p, *f))
         }
+        (Transform::Dmh(d, secs, f, pos, neg, check), Value::F64(x)) => write_dmh(*x, *d, *secs, *f, *pos, *neg, *check),
         _ => err(format!("transform/value mismatch on text: {:?} with {:?}", t, v)),
     }
 }

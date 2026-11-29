@@ -230,7 +230,8 @@ enum class Transform { String, Float, Int, Iso8601Ms, Uint, Twos, Linscale,
                        CodeStr,                          // v0.46, xml, json, geojson and text
                        CodeNum,                          // v0.46, bits and those four
                        Part,                             // v0.64, xml, json, geojson and text
-                       Iso8601Si                         // v0.55, xml, json and geojson
+                       Iso8601Si,                        // v0.55, xml, json and geojson
+                       Dmh                               // v0.104, text wire only
 };
 enum class Wire { Xml, GeoJson, Bits, Protobuf, Json, Text, Tlv, Cbor };
 
@@ -291,6 +292,10 @@ struct FieldLine {
     int text_d = 0;
     char text_p = 'P';
     char text_n = 'N';
+    // v0.104 `dmh:<d>:<u>:<f>:<PN>:<c>`: encode writes seconds (`s`), and the
+    // checksum digit: 0 `none`, 1 `opt`, 2 `sum`.
+    bool text_seconds = false;
+    int text_check = 0;
     TextLocator text_loc;       // text wire: the parsed locator
     // tlv wire (v0.13): the path of tags, outermost first, and `:<n>` (0 when none).
     std::vector<std::uint32_t> tlv_path;

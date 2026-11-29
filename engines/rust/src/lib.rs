@@ -96,6 +96,17 @@ fn err<T>(m: impl Into<String>) -> Result<T, Error> {
 // Transforms: reversible string <-> Value
 // ---------------------------------------------------------------------------
 
+/// The checksum digit after the letter of `dmh` (engine-spec v0.104).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DmhCheck {
+    /// `sum`: required
+    Sum,
+    /// `opt`: optional on decode, written on encode
+    Opt,
+    /// `none`: not allowed
+    NoSum,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Transform {
     StringT,
@@ -142,6 +153,10 @@ pub enum Transform {
     /// text: `dm:<d>:<f>:<PN>`, degrees and minutes in a pair, with the
     /// letters of the positive and the negative hemisphere
     Dm(u32, u32, u8, u8),
+    /// text: `dmh:<d>:<u>:<f>:<PN>:<c>` (engine-spec v0.104), degrees,
+    /// minutes, optional seconds and the hemisphere letter in one field, with
+    /// a checksum digit after the letter; the bool is true for `s`
+    Dmh(u32, bool, u32, u8, u8, DmhCheck),
     /// text: `hms:<f>`, `hhmmss[.s]` as seconds since midnight
     Hms(u32),
     /// text: `hms_dmy:<f>`, a time and a date `ddmmyy` in a pair, as epoch ms
@@ -348,7 +363,7 @@ impl Transform {
         let head = name.split(':').next().unwrap_or("");
         const NAMES: &[&str] = &[
             "string", "float", "int", "iso8601_ms", "iso8601_short", "iso8601_s", "iso8601_si", "uint", "twos", "linscale", "pstring", "pvarint", "psint", "pdouble",
-            "pfloat", "bool", "uscale", "sscale", "f32", "f64", "ascii", "sixbit", "dec", "dm", "hms", "hms_dmy", "utf8", "hex",
+            "pfloat", "bool", "uscale", "sscale", "f32", "f64", "ascii", "sixbit", "dec", "dm", "dmh", "hms", "hms_dmy", "utf8", "hex",
             // engine-spec v0.15
             "uiscale", "siscale", "smag", "smscale", "f32scale", "f64scale", "chars", "octal", "scale", "iscale",
             // engine-spec v0.28
@@ -475,7 +490,7 @@ impl Transform {
     /// parameters. None when `name` is none of them.
     fn parse_text(name: &str) -> Option<Result<Transform, Error>> {
         let (head, args) = name.split_once(':').unwrap_or((name, ""));
-        if !matches!(head, "int" | "dec" | "dm" | "hms" | "hms_dmy") || (head == "int" && !name.contains(':')) {
+        if !matches!(head, "int" | "dec" | "dm" | "dmh" | "hms" | "hms_dmy") || (head == "int" && !name.contains(':')) {
             return None;
         }
         let args: Vec<&str> = if name.contains(':') { args.split(':').collect() } else { Vec::new() };
@@ -495,6 +510,25 @@ impl Transform {
                 let letters = pn.len() == 2 && pn[0] != pn[1] && pn.iter().all(|c| c.is_ascii_uppercase());
                 n(d, 1, 3).zip(n(f, 0, 9)).filter(|_| letters).map(|(d, f)| Transform::Dm(d, f, pn[0], pn[1]))
             }
+            ("dmh", [d, u, f, pn, c]) => {
+                let pn = pn.as_bytes();
+                let letters = pn.len() == 2 && pn[0] != pn[1] && pn.iter().all(|c| c.is_ascii_uppercase());
+                let secs = match *u {
+                    "m" => Some(false),
+                    "s" => Some(true),
+                    _ => None,
+                };
+                let check = match *c {
+                    "sum" => Some(DmhCheck::Sum),
+                    "opt" => Some(DmhCheck::Opt),
+                    "none" => Some(DmhCheck::NoSum),
+                    _ => None,
+                };
+                match (n(d, 1, 3), secs, n(f, 0, 9), check) {
+                    (Some(d), Some(s), Some(f), Some(c)) if letters => Some(Transform::Dmh(d, s, f, pn[0], pn[1], c)),
+                    _ => None,
+                }
+            }
             ("hms", [f]) => n(f, 0, 3).map(Transform::Hms),
             ("hms_dmy", [f]) => n(f, 0, 3).map(Transform::HmsDmy),
             _ => None,
@@ -504,7 +538,7 @@ impl Transform {
 
     /// True for the transforms only the text wire accepts.
     fn is_text_only(&self) -> bool {
-        matches!(self, Transform::IntW(_) | Transform::Dec(_, _) | Transform::Dm(..) | Transform::Hms(_) | Transform::HmsDmy(_))
+        matches!(self, Transform::IntW(_) | Transform::Dec(_, _) | Transform::Dm(..) | Transform::Dmh(..) | Transform::Hms(_) | Transform::HmsDmy(_))
     }
 
     /// The shared-model type this transform yields (spec/shared-model.md).
@@ -523,7 +557,7 @@ impl Transform {
             | Transform::CborBytes
             | Transform::Code
             | Transform::Codestr => KeyType::Str,
-            Transform::Dec(_, _) | Transform::Dm(..) | Transform::Hms(_) => KeyType::Float,
+            Transform::Dec(_, _) | Transform::Dm(..) | Transform::Dmh(..) | Transform::Hms(_) => KeyType::Float,
             Transform::IntW(_) | Transform::HmsDmy(_) => KeyType::Int,
             Transform::Float
             | Transform::Smscale(_)
@@ -855,7 +889,7 @@ impl Transform {
             | Transform::Siscale(_)
             | Transform::Smag
             | Transform::EpochS => JsonKind::IntK,
-            Transform::Dec(_, _) | Transform::Dm(..) | Transform::Hms(_) => JsonKind::NumK,
+            Transform::Dec(_, _) | Transform::Dm(..) | Transform::Dmh(..) | Transform::Hms(_) => JsonKind::NumK,
             Transform::IntW(_) | Transform::HmsDmy(_) => JsonKind::IntK,
         }
     }

@@ -62,7 +62,7 @@ func checkTransformName(name string) (ErrorKind, error) {
 		if _, err := parsePart(name); err != nil {
 			return ErrBadDirective, err
 		}
-	case "dec", "dm", "hms", "hms_dmy":
+	case "dec", "dm", "dmh", "hms", "hms_dmy":
 		if _, kind, err := resolveTextTransform(name); err != nil {
 			return kind, err
 		}

@@ -38,6 +38,7 @@ const char* transform_name(Transform t) {
         case Transform::IntW: return "int:<w>";
         case Transform::Dec: return "dec";
         case Transform::Dm: return "dm";
+        case Transform::Dmh: return "dmh";
         case Transform::Hms: return "hms";
         case Transform::HmsDmy: return "hms_dmy";
         case Transform::Utf8: return "utf8";
@@ -375,7 +376,7 @@ int parse_text_transform(std::string_view token, FieldLine& f, std::string& err)
     const std::vector<std::string_view> parts = split_colons(token);
     const std::string_view name = parts[0];
     const bool is_int = name == "int" && parts.size() > 1;
-    if (!is_int && name != "dec" && name != "dm" && name != "hms" && name != "hms_dmy") return 0;
+    if (!is_int && name != "dec" && name != "dm" && name != "dmh" && name != "hms" && name != "hms_dmy") return 0;
     const std::size_t nparams = parts.size() - 1;
     bool ok = false;
     f.text_w = 0;
@@ -396,6 +397,19 @@ int parse_text_transform(std::string_view token, FieldLine& f, std::string& err)
         if (ok) {
             f.text_p = parts[3][0];
             f.text_n = parts[3][1];
+        }
+    } else if (name == "dmh") {
+        // v0.104: exactly five parameters <d>:<u>:<f>:<PN>:<c>.
+        f.transform = Transform::Dmh;
+        ok = nparams == 5 && text_param(parts[1], 1, 3, f.text_d) && (parts[2] == "m" || parts[2] == "s") &&
+             text_param(parts[3], 0, 9, f.text_f) && parts[4].size() == 2 && parts[4][0] >= 'A' &&
+             parts[4][0] <= 'Z' && parts[4][1] >= 'A' && parts[4][1] <= 'Z' && parts[4][0] != parts[4][1] &&
+             (parts[5] == "sum" || parts[5] == "opt" || parts[5] == "none");
+        if (ok) {
+            f.text_seconds = parts[2] == "s";
+            f.text_p = parts[4][0];
+            f.text_n = parts[4][1];
+            f.text_check = parts[5] == "sum" ? 2 : parts[5] == "opt" ? 1 : 0;
         }
     } else {
         f.transform = name == "hms" ? Transform::Hms : Transform::HmsDmy;
@@ -447,7 +461,7 @@ std::vector<std::string> token_parts(const std::string& token, const std::string
 }
 
 bool transform_is_text_only(Transform t) {
-    return t == Transform::IntW || t == Transform::Dec || t == Transform::Dm || t == Transform::Hms ||
+    return t == Transform::IntW || t == Transform::Dec || t == Transform::Dm || t == Transform::Dmh || t == Transform::Hms ||
            t == Transform::HmsDmy;
 }
 

@@ -872,7 +872,7 @@ TRANSFORM_WIRES = {
     "utf8": ("tlv", "bits"), "hex": ("tlv", "bits"),  # 0.13; `hex` on `bits` from 0.22, `utf8` from 0.55
     "pstring": ("protobuf",), "pvarint": ("protobuf",), "psint": ("protobuf",), "pdouble": ("protobuf",),
     "pfloat": ("protobuf",),
-    "dec": ("text",), "dm": ("text",), "hms": ("text",), "hms_dmy": ("text",),
+    "dec": ("text",), "dm": ("text",), "dmh": ("text",), "hms": ("text",), "hms_dmy": ("text",),
     # 0.15: the value transforms
     "uiscale": ("bits",), "siscale": ("bits",), "smag": ("bits",), "smscale": ("bits",), "f32scale": ("bits",),
     "f64scale": ("bits",), "chars": ("bits",), "octal": ("bits",),
@@ -1052,13 +1052,13 @@ class CodeTextT(_Codes, Transform):
         return "".join([s.chars[c] for s, c in zip(self.sets, self._codes(value))])
 
 
-_TEXT_FAMILIES = ("int", "dec", "dm", "hms", "hms_dmy")
+_TEXT_FAMILIES = ("int", "dec", "dm", "dmh", "hms", "hms_dmy")  # `dmh` from 0.104
 _PARAM_DIGITS = re.compile(r"[0-9]+\Z")
 
 
 def is_text_only_name(name):
     """A transform valid only on the `text` wire, well formed or not: `int:…`,
-    `dec`, `dec:…`, `dm`, `dm:…`, `hms`, `hms:…`, `hms_dmy`, `hms_dmy:…`."""
+    `dec`, `dec:…`, `dm`, `dm:…`, `dmh`, `dmh:…`, `hms`, `hms:…`, `hms_dmy`, `hms_dmy:…`."""
     head, sep, _ = name.partition(":")
     if head == "int":
         return bool(sep)
@@ -1091,6 +1091,13 @@ def text_params(name):
             if len(letters) != 2 or letters[0] == letters[1] or not all("A" <= c <= "Z" for c in letters):
                 raise ValueError
             return head, (_text_param(args[0], 1, 3), _text_param(args[1], 0, 9), letters[0], letters[1])
+        if head == "dmh" and len(args) == 5:  # 0.104
+            d, u, f, letters, c = args
+            if u not in ("m", "s") or c not in ("sum", "opt", "none"):
+                raise ValueError
+            if len(letters) != 2 or letters[0] == letters[1] or not all("A" <= ch <= "Z" for ch in letters):
+                raise ValueError
+            return head, (_text_param(d, 1, 3), u, _text_param(f, 0, 9), letters[0], letters[1], c)
         if head in ("hms", "hms_dmy") and len(args) == 1:
             return head, (_text_param(args[0], 0, 3),)
     except ValueError:
@@ -1120,7 +1127,7 @@ def check_transform_text(name):
         uscale_params(name)
     elif v15_family(name) is not None:
         v15_params(name)
-    elif head in ("dec", "dm", "hms", "hms_dmy") or (head == "int" and colon):
+    elif head in ("dec", "dm", "dmh", "hms", "hms_dmy") or (head == "int" and colon):
         text_params(name)  # the parameters of the `text` transforms (0.10), on every wire
     elif colon:
         raise ValueError("transform %s takes no parameter" % head)
