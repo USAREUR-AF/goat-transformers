@@ -93,23 +93,22 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 2 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-esf-var`.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| ESF-CAL | GET | 0x10 0x04 | a group repeated to the end of the payload |
-| ESF-MEAS | GET | 0x10 0x02 | a group repeated to the end of the payload |
-| ESF-RAW | GET | 0x10 0x03 | a group repeated to the end of the payload |
+| ESF-CAL | GET | 0x10 0x04 | a group repeated to the end of the payload; in a sequential pack: a group whose items vary (a group repeated by field `X004`) |
 | ESF-RESETALG | SET | 0x10 0x13 | an empty payload: a kind needs at least one field |
 | ESF-ALG | POLL | 0x10 0x14 | an empty payload: a kind needs at least one field |
 | ESF-CAL | POLL | 0x10 0x04 | an empty payload: a kind needs at least one field |
 | ESF-INS | POLL | 0x10 0x15 | an empty payload: a kind needs at least one field |
 | ESF-STATUS | POLL | 0x10 0x10 | an empty payload: a kind needs at least one field |
 
-3 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
+1 of them have a variable part that neither this pack nor the sequential
+pack `ubx-esf-var` can state; the reason after `in a sequential pack` says why.
 
 - The checksum (see The message), and frames whose payload length is not the
   definition's fixed length: such a frame selects no kind (`no-kind`).

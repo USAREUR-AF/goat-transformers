@@ -76,21 +76,20 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 4 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-aid-var`.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| AID-ALM | GET | 0x0B 0x30 | a group repeated to the end of the payload |
-| AID-EPH | GET | 0x0B 0x31 | a group repeated to the end of the payload |
-| AID-ALM | SET | 0x0B 0x30 | a group repeated to the end of the payload |
-| AID-ALP | SET | 0x0B 0x50 | a group repeated to the end of the payload |
+| AID-ALM | SET | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of this pack |
 | AID-AOP | SET | 0x0B 0x33 | the same class, id and payload length as kind `aid_aop` |
-| AID-EPH | SET | 0x0B 0x31 | a group repeated to the end of the payload |
+| AID-EPH | SET | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of this pack |
 | AID-HUI | SET | 0x0B 0x02 | the same class, id and payload length as kind `aid_hui` |
 | AID-INI | SET | 0x0B 0x01 | the same class, id and payload length as kind `aid_ini` |
-| AID-ALM | POLL | 0x0B 0x30 | a group repeated to the end of the payload |
-| AID-AOP | POLL | 0x0B 0x33 | a group repeated to the end of the payload |
-| AID-EPH | POLL | 0x0B 0x31 | a group repeated to the end of the payload |
+| AID-ALM | POLL | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of this pack |
+| AID-EPH | POLL | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of this pack |
 | AID-DATA | POLL | 0x0B 0x10 | an empty payload: a kind needs at least one field |
 | AID-HUI | POLL | 0x0B 0x02 | an empty payload: a kind needs at least one field |
 | AID-INI | POLL | 0x0B 0x01 | an empty payload: a kind needs at least one field |
@@ -98,10 +97,8 @@ Definitions with no kind:
 | AID-ALPSRV-SEND | GET | 0x0B 0x32 | a counted group whose frames can have the class, id and length of kind `aid_alpsrv_req` |
 | AID-ALPSRV | SET | 0x0B 0x32 | a counted group whose frames can have the class, id and length of kind `aid_alpsrv_req` |
 
-8 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
+4 of them have a variable part that neither this pack nor the sequential
+pack `ubx-aid-var` can state; the reason after `in a sequential pack` says why.
 
 3 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

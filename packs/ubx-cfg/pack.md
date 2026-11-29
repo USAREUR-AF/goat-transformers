@@ -165,12 +165,13 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 5 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-cfg-var`.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| CFG-RINV | GET | 0x06 0x34 | a group repeated to the end of the payload |
-| CFG-VALGET | GET | 0x06 0x8B | a group repeated to the end of the payload |
 | CFG-ANT | SET | 0x06 0x13 | the same class, id and payload length as kind `cfg_ant` |
 | CFG-BATCH | SET | 0x06 0x93 | the same class, id and payload length as kind `cfg_batch` |
 | CFG-CFG | SET | 0x06 0x09 | the same class, id and payload length as kind `cfg_cfg` |
@@ -199,13 +200,12 @@ Definitions with no kind:
 | CFG-NMEAv0 | SET | 0x06 0x17 | the same class, id and payload length as kind `cfg_nmeav0` |
 | CFG-NMEAvX | SET | 0x06 0x17 | the same class, id and payload length as kind `cfg_nmeavx` |
 | CFG-ODO | SET | 0x06 0x1E | the same class, id and payload length as kind `cfg_odo` |
-| CFG-OTP | SET | 0x06 0x41 | a group repeated to the end of the payload |
 | CFG-PM2 | SET | 0x06 0x3B | the same class, id and payload length as kind `cfg_pm2` |
 | CFG-PMS | SET | 0x06 0x86 | the same class, id and payload length as kind `cfg_pms` |
 | CFG-PRT | SET | 0x06 0x00 | the same class, id and payload length as kind `cfg_prt` |
 | CFG-PWR | SET | 0x06 0x57 | the same class, id and payload length as kind `cfg_pwr` |
 | CFG-RATE | SET | 0x06 0x08 | the same class, id and payload length as kind `cfg_rate` |
-| CFG-RINV | SET | 0x06 0x34 | a group repeated to the end of the payload |
+| CFG-RINV | SET | 0x06 0x34 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_rinv` of this pack |
 | CFG-RXM | SET | 0x06 0x11 | the same class, id and payload length as kind `cfg_rxm` |
 | CFG-SBAS | SET | 0x06 0x16 | the same class, id and payload length as kind `cfg_sbas` |
 | CFG-SENIF | SET | 0x06 0x88 | the same class, id and payload length as kind `cfg_senif` |
@@ -218,8 +218,6 @@ Definitions with no kind:
 | CFG-TP5 | SET | 0x06 0x31 | the same class, id and payload length as kind `cfg_tp5` |
 | CFG-TXSLOT | SET | 0x06 0x53 | the same class, id and payload length as kind `cfg_txslot` |
 | CFG-USB | SET | 0x06 0x1B | the same class, id and payload length as kind `cfg_usb` |
-| CFG-VALDEL | SET | 0x06 0x8C | a group repeated to the end of the payload |
-| CFG-VALSET | SET | 0x06 0x8A | a group repeated to the end of the payload |
 | CFG-ANT | POLL | 0x06 0x13 | an empty payload: a kind needs at least one field |
 | CFG-BATCH | POLL | 0x06 0x93 | an empty payload: a kind needs at least one field |
 | CFG-DAT | POLL | 0x06 0x06 | an empty payload: a kind needs at least one field |
@@ -264,12 +262,10 @@ Definitions with no kind:
 | CFG-TP5 | POLL | 0x06 0x31 | an empty payload: a kind needs at least one field |
 | CFG-TXSLOT | POLL | 0x06 0x53 | an empty payload: a kind needs at least one field |
 | CFG-USB | POLL | 0x06 0x1B | an empty payload: a kind needs at least one field |
-| CFG-VALGET | POLL | 0x06 0x8B | a group repeated to the end of the payload |
+| CFG-VALGET | POLL | 0x06 0x8B | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_valget` of this pack |
 
-7 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
+2 of them have a variable part that neither this pack nor the sequential
+pack `ubx-cfg-var` can state; the reason after `in a sequential pack` says why.
 
 45 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a
