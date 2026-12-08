@@ -47,7 +47,7 @@ field  depot.parcel_report_insured      2.10.18    pvarint
 field  depot.parcel_report_east_rate    2.10.19    pdouble
 field  depot.parcel_report_north_rate   2.10.20    pdouble
 field  depot.reported_seconds           2.10.22.1  pvarint
-field  depot.reported_nanos             2.10.22.2  pvarint
+field  depot.reported_nanos             2.10.22.2  pvarint  implicit
 field  depot.origin_latitude            2.10.24.1  pdouble
 field  depot.origin_longitude           2.10.24.2  pdouble
 field  depot.origin_height_m            2.10.24.3  pfloat
@@ -59,7 +59,7 @@ field  depot.receipt_amount_cents       2.11.6     pvarint
 group  depot.parcel_report_stops  2.10.4
   field  depot.stop_depot_code  1  pstring
   field  depot.stop_arrived_seconds  2.1  pvarint
-  field  depot.stop_arrived_nanos  2.2  pvarint
+  field  depot.stop_arrived_nanos  2.2  pvarint  implicit
   field  depot.stop_at_latitude  5.1  pdouble
   field  depot.stop_at_longitude  5.2  pdouble
   field  depot.stop_at_height_m  5.3  pfloat
@@ -88,7 +88,7 @@ end
 group  depot.receipt_route  2.11.3
   field  depot.stop_depot_code  1  pstring
   field  depot.stop_arrived_seconds  2.1  pvarint
-  field  depot.stop_arrived_nanos  2.2  pvarint
+  field  depot.stop_arrived_nanos  2.2  pvarint  implicit
   field  depot.stop_at_latitude  5.1  pdouble
   field  depot.stop_at_longitude  5.2  pdouble
   field  depot.stop_at_height_m  5.3  pfloat

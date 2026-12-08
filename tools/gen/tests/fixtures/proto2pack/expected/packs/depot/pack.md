@@ -184,3 +184,4 @@ so the kind survives a round trip while the content of the message does not.
   or of the group. An item is not decoded by a discriminator (0.7 has no `when` inside a group).
 - Enum names: an enum is carried as its number; the module key's meaning lists the names.
 - `google.protobuf.Timestamp`: carried as two raw integer keys (seconds, nanos); no transform joins them into `time_ms`.
+  The nanos line names `implicit` (engine-spec 0.56): nanos 0 is not written, as proto3 encoders do.

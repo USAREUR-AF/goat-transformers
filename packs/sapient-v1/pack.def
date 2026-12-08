@@ -2,7 +2,7 @@
 # from the sources below; edit the generator, not this file. Paths are
 # dot-separated field numbers. Counts and what is not mapped: pack.md.
 format        sapient-v1
-version       0.2.0
+version       0.3.0
 distribution  public
 source        "BSI Flex 335 v1.0 protobuf definitions: github.com/dstl/SAPIENT-Proto-Files commit 244a741c13bcee628f84944aef91e4a66854bd7d, directory bsi_flex_335_v1_0 (15 .proto files) and proto_options.proto"
 source        "LICENCE.txt at that commit: Crown owned Copyright 2023; licensed under the Apache License, Version 2.0, except where noted otherwise"
@@ -12,7 +12,7 @@ wire          protobuf
 
 # common: fields of SapientMessage outside its oneof
 field  sapient1.timestamp_seconds                                               1.1         pvarint
-field  sapient1.timestamp_nanos                                                 1.2         pvarint
+field  sapient1.timestamp_nanos                                                 1.2         pvarint  implicit
 field  sapient1.node_id                                                         2           pstring
 field  sapient1.destination_id                                                  3           pstring
 
@@ -266,9 +266,9 @@ field  sapient1.task_task_id                                                    
 field  sapient1.task_task_name                                                  8.2         pstring
 field  sapient1.task_task_description                                           8.3         pstring
 field  sapient1.task_start_time_seconds                                         8.4.1       pvarint
-field  sapient1.task_start_time_nanos                                           8.4.2       pvarint
+field  sapient1.task_start_time_nanos                                           8.4.2       pvarint  implicit
 field  sapient1.task_end_time_seconds                                           8.5.1       pvarint
-field  sapient1.task_end_time_nanos                                             8.5.2       pvarint
+field  sapient1.task_end_time_nanos                                             8.5.2       pvarint  implicit
 field  sapient1.task_control                                                    8.6         pvarint
 field  sapient1.command_request                                                 8.8.1       pstring
 field  sapient1.command_detection_threshold                                     8.8.2       pvarint
@@ -393,7 +393,7 @@ group  sapient1.alert_associated_file  10.11
 end
 group  sapient1.alert_associated_detection  10.12
   field  sapient1.associated_detection_timestamp_seconds  1.1  pvarint
-  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint
+  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint  implicit
   field  sapient1.associated_detection_node_id  2  pstring
   field  sapient1.associated_detection_object_id  3  pstring
   field  sapient1.associated_detection_association_type  4  pvarint
@@ -461,7 +461,7 @@ field  sapient1.prediction_location_location_coordinate_system                  
 field  sapient1.prediction_location_location_datum                              7.9.2.8     pvarint
 field  sapient1.prediction_location_location_utm_zone                           7.9.2.9     pstring
 field  sapient1.prediction_location_predicted_timestamp_seconds                 7.9.3.1     pvarint
-field  sapient1.prediction_location_predicted_timestamp_nanos                   7.9.3.2     pvarint
+field  sapient1.prediction_location_predicted_timestamp_nanos                   7.9.3.2     pvarint  implicit
 field  track.vel_east_ms                                                        7.19.1      pdouble
 field  sapient1.enu_velocity_east_rate                                          7.19.1      pdouble
 field  track.vel_north_ms                                                       7.19.2      pdouble
@@ -501,14 +501,14 @@ group  sapient1.detection_report_signal  7.14
 end
 group  sapient1.detection_report_associated_detection  7.15
   field  sapient1.associated_detection_timestamp_seconds  1.1  pvarint
-  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint
+  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint  implicit
   field  sapient1.associated_detection_node_id  2  pstring
   field  sapient1.associated_detection_object_id  3  pstring
   field  sapient1.associated_detection_association_type  4  pvarint
 end
 group  sapient1.detection_report_derived_detection  7.16
   field  sapient1.derived_detection_timestamp_seconds  1.1  pvarint
-  field  sapient1.derived_detection_timestamp_nanos  1.2  pvarint
+  field  sapient1.derived_detection_timestamp_nanos  1.2  pvarint  implicit
   field  sapient1.derived_detection_node_id  2  pstring
   field  sapient1.derived_detection_object_id  3  pstring
 end
@@ -558,7 +558,7 @@ field  sapient1.prediction_location_location_coordinate_system                  
 field  sapient1.prediction_location_location_datum                              7.9.2.8     pvarint
 field  sapient1.prediction_location_location_utm_zone                           7.9.2.9     pstring
 field  sapient1.prediction_location_predicted_timestamp_seconds                 7.9.3.1     pvarint
-field  sapient1.prediction_location_predicted_timestamp_nanos                   7.9.3.2     pvarint
+field  sapient1.prediction_location_predicted_timestamp_nanos                   7.9.3.2     pvarint  implicit
 field  track.vel_east_ms                                                        7.19.1      pdouble
 field  sapient1.enu_velocity_east_rate                                          7.19.1      pdouble
 field  track.vel_north_ms                                                       7.19.2      pdouble
@@ -598,14 +598,14 @@ group  sapient1.detection_report_signal  7.14
 end
 group  sapient1.detection_report_associated_detection  7.15
   field  sapient1.associated_detection_timestamp_seconds  1.1  pvarint
-  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint
+  field  sapient1.associated_detection_timestamp_nanos  1.2  pvarint  implicit
   field  sapient1.associated_detection_node_id  2  pstring
   field  sapient1.associated_detection_object_id  3  pstring
   field  sapient1.associated_detection_association_type  4  pvarint
 end
 group  sapient1.detection_report_derived_detection  7.16
   field  sapient1.derived_detection_timestamp_seconds  1.1  pvarint
-  field  sapient1.derived_detection_timestamp_nanos  1.2  pvarint
+  field  sapient1.derived_detection_timestamp_nanos  1.2  pvarint  implicit
   field  sapient1.derived_detection_node_id  2  pstring
   field  sapient1.derived_detection_object_id  3  pstring
 end
