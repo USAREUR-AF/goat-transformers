@@ -53,6 +53,11 @@ def ms_iso(ms):
     return d.strftime("%Y-%m-%dT%H:%M:%S") + ".%03dZ" % (ms % 1000)
 
 
+def ms_iso_si(ms):
+    """iso8601_si (spec 0.55), as cot-xml writes its instants: no fraction at a whole second."""
+    return ms_iso(ms).replace(".000Z", "Z")
+
+
 def jstr(s):
     return json.dumps(s, ensure_ascii=False)
 
@@ -131,7 +136,7 @@ def eonet_vectors():
     gj = '{"type":"Feature","geometry":{"type":"Point","coordinates":[%s,%s]},"properties":{"time_ms":%d,"callsign":%s},"id":%s}' % (
         num(-120.4375), num(38.8125), ms, jstr(p["title"]), jstr(p["id"]))
     V["03-event-to-geojson"] = vec("event-to-geojson", "eonet-event", "geojson", js(e), gj, ref=REF_EONET)
-    t = ms_iso(ms)
+    t = ms_iso_si(ms)
     cot = ('<event version="2.0" uid=%s type="a-u-X" time="%s" start="%s"><point lat="%s" lon="%s" hae="9999999" '
            'ce="9999999" le="9999999"/><detail><contact callsign=%s/></detail></event>') % (
         jstr(p["id"]), t, t, num(38.8125), num(-120.4375), jstr(p["title"]))

@@ -396,7 +396,7 @@ class TestCliSet(unittest.TestCase):
         r = subprocess.run(base + ["--set", "stale_ms=1614456030000", "--set", "how=m-g"], input=src,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn(b'stale="2021-02-27T20:00:30.000Z" how="m-g"', r.stdout)
+        self.assertIn(b'stale="2021-02-27T20:00:30Z" how="m-g"', r.stdout)
         r = subprocess.run(base + ["--set", "nosuchkey=1"], input=src, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            env=env)
         self.assertEqual((r.returncode, r.stdout), (1, b""))  # spec 0.23: a call failure exits 1

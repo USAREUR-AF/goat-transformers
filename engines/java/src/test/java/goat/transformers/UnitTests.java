@@ -1762,7 +1762,7 @@ final class UnitTests {
                 + "  type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00Z\">\n  <point le=\"99.5\" lat=\"30.0090027\" lon=\"-85.9578182\" hae=\"-42.6\" ce=\"45.3\" ></point>\n"
                 + "  <detail>\n    <contact callsign=\"GATOR\"/>\n  </detail>\n</event>\n";
         // The cot-xml pack writes the constant `version` first and the report time at `start` as well as `time`.
-        String canon = "<event version=\"2.0\" uid=\"J-01334\" type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00.000Z\" start=\"2021-02-27T20:00:00.000Z\" how=\"m-g\">"
+        String canon = "<event version=\"2.0\" uid=\"J-01334\" type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00Z\" start=\"2021-02-27T20:00:00Z\" how=\"m-g\">"
                 + "<point lat=\"30.0090027\" lon=\"-85.9578182\" hae=\"-42.6\" ce=\"45.3\" le=\"99.5\"/>"
                 + "<detail><contact callsign=\"GATOR\"/></detail></event>";
         eq("xml tolerance -> canonical", canon, e.convert("cot-xml", "cot-xml", messy));
@@ -1777,7 +1777,7 @@ final class UnitTests {
         // child elements and their attributes (`endpoint`, `__group`, `status`) are not carried (0.1.1 ruling 6).
         // `version` is a const of the pack: mapped, so not residue, and written as 2.0. The remarks text is mapped
         // (track.status_text at detail/remarks/#text, cot-xml 0.6.0), so it comes back as a mapped value.
-        String want = "<event version=\"2.0\" uid=\"U&amp;1\" type=\"a-h-A\" time=\"2021-02-27T20:00:00.000Z\" start=\"2021-02-27T20:00:00.000Z\" how=\"h-e\" access=\"open\" qos=\"1-r-c\">"
+        String want = "<event version=\"2.0\" uid=\"U&amp;1\" type=\"a-h-A\" time=\"2021-02-27T20:00:00Z\" start=\"2021-02-27T20:00:00Z\" how=\"h-e\" access=\"open\" qos=\"1-r-c\">"
                 + "<point lat=\"1\" lon=\"2\" hae=\"3\" ce=\"4\" le=\"5\"/>"
                 + "<detail><contact callsign=\"X\"/><remarks>hi &lt;there&gt;</remarks></detail></event>";
         eq("xml residue round-trip", want, e.convert("cot-xml", "cot-xml", in));

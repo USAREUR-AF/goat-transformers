@@ -136,7 +136,7 @@ no option of its own (`--x-...`). From the repository root, with the input of
 $ engines/go/goat-xf convert --from cot-xml --to geojson --packs packs --packs-only cot-xml,geojson < in.xml
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-85.9578182,30.0090027,-42.6]},"properties":{"type":"a-f-G-U-C","time_ms":1614456000000,"how":"m-g","ce":45.3,"le":99.5,"callsign":"GATOR"},"id":"J-01334"}
 $ engines/go/goat-xf list-formats --packs packs --packs-only cot-xml,geojson
-cot-xml	0.6.0	xml
+cot-xml	0.7.0	xml
 geojson	0.1.0	geojson
 ```
 
