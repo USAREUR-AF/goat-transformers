@@ -1,6 +1,6 @@
 # ADR 0006: This library is the single home of every format, mapping and encoder of the goat family
 
-Status: Proposed (2026-11-27)
+Status: Accepted (2026-12-08)
 
 ## TL;DR (for a layperson)
 
@@ -22,8 +22,9 @@ what its consumers may hold:
 
 - `docs/consumer-proofs.md`: each consumer row gains the date its own
   conversion code is removed (today each row keeps that code one setting away).
-- `tools/`: a pack completeness gate (below). Designed; a first version
-  (`tools/route-coverage.py`) exists on a branch and is not merged.
+- `tools/`: a pack completeness gate (below). Designed, not built;
+  `tools/route-coverage.py` (merged) checks routes between packs and is the
+  starting point.
 - `docs/boundary.md`: unchanged. The public and controlled split it states is
   the split this record relies on.
 
@@ -88,7 +89,11 @@ the work list for this record.
    and pins one commit of this library (and, for controlled packs, one commit
    of the overlay). It may embed a copy of the pack and model files it names,
    checked by hash against that commit, as two consumers do today. It does
-   not edit that copy, and it holds no conversion code beside it.
+   not edit that copy, and it holds no conversion code beside it. A node of
+   the private sensor-edge TypeScript workspace moves to the open-billie
+   runtime rather than keeping a second runtime that pins this library; its
+   vendor radar packs live in the overlay and reach the node inside a kid's
+   bundle.
 5. **Node-owned values are context, stated once.** Values a format needs that
    no message carries (CAT062 SAC and SIC, the CoT stale interval and `how`,
    a SAPIENT node identifier, the geoid height of a site) are context keys
@@ -115,6 +120,13 @@ the work list for this record.
    code that the pack fixes, a value listed under "Not carried", or a blocker
    that stops the module.
 
+8. **The shared model widens only for a value an output already carries.**
+   A new shared-model key is added when an output pack here or in the
+   overlay writes that value (as `radar.rcs_m2` is written by
+   `cot-xml-radar` and `asterix-cat062-rcs`). A decoded value no output
+   writes is listed under "Not carried" with the reason "no shared-model key
+   exists", not given a key in advance.
+
 ## What is built and what is not
 
 | Piece | Status |
@@ -123,9 +135,11 @@ the work list for this record.
 | The boundary gate and the `distribution` marking | Built (`docs/boundary.md`) |
 | Controlled packs for the vendor sensor formats, generated from decoder schemas, with round-trip vectors | Built in a consumer repository; not yet in the overlay |
 | Conformance vectors from recorded sensor frames | Not built. The consumer measurement used synthetic frames; three recorded fixtures exist in one consumer |
-| Pack completeness gate (decision 3) | Designed, not built |
+| Pack completeness gate (decision 3) | Designed, not built; `tools/route-coverage.py` checks routes between packs |
 | Context keys for node-owned values (decision 5) | Built for CAT062 SAC/SIC and CoT `stale_ms`/`how`; not built for the geoid height of a site |
 | The five remaining pack-language rules (decision 6) | Not re-measured against main |
+| Spec 0.55 (`iso8601_si`) and 0.56 (`range`, `implicit`) | Built (#451, #469); not yet used by `cot-xml`, `asterix-cat062` or `sapient` |
+| Spec 0.58 (SAPIENT `object_info`) | Designed, not built |
 | Removal of consumer conversion code | Not started. Two consumers default to the library for CoT and CAT062 and keep their own encoders |
 
 ## Consumers re-measured
