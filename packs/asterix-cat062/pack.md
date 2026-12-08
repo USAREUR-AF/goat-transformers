@@ -25,11 +25,11 @@ Uses the modules `core`, `track` and `cat062` (`model/cat062.def`).
 | FRN 1, I062/010 | two 8-bit fields | `cat062.sac`, `cat062.sic` |
 | FRN 3, I062/015 | 8 bits | `cat062.service_id`, from the caller as context; written only when the entity has it |
 | FRN 4, I062/070 | 24 bits, `uscale:1/128` | `cat062.time_of_day_s`, seconds since UTC midnight |
-| FRN 5, I062/105 | two signed 32-bit fields, `sscale:180/33554432` | `lat`, `lon`, degrees |
+| FRN 5, I062/105 | two signed 32-bit fields, `sscale:180/33554432`; `lat` in `range -90 90`, `lon` in `range -180 180 wrap` (a longitude of 180 is written as -180) | `lat`, `lon`, degrees |
 | FRN 7, I062/185 | two signed 16-bit fields, `sscale:1/4` | `track.vel_east_ms` (Vx), `track.vel_north_ms` (Vy; the y-axis points to geographical north) |
 | FRN 12, I062/040 | 16 bits | `cat062.track_number` |
 | FRN 13, I062/080 | a `chain`: the first part and six extents | below |
-| FRN 18, I062/130 | signed 16 bits, `sscale:381/200` | `hae`, metres |
+| FRN 18, I062/130 | signed 16 bits, `sscale:381/200`, `range -457.2 45720` (-1500 ft to 150000 ft, the item's range); a height outside it is `transform-encode` | `hae`, metres |
 
 I062/130 is the "vertical distance between the target and the projection of
 its position on the earth's ellipsoid, as defined by WGS84", in steps of

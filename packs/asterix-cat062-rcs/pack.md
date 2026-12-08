@@ -34,4 +34,6 @@ new version of this one. `asterix-cat062` does not change.
 ## Height
 
 As in `asterix-cat062`: I062/130 is the geometric altitude, a height above the
-WGS-84 ellipsoid in steps of 6.25 ft, and it is bound to `hae` in metres.
+WGS-84 ellipsoid in steps of 6.25 ft, and it is bound to `hae` in metres. The ranges of
+`asterix-cat062` hold here too: `lat` -90 to 90, `lon` -180 to 180 with 180
+written as -180, `hae` -457.2 m to 45720 m.
