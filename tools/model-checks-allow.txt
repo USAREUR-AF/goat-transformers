@@ -18,6 +18,7 @@ awc-taf/gen-001-report-residue stale_ms defect(vector): validTimeTo is epoch sec
 awc-taf/gen-001-report-roundtrip stale_ms defect(vector): validTimeTo is epoch seconds and the generated message holds 50074, a counter, not a time
 canonical-track-v2/16-derived-not-finite-leaves-key-absent track.sigma_east_m intended: a sigma of 1e200 shows that a derived value that is not finite leaves ce absent
 canonical-track-v2/16-derived-not-finite-leaves-key-absent track.sigma_north_m intended: a sigma of 1e200 shows that a derived value that is not finite leaves ce absent
+canonical-track-v2/51-to-asterix-cat062-latitude-above-90-is-refused lat intended: latitude 90.5 shows that asterix-cat062 refuses it (transform-encode)
 canonical-track-v2/pack.md datum datum: maps position.altitudeM to hae and does not say what it is measured from
 cot-protobuf/gen-02-cot_event-roundtrip stale_ms defect(vector): the generated message holds a counter (396, 470) where CoT holds epoch milliseconds
 cot-protobuf/gen-02-cot_event-roundtrip time_ms defect(vector): the generated message holds a counter (396, 470) where CoT holds epoch milliseconds
