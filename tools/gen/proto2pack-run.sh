@@ -151,7 +151,7 @@ python3 -I "$GEN/proto2pack.py" \
   --source "BSI Flex 335 v2.0 protobuf definitions: github.com/dstl/SAPIENT-Proto-Files commit $SHA, directory bsi_flex_335_v2_0 (16 .proto files) and proto_options.proto" \
   --source "$LICENCE" \
   "${DETECTION[@]}" \
-  --pack-version 0.3.0 --module-version 0.2.0 \
+  --pack-version 0.4.0 --module-version 0.2.0 \
   --derive "sapient.timestamp_seconds sec_of time_ms" \
   --derive "sapient.timestamp_nanos nsec_of time_ms" \
   --derive "sapient.location_x_error deg_lon_of track.sigma_east_m lat" \
@@ -223,6 +223,7 @@ python3 -I "$GEN/proto2pack.py" \
   --source "BSI Flex 335 v1.0 protobuf definitions: github.com/dstl/SAPIENT-Proto-Files commit $SHA, directory bsi_flex_335_v1_0 (15 .proto files) and proto_options.proto" \
   --source "$LICENCE" \
   "${DETECTION[@]}" \
+  --pack-version 0.3.0 \
   --names-file "$NAMES/sapient-v1.json" \
   --cross-text "$ROOT/packs/geojson/pack.def" \
   --cross-omit 7.6.6 --cross-omit 7.19.1 --cross-omit 7.19.2 \

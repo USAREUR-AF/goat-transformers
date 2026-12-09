@@ -1158,6 +1158,18 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(p2p.engine_decode(pack, bytes.fromhex("0a0161" + "1200" + "4a0162"))[0], {"uid": "a"})
         self.assertEqual(p2p.engine_encode(pack, {"uid": "a"}, "point")[0].hex(), "0a0161" + "12022007" + "4a0161")
 
+    def test_implicit_leaves_out_the_default_holds_the_place_and_drops_an_emptied_submessage(self):
+        text = SMALL_PACK.replace("field uid 1 pstring", "field uid 1 pstring implicit\nfield type 1 pstring\n"
+                                  "field time_ms 8.1 pvarint implicit\nfield speed_ms 8.2 pdouble implicit\n"
+                                  "field course 8.3 pdouble")
+        pack = p2p.load_protobuf_pack(text, small_model(), "small/pack.def")
+        enc = lambda ent: p2p.engine_encode(pack, ent, "point")[0].hex()
+        # uid "" is left out and still holds path 1, so type is not written there; 8 held only defaults
+        self.assertEqual(enc({"uid": "", "type": "t", "time_ms": 0, "speed_ms": 0.0}), "1205" + "1a0174" + "2007")
+        self.assertEqual(enc({"time_ms": 0, "course": 1.0}), "12022007" + "4209" + "19000000000000f03f")
+        # -0.0 is not the default and is written
+        self.assertEqual(enc({"time_ms": 5, "speed_ms": -0.0}), "12022007" + "420b" + "0805" + "110000000000000080")
+
     def test_names_are_the_entity_keys_and_lists_not_the_keys_of_items(self):
         self.assertEqual(self.pack.names(), {"uid", "lat", "lon", "type", "tags", "words", "points"})
 

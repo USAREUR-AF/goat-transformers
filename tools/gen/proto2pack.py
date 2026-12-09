@@ -495,6 +495,15 @@ class Leaf:
         self.prefixed = False   # the container's name starts with the kind name
 
 
+def implicit_option(lf):
+    """"  implicit" (engine-spec 0.56) on the line of `nanos` in `google.protobuf.Timestamp`, else "".
+    Its proto3 encoders leave nanos 0 off the wire, so a whole second is a Timestamp without field 2;
+    the line writes the same. Other implicit-presence scalars keep writing their default."""
+    if lf.owner is not None and lf.owner.full == "google.protobuf.Timestamp" and lf.field.name == "nanos":
+        return "  implicit"
+    return ""
+
+
 class Group:
     """A `repeated` field: a `group` block. Paths are relative to the scope the
     block stands in (common, a kind, or the item of the enclosing group)."""
@@ -983,12 +992,13 @@ class Scope:
     (key, path, transform, table), `whens` and `consts` (path, value), `groups`
     GroupScope objects. A path is a tuple of field numbers; inside a group it
     is relative to the item, `()` for the `.` locator."""
-    __slots__ = ("fields", "whens", "consts", "groups", "withs", "absents")
+    __slots__ = ("fields", "whens", "consts", "groups", "withs", "absents", "implicits")
 
     def __init__(self):
         self.fields, self.whens, self.consts, self.groups = [], [], [], []
         self.withs = {}         # (key, path) -> the key a `with` option names (0.18)
         self.absents = {}       # (key, path) -> raw values that mean absent (0.9)
+        self.implicits = set()  # (key, path) of the lines that name `implicit` (0.56)
 
 
 class GroupScope(Scope):
@@ -1013,12 +1023,13 @@ class WirePack:
             scope = _fill_scope(KindScope(), kind.lines)
             scope.name, scope.requires = kind.name, list(kind.requires)
             self.kinds.append(scope)
-        self.all_withs, self.all_absents = {}, {}
+        self.all_withs, self.all_absents, self.all_implicits = {}, {}, set()
         stack = [self.common] + self.kinds
         while stack:
             sc = stack.pop()
             self.all_withs.update(sc.withs)
             self.all_absents.update(sc.absents)
+            self.all_implicits |= sc.implicits
             stack += sc.groups
 
     def kind(self, name):
@@ -1047,6 +1058,8 @@ def _fill_scope(scope, lines):
                 scope.withs[(node.key, node.path)] = node.with_
             if node.absent is not None:
                 scope.absents[(node.key, node.path)] = [int(x) for x in node.absent.split(",")]
+            if "implicit" in node.opts:
+                scope.implicits.add((node.key, node.path))
         elif node.d == "when":
             scope.whens.append((node.path, node.value))
         elif node.d == "const":
@@ -1244,9 +1257,43 @@ def engine_decode(pack, b):
     return decode_scope(pack, b, fields, groups), (kind.name if kind else None)
 
 
+LEFT_OUT = object()     # the place of a line that `implicit` leaves out: it holds the path, writes nothing
+
+
+def proto3_default(tr, v):
+    """engine-spec 0.56: the value equals the proto3 default of its wire type (+0.0, not -0.0,
+    after `pfloat` narrowing)."""
+    if tr == "pstring":
+        return v == ""
+    if tr == "pfloat":
+        v = struct.unpack("<f", struct.pack("<f", v))[0]
+    if tr in ("pdouble", "pfloat"):
+        return struct.pack("<d", v) == struct.pack("<d", 0.0)
+    return v == 0
+
+
+def drop_left_out(tree):
+    """Remove LEFT_OUT places and the submessages that held only them (0.56: a submessage of such
+    fields is not written). True when `tree` held one and is now empty."""
+    had = False
+    for k in list(tree):
+        v = tree[k]
+        if v is LEFT_OUT:
+            del tree[k]
+            had = True
+        elif type(v) is dict and drop_left_out(v):
+            del tree[k]
+            had = True
+    return had and not tree
+
+
 def encode_scope(pack, ent, fields, consts, groups):
     """-> the tree enc_tree writes, for the entity or for one item (0.7, Encode)."""
     tree = {}
+    implicits = getattr(pack, "all_implicits", set())
+
+    def place(key, path, tr, v):
+        return LEFT_OUT if (key, path) in implicits and proto3_default(tr, v) else (tr, v)
     withs = getattr(pack, "all_withs", {})
     for key, path, tr, via in fields:
         other = withs.get((key, path))
@@ -1259,14 +1306,14 @@ def encode_scope(pack, ent, fields, consts, groups):
             for n in path[:-1]:
                 node = node.setdefault(n, {})
             # 0.5 ruling 16: the earliest line whose key is present
-            node.setdefault(path[-1], (tr, via_value(pack, via, ent[key], False)))
+            node.setdefault(path[-1], place(key, path, tr, via_value(pack, via, ent[key], False)))
     absents = getattr(pack, "all_absents", {})
     for key, path, tr, via in fields:       # an absent key writes its first sentinel (0.9), under present keys
         if key not in ent and (key, path) in absents:
             node = tree
             for n in path[:-1]:
                 node = node.setdefault(n, {})
-            node.setdefault(path[-1], (tr, sentinel_value(tr, absents[(key, path)][0])))
+            node.setdefault(path[-1], place(key, path, tr, sentinel_value(tr, absents[(key, path)][0])))
     for path, value in consts:
         node = tree
         for n in path[:-1]:
@@ -1286,6 +1333,7 @@ def encode_scope(pack, ent, fields, consts, groups):
             node[g.path[-1]] = Rep((tr, v) for v in vals) if tr == "pstring" else Packed(tr, vals)
         else:
             node[g.path[-1]] = Rep(encode_scope(pack, it, g.fields, g.consts, g.groups) for it in items)
+    drop_left_out(tree)
     return tree
 
 
@@ -2271,7 +2319,8 @@ def group_lines(g, ind=""):
     out = ["%sgroup  %s  %s" % (ind, g.list, dotted(g.nums))]
     if g.scalar:    # numeric transforms: both encodings read, the packed one written
         out.append("%s  field  %s  .  %s" % (ind, g.scalar.key, g.scalar.transform))
-    out += ["%s  field  %s  %s  %s" % (ind, l.key, dotted(l.nums), l.transform) for l in g.leaves]
+    out += ["%s  field  %s  %s  %s%s" % (ind, l.key, dotted(l.nums), l.transform, implicit_option(l))
+            for l in g.leaves]
     for sg in g.groups:
         out += group_lines(sg, ind + "  ")
     return out + [ind + "end"]
@@ -2305,7 +2354,7 @@ def emit_pack(plan):
         # shared keys and the raw key on one path (0.5 ruling 16): shared lines first,
         # in --map order, because on encode the earliest line whose key is present is written
         keys = [l.key] + l.cores if l.key and l.path in getattr(plan, "raw_first", []) else l.cores + [l.key]
-        return "\n".join("field  %-*s  %-*s  %s" % (kw, k, pw, l.path, l.transform)
+        return "\n".join("field  %-*s  %-*s  %s%s" % (kw, k, pw, l.path, l.transform, implicit_option(l))
                          for k in keys if k)
 
     out = ["# %s: envelope message %s, protobuf. Generated by tools/gen/proto2pack.py" % (opts.format, env.full),
@@ -2339,9 +2388,10 @@ def emit_pack(plan):
             keys = [k for k in l.cores if k not in dropped] + ([l.key] if l.key else [])
             if l.key and l.path in getattr(plan, "raw_first", []):
                 keys = [l.key] + keys[:-1]     # --raw-first: the raw key's line first on this path
-            lines += [("field  %-*s  %-*s  %s%s" % (kw, k, pw, l.path, l.transform,
-                                                  "  absent %s" % plan.absent[l.path]
-                                                  if k in l.cores and l.path in getattr(plan, "absent", {}) else ""))
+            lines += [("field  %-*s  %-*s  %s%s%s" % (kw, k, pw, l.path, l.transform,
+                                                    "  absent %s" % plan.absent[l.path]
+                                                    if k in l.cores and l.path in getattr(plan, "absent", {}) else "",
+                                                    implicit_option(l)))
                       for k in keys]
         lines += ["field  %-*s  %-*s  %s%s%s" % (kw, key, pw, p, tr, "  via %s" % table if table else "",
                                                 "  with %s" % plan.withs[(kind.name, p)]
@@ -3084,8 +3134,10 @@ def md_not_mapped(plan, reasons):
            "- Which member of a nested `oneof` is set: each member's fields are plain `field` lines of the kind",
            "  or of the group. An item is not decoded by a discriminator (0.7 has no `when` inside a group).",
            "- Enum names: an enum is carried as its number; the module key's meaning lists the names.",
-           "- `google.protobuf.Timestamp`: carried as two raw integer keys (seconds, nanos); no transform joins them into `time_ms`.",
-           ""]
+           "- `google.protobuf.Timestamp`: carried as two raw integer keys (seconds, nanos); no transform joins them into `time_ms`."]
+    if any(implicit_option(l) for l in plan.all_leaves) or any(implicit_option(l) for g in plan.all_groups for l in g.leaves):
+        md += ["  The nanos line names `implicit` (engine-spec 0.56): nanos 0 is not written, as proto3 encoders do."]
+    md += [""]
     return md
 
 
