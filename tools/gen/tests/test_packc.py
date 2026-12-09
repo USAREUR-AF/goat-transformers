@@ -229,7 +229,7 @@ class AbsentSentinelTest(unittest.TestCase):
     def test_the_plan_format_version(self):
         version, _, _ = self.compile("fx", "fx")
         self.assertEqual(version, packc.VERSION)
-        self.assertEqual(packc.VERSION, 4)
+        self.assertEqual(packc.VERSION, 5)
 
     def test_fixed_sentinels_follow_the_scale_in_the_pool(self):
         _, secs, report = self.compile("fx", "fx")
@@ -295,6 +295,32 @@ class AbsentSentinelTest(unittest.TestCase):
     def test_absent_is_no_longer_unsupported(self):
         for src, dst in (("fx", "fx"), ("sq", "sq"), ("sx", "tn")):
             self.compile(src, dst)
+
+    def test_range_bounds_follow_the_sentinels_in_the_pool(self):
+        # spec 0.56: FIELD flags 8 (range), 16 (wrap), 32 (int key); the two
+        # bounds after the scale and the sentinels, as the key's type holds them
+        self.write_pack("rg", FIXED.replace("format        fx", "format        rg").replace(
+            "field  probe.x    0:0:8    uint            absent 255,0",
+            "field  probe.x    0:0:8    uint            absent 255,0  range -3 10").replace(
+            "field  probe.z    0:8:16   uscale:0.5      absent 65535",
+            "field  probe.z    0:8:16   uscale:0.5      absent 65535  range -180 180 wrap"))
+        _, secs, report = self.compile("rg", "rg")
+        f, words = self.fields(secs, report), pool(secs)
+        x, z = f["probe.x"], f["probe.z"]
+        self.assertEqual(x["flags"], packc.F_RANGE | packc.F_RANGE_INT)
+        self.assertEqual(words[x["b"] + 2:x["b"] + 4], [(-3) & 0xFFFFFFFFFFFFFFFF, 10])
+        self.assertEqual(z["flags"], packc.F_RANGE | packc.F_WRAP)
+        self.assertEqual(words[z["b"] + 4:z["b"] + 6], [packc.f64_bits(-180.0), packc.f64_bits(180.0)])
+        self.assertEqual(f["probe.y"]["flags"], 0)
+
+    def test_range_refusals(self):
+        # not int or float, <min> not less than <max>, not integer text on an int key
+        self.assertEqual(self.refused(self.bad("field  probe.tag  0:24:8  ascii  range 0 1")), "bad-pack")
+        self.assertEqual(self.refused(self.bad("field  probe.y  0:24:8  uint  range 5 5")), "bad-pack")
+        self.assertEqual(self.refused(self.bad("field  probe.y  0:24:8  uint  range 0 1.5")), "bad-pack")
+        self.assertEqual(self.refused(self.bad("field  probe.y  0:24:8  uint  range 0")), "bad-pack")
+        # the range sentinels of `absent` stay outside the device profile
+        self.assertEqual(self.refused(self.bad("field  probe.y  0:24:8  uint  absent >=200")), "unsupported-feature")
 
 
 PRESENT_MODEL = """module        probe

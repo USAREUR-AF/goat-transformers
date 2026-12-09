@@ -1,0 +1,12 @@
+{
+  "name": "to-asterix-cat062-altitude-above-150000-ft-is-refused",
+  "from": "canonical-track-v2",
+  "to": "asterix-cat062",
+  "input": "{\"apiVersion\":\"billie.dev/track-v2\",\"kind\":\"Track\",\"trackId\":\"311\",\"sourceId\":\"sensor-a\",\"trackGeneration\":\"generation-1\",\"testData\":false,\"headerSimulated\":false,\"simulated\":false,\"confirmed\":true,\"coasting\":false,\"finalUpdate\":false,\"observedAt\":\"2025-10-29T12:00:00.123Z\",\"position\":{\"latitudeDeg\":0.0,\"longitudeDeg\":0.0,\"altitudeM\":45720.5},\"velocity\":{\"eastMps\":-12.5,\"northMps\":4.25,\"upMps\":1.5},\"classification\":\"uas\",\"confidence\":0.87,\"positionUncertainty\":{\"sigmaEastM\":3.2,\"sigmaNorthM\":2.8,\"sigmaUpM\":6.1}}",
+  "context": {
+    "cat062.sac": "1",
+    "cat062.sic": "7"
+  },
+  "expect_error": "transform-encode",
+  "source": "I062/130 covers -1500 ft to 150000 ft (-457.2 m to 45720 m); asterix-cat062 states range -457.2 45720 on hae (spec 0.56)"
+}

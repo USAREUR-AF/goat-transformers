@@ -292,3 +292,19 @@ mod trig {
 
 #[cfg(feature = "trig")]
 pub use trig::{atan2, cos, sin};
+
+
+/// The largest integer not above `x`, for a finite `x`, as `f64::floor` gives
+/// it; `core` has no `floor` without `std`. A double of magnitude 2^52 or more
+/// is already an integer.
+pub fn floor(x: f64) -> f64 {
+    if !(x.abs() < 4503599627370496.0) {
+        return x;
+    }
+    let t = x as i64 as f64;
+    if t > x {
+        t - 1.0
+    } else {
+        t
+    }
+}

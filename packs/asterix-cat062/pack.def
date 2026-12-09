@@ -24,7 +24,7 @@
 # CST 0, so the item always has its first part and three extents. The other
 # status bits are `pad`: dropped on decode, written 0.
 format     asterix-cat062
-version    0.3.0
+version    0.4.0
 distribution public
 source  "EUROCONTROL-SPEC-0149-9, Specification for Surveillance Data Exchange ASTERIX Part 9 Category 062, SDPS Track Messages, Edition 1.21, 5 June 2025, https://www.eurocontrol.int/sites/default/files/2025-06/asterix-cat062-system-track-data-p9-ed1-21.pdf"
 source  "USAREUR-AF/open-billie runtime/rust/translator/src/cat062.rs (Apache-2.0): which items its encoder writes, and the blocks it produces, used as vectors"
@@ -60,8 +60,8 @@ if fspec.4                                   # FRN 4, I062/070 Time Of Track Inf
   field  cat062.time_of_day_s  24  uscale:1/128
 end
 if fspec.5                                   # FRN 5, I062/105 Calculated Position in WGS-84, 180/2^25 degrees
-  field  lat  32  sscale:180/33554432
-  field  lon  32  sscale:180/33554432
+  field  lat  32  sscale:180/33554432  range -90 90
+  field  lon  32  sscale:180/33554432  range -180 180 wrap
 end
 if fspec.7                                   # FRN 7, I062/185 Calculated Track Velocity (Cartesian), 0.25 m/s
   field  track.vel_east_ms   16  sscale:1/4    # Vx
@@ -100,7 +100,7 @@ if fspec.13                                  # FRN 13, I062/080 Track Status
   end
 end
 if fspec.18                                  # FRN 18, I062/130 Calculated Track Geometric Altitude, 6.25 ft
-  field  hae  16  sscale:381/200
+  field  hae  16  sscale:381/200  range -457.2 45720
 end
 if fspec.34                                  # FRN 34, I062/RE Reserved Expansion Field
   length 8 bytes plus 1                      # the length octet counts itself; the content is not mapped
