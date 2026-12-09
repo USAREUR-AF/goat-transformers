@@ -67,6 +67,11 @@ def ms_iso(ms):
     return d.strftime("%Y-%m-%dT%H:%M:%S") + ".%03dZ" % (ms % 1000)
 
 
+def ms_iso_si(ms):
+    """iso8601_si (spec 0.55), as cot-xml writes its instants: no fraction at a whole second."""
+    return ms_iso(ms).replace(".000Z", "Z")
+
+
 class Raw(str):
     """Number text written as it is (not quoted)."""
 
@@ -206,7 +211,7 @@ def storm_vectors():
     V["03-storm-to-geojson"] = vec("storm-to-geojson", "nhc-storm", "geojson", js(s), gj,
         {"@complete": True, "speed_ms": str(num(sp))},
         note="movementSpeed 12 mph is speed_ms 12 * 1609344 / 3600000 = 5.36448 (model/nhc.def); movementDir is course")
-    t = ms_iso(ms)
+    t = ms_iso_si(ms)
     cot = ('<event version="2.0" uid=%s type="a-u-X" time="%s" start="%s"><point lat="%s" lon="%s" hae="9999999" '
            'ce="9999999" le="9999999"/><detail><contact callsign=%s/><track course="%s" speed="%s"/></detail></event>') % (
         json.dumps(s["id"]), t, t, num(s["latitudeNumeric"]), num(s["longitudeNumeric"]), json.dumps(s["name"]),

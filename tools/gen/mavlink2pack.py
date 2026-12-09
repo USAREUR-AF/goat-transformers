@@ -1442,13 +1442,13 @@ CROSS = [
     ("SYSTEM_TIME", 14, 1, 1, {"time_unix_usec": 1700000000000000, "time_boot_ms": 5000},
      '{"type":"Feature","geometry":null,"properties":{"time_ms":1700000000000}}'),
     # The same UTM position as a CoT event: time and start are the report time,
-    # 1700000000000 ms = 2023-11-14T22:13:20.000Z; type and the three point
+    # 1700000000000 ms = 2023-11-14T22:13:20Z (no fraction at a whole second); type and the three point
     # numbers are the cot-xml pack's defaults for "not known"; the pack writes
     # detail even when it is empty.
     ("UTM_GLOBAL_POSITION", 15, 3, 1,
      {"time": 1700000000000000, "lat": 356762000, "lon": 1396503000, "alt": 40000,
       "relative_alt": 5000, "flight_state": 3},
-     '<event version="2.0" type="a-u-X" time="2023-11-14T22:13:20.000Z" start="2023-11-14T22:13:20.000Z">'
+     '<event version="2.0" type="a-u-X" time="2023-11-14T22:13:20Z" start="2023-11-14T22:13:20Z">'
      '<point lat="35.6762" lon="139.6503" hae="9999999" ce="9999999" le="9999999"/><detail/></event>', "cot-xml"),
     # fix_type 1 (GPS_FIX_TYPE_NO_FIX): the lat and lon bits are kept in raw keys and are
     # not a position, so `geometry` is null
@@ -1471,7 +1471,7 @@ VELOCITY_EXPECT = {
         '{"type":"Feature","geometry":{"type":"Point","coordinates":[139.6503,35.6762]},'
         '"properties":{"time_ms":1700000000000,"speed_ms":0}}',
     ("UTM_GLOBAL_POSITION", "cot-xml"):
-        '<event version="2.0" type="a-u-X" time="2023-11-14T22:13:20.000Z" start="2023-11-14T22:13:20.000Z">'
+        '<event version="2.0" type="a-u-X" time="2023-11-14T22:13:20Z" start="2023-11-14T22:13:20Z">'
         '<point lat="35.6762" lon="139.6503" hae="9999999" ce="9999999" le="9999999"/>'
         '<detail><track speed="0"/></detail></event>',
 }
@@ -2512,9 +2512,12 @@ def geojson_encode(entity):
 
 
 def iso_ms(ms):
-    """Epoch milliseconds as the cot-xml pack writes them (iso8601_ms)."""
+    """Epoch milliseconds as the cot-xml pack writes them (iso8601_si, spec 0.55):
+    no fraction at a whole second, a point and three digits otherwise."""
     import datetime
     t = datetime.datetime(1970, 1, 1) + datetime.timedelta(milliseconds=ms)
+    if ms % 1000 == 0:
+        return t.strftime("%Y-%m-%dT%H:%M:%SZ")
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (ms % 1000)
 
 

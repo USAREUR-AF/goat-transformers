@@ -149,7 +149,7 @@ class VectorContentTest(unittest.TestCase):
         self.assertIn("0a09" + "a-f-G-U-C".encode().hex(), vec["input"])
         self.assertEqual(vec["model"]["@kind"], "cot_event")
         self.assertEqual(vec["model"]["time_ms"], "1614456000000")
-        self.assertIn('time="2021-02-27T20:00:00.000Z"', vec["expect"])
+        self.assertIn('time="2021-02-27T20:00:00Z"', vec["expect"])
 
     def test_a_start_time_alone_fills_the_report_time(self):
         model = self.vector("packs/cot-protobuf/vectors/06-start-alone-fills-time.json")["model"]

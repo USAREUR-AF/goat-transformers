@@ -7,7 +7,7 @@
     "stale_ms": "1714566660000",
     "how": "h-e"
   },
-  "expect": "<event version=\"2.0\" uid=\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\" type=\"a-u-X\" time=\"2024-05-01T12:30:00.000Z\" start=\"2024-05-01T12:30:00.000Z\" stale=\"2024-05-01T12:31:00.000Z\" how=\"h-e\"><point lat=\"48.137154\" lon=\"11.576124\" hae=\"9999999\" ce=\"9999999\" le=\"9999999\"/><detail><track speed=\"12.5\"/></detail></event>",
+  "expect": "<event version=\"2.0\" uid=\"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\" type=\"a-u-X\" time=\"2024-05-01T12:30:00Z\" start=\"2024-05-01T12:30:00Z\" stale=\"2024-05-01T12:31:00Z\" how=\"h-e\"><point lat=\"48.137154\" lon=\"11.576124\" hae=\"9999999\" ce=\"9999999\" le=\"9999999\"/><detail><track speed=\"12.5\"/></detail></event>",
   "source": "written for this repository from the schema; every C2SIM input and expected message validates against the schema (xmllint); expected output computed by the Python engine and reproduced by every engine",
   "reference": "C2SIM_SMX_LOX.xsd (OpenC2SIM/C2SIMArtifacts commit 947d8b5, Derived products/), MessageType, C2SIMHeaderType, ReportBodyType, PositionReportContentType, GeodeticCoordinateType, IsoDateTimeBaseType; CoT stale and how come from the caller; speed is written, course is not (HeadingAngle is kept as c2sim.heading_deg)"
 }

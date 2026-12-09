@@ -1414,7 +1414,7 @@ def text_decode(pack, wire_text):
             ent[key] = float(raw)
         elif tr == "int":
             ent[key] = int(raw)
-        elif tr == "iso8601_ms":
+        elif tr in ("iso8601_ms", "iso8601_si"):
             m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?Z", raw)   # offsets (0.6) not needed here
             if not m:
                 raise GenError("transform-decode: %s" % raw)
@@ -1470,12 +1470,14 @@ def xml_encode(pack, ent):
             return v
         if tr == "float":
             return plain_float(float(v))
-        if tr == "int" or tr == "iso8601_ms":
+        if tr in ("int", "iso8601_ms", "iso8601_si"):
             if not isinstance(v, int):
                 raise GenError("xml_encode: %s is not an integer" % key)
             if tr == "int":
                 return str(v)
             dt = datetime.datetime.fromtimestamp(v // 1000, tz=datetime.timezone.utc)
+            if tr == "iso8601_si" and v % 1000 == 0:
+                return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
             return dt.strftime("%Y-%m-%dT%H:%M:%S") + ".%03dZ" % (v % 1000)
         raise GenError("xml_encode: transform %s" % tr, pack.label)
 
