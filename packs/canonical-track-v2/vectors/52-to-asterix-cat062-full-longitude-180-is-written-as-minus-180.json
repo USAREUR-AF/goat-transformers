@@ -1,0 +1,8 @@
+{
+  "name": "to-asterix-cat062-full-longitude-180-is-written-as-minus-180",
+  "from": "canonical-track-v2",
+  "to": "asterix-cat062-full",
+  "input": "{\"apiVersion\":\"billie.dev/track-v2\",\"kind\":\"Track\",\"trackId\":\"311\",\"sourceId\":\"sensor-a\",\"trackGeneration\":\"generation-1\",\"observedAt\":\"2025-10-29T12:00:00.125Z\",\"position\":{\"latitudeDeg\":0.0,\"longitudeDeg\":180.0,\"altitudeM\":1524},\"velocity\":{\"eastMps\":3,\"northMps\":4}}",
+  "expect": "3e00171b011054601000000000fe000000000c00100320",
+  "source": "I062/105 holds longitudes from -180 inclusive to 180 exclusive; asterix-cat062-full states range -180 180 wrap (spec 0.56) from the definition's constraint, so 180 is the same meridian written as -180: the expected block is the one for longitude -180, whose I062/105 longitude is -2^25 (fe000000)"
+}

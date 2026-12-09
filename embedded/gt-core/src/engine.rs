@@ -2678,18 +2678,18 @@ impl<'a, 's> Session<'a, 's> {
 
     // -- sequential layout: encode --------------------------------------------
 
-    /// The value a field writes, with its key's table: the earliest of the
-    /// field's keys (its own, then its `also` keys) that the entity holds;
-    /// when it holds none, the default of the earliest key that has one
-    /// (rulings 13 and 16 of 0.8).
-    fn field_value(&self, i: u32, end: u32, o: &Op, scope: u16, defs: Defs) -> Result<Option<(Val, u16)>, Error> {
+    /// The value a field writes, with its key's table and whether it is the
+    /// field's own key: the earliest of the field's keys (its own, then its
+    /// `also` keys) that the entity holds; when it holds none, the default of
+    /// the earliest key that has one (rulings 13 and 16 of 0.8).
+    fn field_value(&self, i: u32, end: u32, o: &Op, scope: u16, defs: Defs) -> Result<Option<(Val, u16, bool)>, Error> {
         for held in [true, false] {
             let mut key = (o.key, o.c);
             let mut j = i + 1;
             loop {
                 let v = if held { self.scalar(scope, key.0) } else { self.value_of(scope, key.0, defs)? };
                 if let Some(v) = v {
-                    return Ok(Some((v, key.1)));
+                    return Ok(Some((v, key.1, j == i + 1)));
                 }
                 if j >= end {
                     break;
@@ -2838,8 +2838,20 @@ impl<'a, 's> Session<'a, 's> {
                     // an absent key writes zero bits
                     w.zeros(o.len as u64)?;
                     match value {
-                        Some((v, table)) => {
-                            let v = self.ranged(&o, v)?;
+                        Some((v, table, own)) => {
+                            // `range` checks the value of the field's own key; under
+                            // the value of an `also` key, the own key's default is still
+                            // checked and not written (spec 0.56; reference wire_seq.py)
+                            let v = if own {
+                                self.ranged(&o, v)?
+                            } else {
+                                if o.flags & F_RANGE != 0 && self.scalar(scope, o.key).is_none() {
+                                    if let Some(d) = self.value_of(scope, o.key, defs)? {
+                                        self.ranged(&o, d)?;
+                                    }
+                                }
+                                v
+                            };
                             let wire = self.through(table, v, false)?.ok_or(fail)?;
                             self.write_field(&o, wire, at, w.out, w.msb)?;
                         }

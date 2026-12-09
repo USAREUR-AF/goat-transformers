@@ -713,7 +713,8 @@ class Node:
     __slots__ = ("d", "line", "args", "body", "kinds", "key", "loc", "tr", "targs", "via",
                  "opts", "also", "value", "mode", "count", "item", "conds", "name", "bits",
                  "unit", "plus", "whole", "start", "path", "absent", "fields", "col", "size", "gate", "with_", "uper",
-                 "values", "ranges", "until", "stop", "as_key", "names", "at", "optional", "part", "range")
+                 "values", "ranges", "until", "stop", "as_key", "names", "at", "optional", "part", "range",
+                 "wrap")
 
     def __init__(self, d, line, args):
         self.d, self.line, self.args = d, line, args
@@ -721,6 +722,7 @@ class Node:
         self.opts = self.also = self.value = self.mode = self.count = self.item = None
         self.conds = self.name = self.bits = self.unit = self.plus = self.whole = None
         self.range = None
+        self.wrap = False       # `wrap` after `range <min> <max>` (0.56)
         self.start = self.path = self.absent = self.fields = self.col = self.size = self.gate = self.with_ = self.uper = None
         self.values = self.ranges = None
         self.until = self.stop = None
@@ -1789,6 +1791,7 @@ class _Loader:
                 node.range = (a[i + 1], a[i + 2])
                 i += 2
                 if i + 1 < len(a) and a[i + 1] == "wrap":
+                    node.wrap = True
                     i += 1
             elif opt == "absent" and node.absent is None and i + 1 < len(a):
                 # spec 0.9: the token after `absent` is always its argument

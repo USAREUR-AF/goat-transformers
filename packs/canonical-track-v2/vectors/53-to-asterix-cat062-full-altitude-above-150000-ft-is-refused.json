@@ -1,0 +1,8 @@
+{
+  "name": "to-asterix-cat062-full-altitude-above-150000-ft-is-refused",
+  "from": "canonical-track-v2",
+  "to": "asterix-cat062-full",
+  "input": "{\"apiVersion\":\"billie.dev/track-v2\",\"kind\":\"Track\",\"trackId\":\"311\",\"sourceId\":\"sensor-a\",\"trackGeneration\":\"generation-1\",\"observedAt\":\"2025-10-29T12:00:00.125Z\",\"position\":{\"latitudeDeg\":47.5,\"longitudeDeg\":-122.25,\"altitudeM\":45720.5},\"velocity\":{\"eastMps\":3,\"northMps\":4}}",
+  "expect_error": "transform-encode",
+  "source": "I062/130 covers -1500 ft to 150000 ft (-457.2 m to 45720 m); asterix-cat062-full states range -457.2 45720 (spec 0.56) from the definition's constraint, so a height of 45720.5 m is refused"
+}

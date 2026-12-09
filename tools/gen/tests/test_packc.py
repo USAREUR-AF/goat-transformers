@@ -322,6 +322,19 @@ class AbsentSentinelTest(unittest.TestCase):
         # the range sentinels of `absent` stay outside the device profile
         self.assertEqual(self.refused(self.bad("field  probe.y  0:24:8  uint  absent >=200")), "unsupported-feature")
 
+    def test_range_with_also_keys_in_a_sequential_layout(self):
+        # spec 0.56 with ruling 13 of 0.8: the FIELD carries the range, its ALSO
+        # operation follows with no flags of its own
+        self.write_pack("sr", SEQ.replace("format        sq", "format        sr").replace(
+            "field  probe.x  8   uint\n", "field  probe.x  8   uint  range 0 200\nalso   probe.y\n").replace(
+            "field  probe.y  8   uint\n", ""))
+        _, secs, report = self.compile("sr", "sr")
+        o = ops(secs)
+        i = next(k for k, op in enumerate(o) if op["op"] == packc.OP_FIELD and op["flags"] & packc.F_RANGE)
+        self.assertEqual(o[i]["flags"], packc.F_RANGE | packc.F_RANGE_INT)
+        self.assertEqual(o[i + 1]["op"], packc.OP_ALSO)
+        self.assertEqual(o[i + 1]["flags"], 0)
+
 
 PRESENT_MODEL = """module        probe
 version       0.1.0

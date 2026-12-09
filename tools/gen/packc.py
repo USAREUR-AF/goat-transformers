@@ -1243,13 +1243,11 @@ class Compiler:
         appended to the field's pool run, after the scale and the sentinels, as
         the key's type holds them (`int`: two's complement; `float`: the bits of
         a double). Returns the FIELD flags. Refused as the reference refuses
-        (`bad-pack` for its `bad-directive`), and on a line with `also` keys,
-        whose rulings the device profile does not implement."""
+        (`bad-pack` for its `bad-directive`). On a line with `also` keys (a
+        sequential layout) gt-core checks the value of the line's own key, as
+        `line_out` of the reference's wire_seq.py does."""
         lo_text, hi_text, wrap = l["range"]
         key = l["keys"][0][0]
-        if len(l["keys"]) > 1:
-            refuse("unsupported-feature", "%s: `range` on a line with `also` keys (spec 0.56) is not in the device "
-                   "profile" % pack.format)
         ty = self.model.type_of(key)
         if ty == T_INT:
             lo, hi = read_int(lo_text), read_int(hi_text)
