@@ -1,6 +1,6 @@
 # Compiled pack format (`.gtp`)
 
-Status: Written and Built. Format version 4. Written by `tools/gen/packc.py`,
+Status: Written and Built. Format version 5. Written by `tools/gen/packc.py`,
 read by `embedded/gt-core`.
 
 A `.gtp` blob holds one plan: a source format, a target format, or both,
@@ -127,7 +127,7 @@ so a reader steps over a whole block with one addition.
 | 3 | WHEN | `len` bits equal pool[`b`]; fixed layout: at bit `a` |
 | 4 | REQ | a `requires` key in `key`; flags bit 0 = a list |
 | 5 | DEFAULT | key `key` defaults to pool[`b`], of type `xf` |
-| 6 | FIELD | key `key`, `len` bits, transform `xf`, scale at pool[`b`], table `c`; fixed layout: at bit `a`; flags 1 `swap`, 2 `trim`, 4 `optional`; byte 3 sentinels (below) |
+| 6 | FIELD | key `key`, `len` bits, transform `xf`, scale at pool[`b`], table `c`; fixed layout: at bit `a`; flags 1 `swap`, 2 `trim`, 4 `optional`, 8 `range`, 16 `wrap`, 32 the range is of an `int` key (Ranges, below); byte 3 sentinels (below) |
 | 7 | ALSO | another key on the bits of the FIELD before it, table `c` |
 | 8 | CONST | write pool[`b`] in `len` bits; fixed layout: at bit `a` |
 | 9 | PAD | `a` bits |
@@ -284,6 +284,29 @@ for every other transform. Each word is the raw unsigned integer below
   an `fx` bit or a repeat indicator, and a block that would hold only
   sentinels is not written (ruling 4).
 
+### Ranges
+
+The `range <min> <max> [wrap]` option of a `field` line (engine-spec 0.56) is
+compiled into its FIELD operation: flag 8, with flag 16 for `wrap` and flag 32
+when the key is `int`. The two bounds are two pool words after the field's
+sentinels, at pool[`b` + 3 + `n`] for `linscale`, `uscale` and `sscale` and
+the other scaled transforms, at pool[`b` + `n`] otherwise: two's complement
+integers for an `int` key, the bits of doubles for a `float` key.
+
+- Encode: the key's value is checked before the table (`via`) and the
+  transform, a value a DEFAULT supplies included. Without `wrap` a value below
+  `<min>` or above `<max>` is `transform-encode`. With `wrap` a value outside
+  `[<min>, <max>)` is wrapped into it: exact 128-bit integer arithmetic for an
+  `int` key; for a `float` key `r = x - d * floor((x - <min>) / d)` with
+  `d = <max> - <min>`, each operation rounded and none fused, a step that is not
+  finite and a result outside the interval refused, and a result equal to
+  `<max>` written as `<min>` (rulings 7, 10 and 11 of 0.56). A value inside the
+  interval is written unchanged.
+- Decode is unchanged.
+
+`range` on an `also` line, on a line with `also` keys, and the `absent`
+sentinels `>=` and `<=` stay refused (`unsupported-feature`).
+
 ### Value tables
 
 ```
@@ -422,6 +445,7 @@ feature refuses a plan that uses it (`bad-plan`).
 | context keys | Built; the keys are named when the plan is compiled |
 | `derive`: the functions in the table above | Built |
 | `absent` (0.9): fixed and sequential layout, with `swap`, `optional`, `also`, in kinds and groups | Built, up to 255 sentinels per field |
+| `range <min> <max> [wrap]` on a `field` line (0.56), `int` and `float` keys, fixed and sequential layout | Built; not on an `also` line or a line with `also` keys |
 | gate blocks on a fixed layout (`if [!]<locator> <values>` ... `end`, 0.17): in common lines, kinds and group items, nested, with `field`, `const` and `default`, with six-bit armor | Built, up to 256 blocks per scope |
 
 ## What the compiler refuses
@@ -442,7 +466,7 @@ feature refuses a plan that uses it (`bad-plan`).
 | `length-plus-range` | a `plus` outside 32 bits |
 | `value-range`, `table-overflow` | an offset, count or table index beyond what an entry holds; more than 255 sentinels on one field |
 | `unknown-format`, `unknown-kind`, `unknown-key`, `bad-arguments` | a name the inputs do not have |
-| `unsupported-feature` | a pack line of the specification that the device profile does not implement. Refused this way, when a conversion needs one: the derive functions of spec 0.16 `deg_lat_of` and `m_lat_of` (the meridional radius takes the power x^1.5) and `lat_of_ecef` and `hae_of_ecef` (Heikkinen's closed form takes a cube root). gt-core has neither function, and an approximation would not give the platform library's results bit for bit. Refused this way too: the field option `with` and the derive functions `tokens`, `has_token` and `text_if` of spec 0.18, and `encoding uper` (spec 0.19), and the kind selection of spec 0.20 (`when` lists and ranges, `requires <key>=<value>`, `switch`), and the sequential extents and counts of spec 0.21 (`group … rest`, `group … last`, `count` lines and `group … count @<name>`), and a length given by an earlier count (`length @<name> units <u>`, spec 0.83), and `framing self` (a pack whose messages may stand in a run, spec 0.92), and the long and terminated fields of spec 0.22 (`bit_order msb-lsb`, `hex` on `bits`, `chars:ascii8`, the field option `stop` and the `until:` locator), and a `when` bound to a key (`when … as`, spec 0.30) or looking ahead (`when … at`, spec 0.33), and a core key written with its module (`core.lat`, ruling 2 of 0.4), and the character-coded identifiers of spec 0.46 (`charset`, `code`, `codenum`), and the decimal places of `uscale` and `sscale` and `utf8` on `bits` (spec 0.55), and the field option `range <min> <max> [wrap]` and the `absent` sentinels `>=` and `<=` (spec 0.56) |
+| `unsupported-feature` | a pack line of the specification that the device profile does not implement. Refused this way, when a conversion needs one: the derive functions of spec 0.16 `deg_lat_of` and `m_lat_of` (the meridional radius takes the power x^1.5) and `lat_of_ecef` and `hae_of_ecef` (Heikkinen's closed form takes a cube root). gt-core has neither function, and an approximation would not give the platform library's results bit for bit. Refused this way too: the field option `with` and the derive functions `tokens`, `has_token` and `text_if` of spec 0.18, and `encoding uper` (spec 0.19), and the kind selection of spec 0.20 (`when` lists and ranges, `requires <key>=<value>`, `switch`), and the sequential extents and counts of spec 0.21 (`group … rest`, `group … last`, `count` lines and `group … count @<name>`), and a length given by an earlier count (`length @<name> units <u>`, spec 0.83), and `framing self` (a pack whose messages may stand in a run, spec 0.92), and the long and terminated fields of spec 0.22 (`bit_order msb-lsb`, `hex` on `bits`, `chars:ascii8`, the field option `stop` and the `until:` locator), and a `when` bound to a key (`when … as`, spec 0.30) or looking ahead (`when … at`, spec 0.33), and a core key written with its module (`core.lat`, ruling 2 of 0.4), and the character-coded identifiers of spec 0.46 (`charset`, `code`, `codenum`), and the decimal places of `uscale` and `sscale` and `utf8` on `bits` (spec 0.55), and the field option `range` on an `also` line or on a line with `also` keys and the `absent` sentinels `>=` and `<=` (spec 0.56) |
 | `bad-pack`, `bad-model` | text the compiler cannot read; it compiles packs the reference engine loads and does not repeat that engine's load checks |
 
 The text wires are out of scope for the device profile. A text format needs a

@@ -44,7 +44,7 @@ pub(crate) const NONE16: u16 = 0xFFFF;
 pub(crate) const NONE32: u32 = 0xFFFF_FFFF;
 
 /// The version of the blob layout this engine reads.
-pub const FORMAT_VERSION: u16 = 4;
+pub const FORMAT_VERSION: u16 = 5;
 
 /// One entry of the operation table.
 #[derive(Clone, Copy)]

@@ -37,7 +37,7 @@ import re
 import struct
 import sys
 
-VERSION = 4
+VERSION = 5
 MAGIC = b"GTP1"
 
 # section ids
@@ -71,6 +71,9 @@ CHAR_WIDTH = {"chars_icao6": 6, "chars_ais6": 6, "chars_ascii7": 7}
 T_INT, T_FLOAT, T_STR, T_LIST = 0, 1, 2, 3
 TYPES = {"int": T_INT, "float": T_FLOAT, "string": T_STR}
 F_SWAP, F_TRIM, F_OPTIONAL = 1, 2, 4
+F_RANGE, F_WRAP, F_RANGE_INT = 8, 16, 32   # spec 0.56 `range`: on, `wrap`, the key is `int`
+# the transforms whose FIELD keeps three scale words before its sentinels (gt-core `sentinels`)
+SCALED = ("linscale", "uscale", "sscale", "uiscale", "siscale", "smscale", "f32scale", "f64scale")
 REP = {"count": 0, "while": 1, "more": 2, "fx": 3}
 DERIVE = {"copy": 0, "hypot": 1, "bearing": 2, "east_of": 3, "north_of": 4, "neg": 5, "scale": 6,
           "offset_f": 7, "offset_i": 8, "day_seconds": 9, "any": 10, "not": 11, "parse_int": 12,
@@ -375,12 +378,13 @@ class Pack:
             if t[0] == "charset" or (t[0] == "field" and len(t) > 3 and t[3].split(":")[0] in ("code", "codenum")):
                 refuse("unsupported-feature", "%s: `charset`, `code` and `codenum` (spec 0.46) are not in the device "
                        "profile" % self.format)
-        for t in rows:      # spec 0.56: `range` and the range sentinels of `absent` are not in the device profile
-            if t[0] in ("field", "also") and len(t) > 4 and (
-                    "range" in t[4:] or any(t[i] == "absent" and i + 1 < len(t)
-                                            and any(v.startswith((">=", "<=")) for v in t[i + 1].split(","))
-                                            for i in range(4, len(t)))):
-                refuse("unsupported-feature", "%s: `range <min> <max> [wrap]` and the `absent` sentinels `>=` and "
+        for t in rows:      # spec 0.56: `range` on an `also` line and the range sentinels of `absent` are not in
+            # the device profile; `range` on a `field` line is (FIELD flags 8, 16 and 32)
+            if t[0] in ("field", "also") and len(t) > 2 and (
+                    (t[0] == "also" and "range" in t[2:]) or any(
+                        t[i] == "absent" and i + 1 < len(t) and any(v.startswith((">=", "<=")) for v in t[i + 1].split(","))
+                        for i in range(2, len(t)))):
+                refuse("unsupported-feature", "%s: `range` on an `also` line and the `absent` sentinels `>=` and "
                        "`<=` (spec 0.56) are not in the device profile" % self.format)
         for t in rows:      # spec 0.55: decimal places on a scale and `utf8` on `bits` are not in the device profile
             if t[0] in ("field", "also") and len(t) > 3 and (
@@ -452,7 +456,7 @@ class Pack:
     def _field(self, t, length, off):
         xf, params, yields = parse_transform(t[3])
         f = {"t": "field", "keys": [[t[1], None]], "len": length, "off": off, "xf": xf, "params": params,
-             "yields": yields, "swap": False, "trim": False, "optional": False, "absent": []}
+             "yields": yields, "swap": False, "trim": False, "optional": False, "absent": [], "range": None}
         i = 4
         seen_absent = False
         while i < len(t):
@@ -471,6 +475,14 @@ class Pack:
                 seen_absent = True
                 f["absent"] = self._sentinels(t[i + 1], length)
                 i += 2
+                continue
+            if t[i] == "range":
+                # spec 0.56: `range <min> <max> [wrap]`; the arguments are read as the key's type in `field`
+                if i + 2 >= len(t) or f["range"] is not None:
+                    refuse("bad-pack", "%s: `range` needs <min> and <max>, once on a line" % self.format)
+                wrap = i + 3 < len(t) and t[i + 3] == "wrap"
+                f["range"] = (t[i + 1], t[i + 2], wrap)
+                i += 4 if wrap else 3
                 continue
             if t[i] == "with":
                 refuse("unsupported-feature", "%s: the field option `with` (spec 0.18) is not in the device profile"
@@ -1208,7 +1220,12 @@ class Compiler:
             words = list(l["params"])
         else:
             words = [f64_bits(x) for x in l["params"]] if l["params"] else []
+        if words and len(words) != (3 if l["xf"] in SCALED else 0) and (l["absent"] or l["range"]):
+            refuse("bad-pack", "%s: a `%s` field keeps %d pool words before its sentinels; gt-core reads %d"
+                   % (pack.format, l["xf"], len(words), 3 if l["xf"] in SCALED else 0))
         words += l["absent"]
+        if l["range"] is not None and not always_absent:
+            flags |= self.range_words(pack, l, words)
         b = self.pool_of(words) if words else 0
         out = []
         for i, (key, via) in enumerate(keys):
@@ -1220,6 +1237,35 @@ class Compiler:
             else:
                 out.append(self.node(OP_ALSO, key=self.key(key), c=table))
         return out
+
+    def range_words(self, pack, l, words):
+        """`range <min> <max> [wrap]` (spec 0.56) of a FIELD: its two bounds
+        appended to the field's pool run, after the scale and the sentinels, as
+        the key's type holds them (`int`: two's complement; `float`: the bits of
+        a double). Returns the FIELD flags. Refused as the reference refuses
+        (`bad-pack` for its `bad-directive`), and on a line with `also` keys,
+        whose rulings the device profile does not implement."""
+        lo_text, hi_text, wrap = l["range"]
+        key = l["keys"][0][0]
+        if len(l["keys"]) > 1:
+            refuse("unsupported-feature", "%s: `range` on a line with `also` keys (spec 0.56) is not in the device "
+                   "profile" % pack.format)
+        ty = self.model.type_of(key)
+        if ty == T_INT:
+            lo, hi = read_int(lo_text), read_int(hi_text)
+            if lo is None or hi is None:
+                refuse("bad-pack", "%s: `range %s %s` on int key `%s`: not integer text" % (pack.format, lo_text, hi_text, key))
+            self.check(lo < hi, "bad-pack", "%s: `range %s %s`: <min> is not less than <max>" % (pack.format, lo_text, hi_text))
+            words += [lo & 0xFFFFFFFFFFFFFFFF, hi & 0xFFFFFFFFFFFFFFFF]
+            return F_RANGE | (F_WRAP if wrap else 0) | F_RANGE_INT
+        if ty == T_FLOAT:
+            lo, hi = read_float(lo_text), read_float(hi_text)
+            if lo is None or hi is None:
+                refuse("bad-pack", "%s: `range %s %s` on float key `%s`: not number text" % (pack.format, lo_text, hi_text, key))
+            self.check(lo < hi, "bad-pack", "%s: `range %s %s`: <min> is not less than <max>" % (pack.format, lo_text, hi_text))
+            words += [f64_bits(lo), f64_bits(hi)]
+            return F_RANGE | (F_WRAP if wrap else 0)
+        refuse("bad-pack", "%s: `range` on key `%s`, which is not int or float" % (pack.format, key))
 
     def group(self, pack, l, role, view, path, depth):
         enc = role in ("enc", "both")

@@ -57,6 +57,12 @@ const XF_OCTAL: u8 = 18;
 const F_SWAP: u8 = 1;
 const F_TRIM: u8 = 2;
 const F_OPTIONAL: u8 = 4;
+/// `range <min> <max>` (spec 0.56): the two bounds follow the field's sentinels in the pool.
+const F_RANGE: u8 = 8;
+/// `range ... wrap`: a value outside `[min, max)` is wrapped into it.
+const F_WRAP: u8 = 16;
+/// The field's key is `int`: the bounds are two's complement, else the bits of doubles.
+const F_RANGE_INT: u8 = 32;
 
 const K_CONTEXT: u8 = 1;
 const K_LIVE: u8 = 2;
@@ -834,6 +840,69 @@ impl<'a, 's> Session<'a, 's> {
             }
         }
         Ok(false)
+    }
+
+    /// `range <min> <max> [wrap]` (spec 0.56), on encode, before the table
+    /// (`via`) and the transform: without `wrap` a value outside `[min, max]`
+    /// is `transform-encode`; with it a value outside `[min, max)` is wrapped
+    /// into it, in exact integer arithmetic for an `int` key and in five
+    /// rounded double operations for a `float` key (rulings 7, 10 and 11). A
+    /// value inside the interval passes unchanged, as the reference returns it.
+    fn ranged(&self, o: &Op, v: Val) -> Result<Val, Error> {
+        if o.flags & F_RANGE == 0 {
+            return Ok(v);
+        }
+        let at = Self::sentinels(o) + o.nabsent as u32;
+        let (lo_w, hi_w) = (self.plan.pool(at)?, self.plan.pool(at + 1)?);
+        let fail = Error::TransformEncode;
+        let wrap = o.flags & F_WRAP != 0;
+        if o.flags & F_RANGE_INT != 0 {
+            let (lo, hi) = (lo_w as i64, hi_w as i64);
+            let n = match v {
+                Val::Int(n) => n,
+                // a float with an integer value is that int (the reference's `value.is_integer()`)
+                Val::Float(x) if x == num::floor(x) && x >= -9.223372036854775808e18 && x < 9.223372036854775808e18 => x as i64,
+                _ => return Err(fail),
+            };
+            if !wrap {
+                return if n < lo || n > hi { Err(fail) } else { Ok(Val::Int(n)) };
+            }
+            if lo <= n && n < hi {
+                return Ok(Val::Int(n));
+            }
+            // `w` is above 0 (packc refuses min >= max); checked steps keep panics out of the image
+            let w = hi as i128 - lo as i128;
+            let k = (n as i128 - lo as i128).checked_div_euclid(w).ok_or(fail)?;
+            let r = w.checked_mul(k).and_then(|m| (n as i128).checked_sub(m)).ok_or(fail)?;
+            return i64::try_from(r).map(Val::Int).map_err(|_| fail);
+        }
+        let (lo, hi) = (f64::from_bits(lo_w), f64::from_bits(hi_w));
+        let x = match v {
+            Val::Int(n) => n as f64,
+            Val::Float(x) => x,
+            _ => return Err(fail),
+        };
+        if !wrap {
+            // a NaN is outside every interval (ruling 10)
+            return if lo <= x && x <= hi { Ok(v) } else { Err(fail) };
+        }
+        if lo <= x && x < hi {
+            return Ok(v);
+        }
+        let d = hi - lo;
+        let q = (x - lo) / d;
+        if !num::is_finite(d) || !num::is_finite(q) {
+            return Err(fail);
+        }
+        let r = x - d * num::floor(q);
+        if r == hi {
+            return Ok(Val::Float(lo));
+        }
+        if lo <= r && r < hi {
+            Ok(Val::Float(r))
+        } else {
+            Err(fail)
+        }
     }
 
     /// Write the first sentinel of a field into its bits at `start`: the low
@@ -2230,6 +2299,7 @@ impl<'a, 's> Session<'a, 's> {
                             self.write_sentinel(&o, base + o.a as u64, msg, msb)?;
                         }
                     } else if let Some(v) = v {
+                        let v = self.ranged(&o, v)?;
                         let wire = self.through(o.c, v, false)?.ok_or(Error::TransformEncode)?;
                         self.write_field(&o, wire, base + o.a as u64, msg, msb)?;
                     }
@@ -2769,6 +2839,7 @@ impl<'a, 's> Session<'a, 's> {
                     w.zeros(o.len as u64)?;
                     match value {
                         Some((v, table)) => {
+                            let v = self.ranged(&o, v)?;
                             let wire = self.through(table, v, false)?.ok_or(fail)?;
                             self.write_field(&o, wire, at, w.out, w.msb)?;
                         }
