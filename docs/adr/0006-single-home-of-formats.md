@@ -82,9 +82,8 @@ the work list for this record.
    value is framing, the value is reserved, the value is redundant with a
    named key. For every pack that encodes, each item of the format's
    specification the pack does not write is listed the same way. A key with
-   neither a binding nor a reason fails CI. Designed, not built; the unmerged
-   `tools/route-coverage.py` checks routes between packs and is the starting
-   point.
+   neither a binding nor a reason fails CI. Designed, not built; `tools/route-coverage.py`
+   (merged) checks routes between packs and is the starting point.
 4. **Consumers pin and select.** A consumer names packs in its configuration
    and pins one commit of this library (and, for controlled packs, one commit
    of the overlay). It may embed a copy of the pack and model files it names,
@@ -138,7 +137,7 @@ the work list for this record.
 | Pack completeness gate (decision 3) | Designed, not built; `tools/route-coverage.py` checks routes between packs |
 | Context keys for node-owned values (decision 5) | Built for CAT062 SAC/SIC and CoT `stale_ms`/`how`; not built for the geoid height of a site |
 | The five remaining pack-language rules (decision 6) | Not re-measured against main |
-| Spec 0.55 (`iso8601_si`) and 0.56 (`range`, `implicit`) | Built (#451, #469); not yet used by `cot-xml`, `asterix-cat062` or `sapient` |
+| Spec 0.55 (`iso8601_si`) and 0.56 (`range`, `implicit`) | Built (#451, #469); used by `cot-xml` (#476), `asterix-cat062` (#477) and `sapient` (#478) |
 | Spec 0.58 (SAPIENT `object_info`) | Not built |
 | Removal of consumer conversion code | Not started. Two consumers default to the library for CoT and CAT062 and keep their own encoders |
 
