@@ -148,8 +148,8 @@ the starting state each consumer's removal is measured from.
 
 | Project | Library commit pinned | Library is the default | Own conversion code still present |
 |---|---|---|---|
-| open-billie translator | `9e951e9` | CoT, CAT062 | CoT, CAT062 and SAPIENT encoders |
-| open-billie format-ingest kid | `d57d361` | every route | none |
+| open-billie translator | `1b6f94a` (open-billie #56) | CoT, CAT062 | CoT, CAT062 and SAPIENT encoders |
+| open-billie format-ingest kid | `1b6f94a` (open-billie #56) | every route | none |
 | sensor-edge TypeScript workspace (private) | `9e951e9` | no | three decoders, translator, five encoders, mapping files |
 | goat-map, open-entity-gateway, first-bite, octo-pod | per `docs/consumer-proofs.md` | per that file | per that file |
 
