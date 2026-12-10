@@ -1,6 +1,6 @@
 # ADR 0006: This library is the single home of every format, mapping and encoder of the goat family
 
-Status: Accepted (2026-12-08)
+Status: Proposed (2026-11-27)
 
 ## TL;DR (for a layperson)
 
@@ -120,12 +120,12 @@ the work list for this record.
    code that the pack fixes, a value listed under "Not carried", or a blocker
    that stops the module.
 
-8. **The shared model widens only for a value an output already carries.**
-   A new shared-model key is added when an output pack here or in the
-   overlay writes that value (as `radar.rcs_m2` is written by
-   `cot-xml-radar` and `asterix-cat062-rcs`). A decoded value no output
-   writes is listed under "Not carried" with the reason "no shared-model key
-   exists", not given a key in advance.
+8. **The shared model widens only together with an output that writes the
+   value.** A new shared-model key lands in the same change as the first
+   output pack line, here or in the overlay, that writes it (as
+   `radar.rcs_m2` is written by `cot-xml-radar` and `asterix-cat062-rcs`).
+   A decoded value no output writes is listed under "Not carried" with the
+   reason "no shared-model key exists", not given a key in advance.
 
 ## What is built and what is not
 
@@ -139,7 +139,7 @@ the work list for this record.
 | Context keys for node-owned values (decision 5) | Built for CAT062 SAC/SIC and CoT `stale_ms`/`how`; not built for the geoid height of a site |
 | The five remaining pack-language rules (decision 6) | Not re-measured against main |
 | Spec 0.55 (`iso8601_si`) and 0.56 (`range`, `implicit`) | Built (#451, #469); not yet used by `cot-xml`, `asterix-cat062` or `sapient` |
-| Spec 0.58 (SAPIENT `object_info`) | Designed, not built |
+| Spec 0.58 (SAPIENT `object_info`) | Not built |
 | Removal of consumer conversion code | Not started. Two consumers default to the library for CoT and CAT062 and keep their own encoders |
 
 ## Consumers re-measured
