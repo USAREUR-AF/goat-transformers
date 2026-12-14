@@ -15,20 +15,26 @@ no engine holds code for any of the three formats.
 [![REUSE](https://img.shields.io/badge/REUSE-compliant-green.svg)](LICENSING.md)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**4,259 formats · 16,993 message kinds · 26,552 conversion vectors · 7 engines**, counted
+**4,280 formats · 17,092 message kinds · 26,832 conversion vectors · 7 engines**, counted
 by [`tools/repo-stats`](tools/repo-stats).
 
+[Build the command-line tool](#use-it) and run these examples from
+`engines/rust`. The third example uses `jq` to read the sample input from
+[test vector 24](packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json).
+
 ```console
-$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | goat-xf convert --from remote-id --to cot-xml
+$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | ./target/release/goat-xf convert --from remote-id --to cot-xml
 <event version="2.0" type="a-u-X"><point lat="45.539309" lon="-122.966389" hae="110" ce="9999999" le="9999999"/><detail/></event>
-$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | goat-xf convert --from remote-id --to nmea2000
+$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | ./target/release/goat-xf convert --from remote-id --to nmea2000
 01f80142bf241b6ed1b4b6
-$ goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7 < track.json
-3e001f9b0d1001075460100000000000000000ffce00110137810101000050
+$ jq -r .input ../../packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json | \
+    ./target/release/goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7
+3e001f9b0d1001075460100000000000000000ffce00110137a10101000050
 ```
 
 Commands 1 and 2: an ASTM F3411 Remote ID Location message becomes a Cursor on Target (CoT) event (`9999999` is CoT's "not known") and NMEA 2000 parameter group 129025.\
-Command 3: a track in JSON becomes 31 bytes of ASTERIX Category 062, equal byte for byte to the output of a hand-written encoder ([the table below](#conversions-and-what-carries)).
+Command 3 converts the sample JSON track to 31 bytes of ASTERIX Category 062.
+Compare the output with `expect` in the test vector.
 
 
 ## The idea in five sentences
@@ -55,21 +61,24 @@ Command 3: a track in JSON becomes 31 bytes of ASTERIX Category 062, equal byte 
 
 ## What the repository holds
 
-Counted from the tree by `python3 -I tools/repo-stats`.
+Run `python3 -I tools/repo-stats` for the current counts. To include the
+size of the WebAssembly module, [build it first](bindings/README.md#webassembly-module).
+The byte count depends on the toolchain and build profile. The pack
+profile counts use [`tools/licences.py`](tools/licences.py).
 
 | | Count |
 |---|---:|
-| Formats | 4,259 |
-| Message kinds (one message layout of a format, such as one MAVLink message or one NMEA 2000 parameter group) | 16,993 |
-| Typed keys in the shared model, in 3,137 modules | 346,141 |
-| Lists in the shared model (parts of a message that repeat) | 38,969 |
-| Conversion vectors (an input message and the exact expected output) | 26,552 |
-| Load vectors (a pack that must load, or must be refused with a named error) | 2,015 |
-| Synthetic formats that exercise each rule of the specification | 914 |
-| Packs in each licence profile, `open` / `open+copyleft` / `everything` ([LICENSING.md](LICENSING.md)) | 4,716 / 4,722 / 5,173 |
+| Formats | 4,280 |
+| Message kinds (one message layout of a format, such as one MAVLink message or one NMEA 2000 parameter group) | 17,092 |
+| Typed keys in the shared model, in 3143 modules | 347,231 |
+| Lists in the shared model (parts of a message that repeat) | 39,054 |
+| Conversion vectors (an input message and the exact expected output) | 26,832 |
+| Load vectors (a pack that must load, or must be refused with a named error) | 2,053 |
+| Synthetic formats that exercise each rule of the specification | 937 |
+| Packs in each licence profile, `open` / `open+copyleft` / `everything` ([LICENSING.md](LICENSING.md)) | 4,760 / 4,766 / 5,217 |
 | Wire types (an engine's codec for a family of encodings): `xml`, `json`, `geojson`, `protobuf`, `bits`, `text`, `tlv`, `cbor` | 8 |
 | Engines, each using only its language's standard library | 7 |
-| WebAssembly module of the Rust engine, small build, no imports | 376,470 bytes |
+| WebAssembly module of the Rust engine, `small` profile with Rust 1.98.1 | 875,533 bytes |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/catalog-dark.svg">
@@ -85,8 +94,8 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `geojson` | GeoJSON Feature (IETF RFC 7946) | `geojson` | 1 |
 | `canonical-track-v2` | Canonical Track v2 of [open-billie](https://github.com/USAREUR-AF/open-billie) | `json` | 1 |
 | `geo-track-v1` | GeoTrackV1, the display track of [goatstuff](https://github.com/USAREUR-AF/goatstuff)'s map | `json` | 1 |
-| `sapient` | SAPIENT, BSI Flex 335 v2.0 | `protobuf` | 9 |
-| `sapient-v1` | SAPIENT, BSI Flex 335 v1.0 | `protobuf` | 9 |
+| `sapient` | SAPIENT, BSI Flex 335 v2.0 | `protobuf` | 10 |
+| `sapient-v1` | SAPIENT, BSI Flex 335 v1.0 | `protobuf` | 10 |
 | `c2sim` | C2SIM (SISO-STD-019-2020), position report | `xml` | 1 |
 | `isa` | Integrated Sensor Architecture, IPL 3.7 `Event` | `protobuf` | 1 |
 | `isa-message` | Integrated Sensor Architecture, IPL 3.7 message union | `protobuf` | 7 |
@@ -109,16 +118,17 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `asterix-cat021-ed023`, `asterix-cat021-ed026` | ASTERIX Category 021 editions 0.23 and 0.26, still sent by ADS-B ground stations, generated the same way | `bits` | 1 each |
 | `remote-id` | ASTM F3411 Remote ID (OpenDroneID) | `bits` | 8 |
 | `drip` | DRIP authentication formats (IETF RFC 9575): Link, Wrapper, Manifest | `bits` | 28 |
-| `ais-binary` | AIS binary application messages of types 6 and 8 with fixed layouts | `armor` | 21 |
+| `ais-binary` | AIS binary application messages of types 6 and 8 with fixed layouts | `bits` | 21 |
 | `dbc-<file>`, 90 packs | CAN DBC files of opendbc, read as SocketCAN frames, generated by `tools/gen/dbc2pack.py` | `bits` | 4,905 in all |
 | `dbc-tesla-model3` | Tesla Model 3 / Model Y CAN DBC | `bits` | 393 |
 | `px4-ulog-<topic>`, 301 packs | PX4 uORB topics as ULog data, generated by `tools/gen/uorb2pack.py` | `bits` | 1 each |
 | `sbp-<package>`, 22 packs; `sbp-<package>-var`, 18 packs | Swift Navigation Binary Protocol, generated by `tools/gen/sbp2pack.py`; messages of variable length in the sequential `-var` packs | `bits` | 144 and 85 |
-| `ubx-<class>`, 14 packs | u-blox UBX messages, generated by `tools/gen/ubx2pack.py` | `bits` | 205 in all |
+| `ubx-<class>`, 14 packs | u-blox UBX messages, generated by `tools/gen/ubx2pack.py` | `bits` | 243 in all |
 | `rtcm3` | RTCM 3 message bodies, generated by `tools/gen/rtcm2pack.py` from pyrtcm | `bits` | 75 |
-| `sbf-<group>`, 17 packs | Septentrio SBF blocks, generated by `tools/gen/sbf2pack.py` from pysbf2 | `bits` | 83 in all |
-| `unicore` | Unicore UNI binary messages, generated by `tools/gen/uni2pack.py` from pyunigps | `bits` | 49 |
+| `sbf-<group>`, 17 packs | Septentrio SBF blocks, generated by `tools/gen/sbf2pack.py` from pysbf2 | `bits` | 84 in all |
+| `unicore` | Unicore UNI binary messages, generated by `tools/gen/uni2pack.py` from pyunigps | `bits` | 56 |
 | `arsdk-<feature>`, 44 packs | Parrot ARSDK commands and events, generated by `tools/gen/arsdk2pack.py` | `bits` | 654 in all |
+| `arsdk-proto-<feature>`, 39 packs | Parrot ARSDK event messages, generated by `tools/gen/arsdk-proto-run.sh` | `protobuf` | 64 in all |
 | `ardupilot-log-<name>`, 342 packs | ArduPilot DataFlash log messages, generated by `tools/gen/aplog2pack.py` | `bits` | 1 each |
 | `ipv4-header`, `ipv6-header`, `udp-header`, `tcp-header`, `icmp-header`, `ntp-header`, `dns-header` | IETF protocol headers | `bits` | 1 or more each |
 | `rtp-header`, `rtcp-header`, `arp-ipv4-ethernet`, `gre-header`, `vxlan-header`, `mpls-label-entry`, `igmpv2`, `sctp-common-header`, `bfd-control` | IETF protocol headers: fixed parts, the RTP CSRC list and RTCP report blocks | `bits` | 1 or more each |
@@ -129,7 +139,7 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `gpsd-json` | gpsd JSON protocol | `json` | 16 |
 | `nmea0183` | NMEA 0183 sentences: 23 standard, any talker, and 21 proprietary sentences that gpsd parses | `text` | 45 |
 | `gpx` | GPX 1.1, the first waypoint, route point or track point | `xml` | 3 |
-| `kml` | KML 2.2 Placemark | `xml` | 2 |
+| `kml` | KML 2.2 Placemark | `xml` | 5 |
 | `sparkplug-b` | MQTT Sparkplug B payload | `protobuf` | 1 |
 | `gtfs-realtime` | GTFS Realtime feed message | `protobuf` | 1 |
 | `gtfs-realtime-entity` | GTFS Realtime feed entity (vehicle position, trip update, alert, …) | `protobuf` | 6 |
@@ -137,10 +147,10 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `gbfs-<version>-<file>`, 84 packs | GBFS bikeshare feeds, versions 1.0 to 3.0 | `json` | 1 each |
 | `gofs-<file>`, 8 packs | GOFS on-demand transit feeds | `json` | 1 each |
 | `meshtastic` | Meshtastic MQTT service envelope | `protobuf` | 1 |
-| `meshtastic-<payload>`, 11 packs | Meshtastic application payloads | `protobuf` | 1 each |
+| `meshtastic-<payload>`, 11 packs | Meshtastic application payloads | `protobuf` | 19 in all |
 | `otlp-*`, `gnmi-*`, `openxc-vehicle-message`, `geobuf`, `waymo-frame`, `waymo-scenario` | OpenTelemetry, gNMI, OpenXC, geobuf and Waymo protobuf messages | `protobuf` | 1 or more each |
 | `ccsds-ndm-xml` | CCSDS Navigation Data Messages, XML (OPM, OMM, OEM, OCM, CDM, TDM, AEM, APM, ACM, RDM) | `xml` | 10 |
-| `sds-<name>`, 297 packs | Space Data Standards (OMM, OEM, CDM, TDM, EOP and others), JSON form | `json` | 1 each |
+| `sds-<name>`, 298 packs | Space Data Standards (OMM, OEM, CDM, TDM, EOP and others), JSON form | `json` | 1 each |
 | `stix-<type>`, 39 packs | STIX 2.1 objects | `json` | 1 each |
 | `cloudevents` | CloudEvents 1.0.2 JSON event | `json` | 1 |
 | `openc2-lang`, `openc2-slpf` | OpenC2 1.1 language and SLPF profile commands and responses | `json` | 2 each |
@@ -150,7 +160,7 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `ccsds-space-packet`, `ccsds-tm-frame`, `ccsds-tc-frame`, `ccsds-aos-frame`, `ccsds-clcw` | CCSDS space packet and transfer frame primary headers, and the link control word | `bits` | 7 in all |
 | `ccsds-uslp-frame`, `ccsds-cfdp-pdu`, `ccsds-prox1-frame` | CCSDS USLP transfer frame and Proximity-1 frame headers, CFDP PDU header | `bits` | 2 each |
 | `ccsds-cuc-time`, `ccsds-cds-time`, `ccsds-ccs-time`, `ccsds-encap-packet` | CCSDS time codes (CUC, CDS, CCS) and Encapsulation Packet header | `bits` | 2, 2, 2 and 4 |
-| `ros2-<package>`, 78 packs | ROS 2 messages as rosbridge JSON: common_interfaces, rcl, tf2, vision, radar, gps, geographic, marine, mavros, nav2, control, moveit, px4, autoware, ublox, novatel, foxglove, lidar and camera drivers, Open-RMF, TIER IV, generated by `tools/gen/ros2msg2pack.py` from the `.msg` files | `json` | 1,099 in all |
+| `ros2-<package>`, 99 packs | ROS 2 messages as rosbridge JSON: common_interfaces, rcl, tf2, vision, radar, gps, geographic, marine, mavros, nav2, control, moveit, px4, autoware, ublox, novatel, foxglove, lidar and camera drivers, Open-RMF, TIER IV, generated by `tools/gen/ros2msg2pack.py` from the `.msg` files | `json` | 1,610 in all |
 | `cap` | OASIS Common Alerting Protocol 1.2 | `xml` | 1 |
 | `readsb-aircraft` | One aircraft object of the readsb / dump1090-fa JSON output | `json` | 1 |
 | `readsb-aircraft-json` | The readsb / dump1090-fa `aircraft.json` file | `json` | 1 |
@@ -161,8 +171,8 @@ The figure is drawn from `packs/` by `python3 -I tools/catalog-figure.py`; `tool
 | `stac-item` | STAC Item 1.1.0, Point geometry | `geojson` | 1 |
 | `overture-<type>`, 15 packs | Overture Maps schema v2.0.0 features | `geojson` | 1 each |
 | `wzdx-device`, `wzdx-device-4.0`, `wzdx-device-4.1`, `wzdx-*-feed*` | WZDx 4.0 to 4.2 device features and feeds | `geojson`, `json` | 1 each |
-| `nws-*`, 18 packs | National Weather Service weather.gov API objects | `geojson`, `json` | 1 each |
-| `awc-*`, 18 packs | aviationweather.gov Data API: METAR, TAF, PIREP, stations, advisories, airports, navaids, fixes | `json`, `geojson` | 1 each |
+| `nws-*`, 31 packs | National Weather Service weather.gov API objects | `geojson`, `json` | 1 each |
+| `awc-*`, 23 packs | aviationweather.gov Data API: METAR, TAF, PIREP, stations, advisories, airports, navaids, fixes | `json`, `geojson` | 1 each |
 | `usgs-earthquake`, `usgs-earthquake-feed` | USGS earthquake GeoJSON summary feed: one event, the whole feed | `geojson`, `json` | 1 each |
 | `gdl90` | GDL 90 message payloads with the ForeFlight extension | `bits` | 7 |
 | `foxglove-location-fix` | Foxglove LocationFix | `protobuf` | 1 |
@@ -202,7 +212,7 @@ the command-line tool on a message from the pack's own vectors.
 | MAVLink 2 `GLOBAL_POSITION_INT`, the position message of a drone autopilot | NMEA 2000 parameter group 129025: `01f801d04d6b0830b294f7` | `lat`, `lon` |
 | NATO Vector Graphics point, XML | GeoJSON Feature | all 4 keys the source maps |
 | CoT event XML | CoT protobuf (TAK protocol version 1) | 13 of the 14 keys the source maps |
-| Canonical Track v2, JSON | ASTERIX Category 062, 31 bytes: `3e001f9b0d10…0050` | position, height, velocity east and north, 4 status flags. The caller supplies the two site codes. The bytes equal the ones the hand-written encoder of open-billie writes for the same track |
+| Canonical Track v2, JSON | ASTERIX Category 062, 31 bytes: `3e001f9b0d10…0050` | position, height, velocity east and north, 4 status flags. The caller supplies the two site codes. For this sample, the [MRH bit differs from the open-billie encoder](packs/asterix-cat062/pack.md#compared-with-the-open-billie-encoder). |
 | Canonical Track v2, JSON | CoT event XML | identity, type, time, position, and course and speed, which the model computes from the velocity vector |
 
 The last row is a rule of the model, not of either pack: `model/track.def`
@@ -210,11 +220,13 @@ derives `course` and `speed_ms` from `track.vel_east_ms` and
 `track.vel_north_ms`, so every format that carries a velocity vector converts to
 every format that carries course and speed.
 
-A value that only the caller knows is supplied with the call:
+In the [third example](#goat-transformers), the caller supplies both site
+codes with `--set`. Run it from `engines/rust` with `jq` installed.
 
 ```console
-$ goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7 < track.json
-3e001f9b0d1001075460100000000000000000ffce00110137810101000050
+$ jq -r .input ../../packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json | \
+    ./target/release/goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7
+3e001f9b0d1001075460100000000000000000ffce00110137a10101000050
 ```
 
 ## From formats to systems: which options exist
