@@ -18,20 +18,23 @@ no engine holds code for any of the three formats.
 **4,280 formats · 17,092 message kinds · 26,832 conversion vectors · 7 engines**, counted
 by [`tools/repo-stats`](tools/repo-stats).
 
-[Build the command-line tool](#use-it) to try these examples and list the
-formats available in your checkout.
+[Build the command-line tool](#use-it) and run these examples from
+`engines/rust`. The third example uses `jq` to read the sample input from
+[test vector 24](packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json).
 
 ```console
-$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | goat-xf convert --from remote-id --to cot-xml
+$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | ./target/release/goat-xf convert --from remote-id --to cot-xml
 <event version="2.0" type="a-u-X"><point lat="45.539309" lon="-122.966389" hae="110" ce="9999999" le="9999999"/><detail/></event>
-$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | goat-xf convert --from remote-id --to nmea2000
+$ echo 122624160b42bf241b6ed1b4b69808ac0870086b53150e0200 | ./target/release/goat-xf convert --from remote-id --to nmea2000
 01f80142bf241b6ed1b4b6
-$ goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7 < track.json
-3e001f9b0d1001075460100000000000000000ffce00110137810101000050
+$ jq -r .input ../../packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json | \
+    ./target/release/goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7
+3e001f9b0d1001075460100000000000000000ffce00110137a10101000050
 ```
 
 Commands 1 and 2: an ASTM F3411 Remote ID Location message becomes a Cursor on Target (CoT) event (`9999999` is CoT's "not known") and NMEA 2000 parameter group 129025.\
-Command 3: a track in JSON becomes 31 bytes of ASTERIX Category 062, equal byte for byte to the output of a hand-written encoder ([the table below](#conversions-and-what-carries)).
+Command 3 converts the sample JSON track to 31 bytes of ASTERIX Category 062.
+Compare the output with `expect` in the test vector.
 
 
 ## The idea in five sentences
@@ -59,7 +62,7 @@ Command 3: a track in JSON becomes 31 bytes of ASTERIX Category 062, equal byte 
 ## What the repository holds
 
 Run `python3 -I tools/repo-stats` for the current counts. To include the
-size of the WebAssembly module, [build it first](bindings/wasm/README.md).
+size of the WebAssembly module, [build it first](bindings/README.md#webassembly-module).
 The byte count depends on the toolchain and build profile. The pack
 profile counts use [`tools/licences.py`](tools/licences.py).
 
@@ -209,7 +212,7 @@ the command-line tool on a message from the pack's own vectors.
 | MAVLink 2 `GLOBAL_POSITION_INT`, the position message of a drone autopilot | NMEA 2000 parameter group 129025: `01f801d04d6b0830b294f7` | `lat`, `lon` |
 | NATO Vector Graphics point, XML | GeoJSON Feature | all 4 keys the source maps |
 | CoT event XML | CoT protobuf (TAK protocol version 1) | 13 of the 14 keys the source maps |
-| Canonical Track v2, JSON | ASTERIX Category 062, 31 bytes: `3e001f9b0d10…0050` | position, height, velocity east and north, 4 status flags. The caller supplies the two site codes. The bytes equal the ones the hand-written encoder of open-billie writes for the same track |
+| Canonical Track v2, JSON | ASTERIX Category 062, 31 bytes: `3e001f9b0d10…0050` | position, height, velocity east and north, 4 status flags. The caller supplies the two site codes. For this sample, the [MRH bit differs from the open-billie encoder](packs/asterix-cat062/pack.md#compared-with-the-open-billie-encoder). |
 | Canonical Track v2, JSON | CoT event XML | identity, type, time, position, and course and speed, which the model computes from the velocity vector |
 
 The last row is a rule of the model, not of either pack: `model/track.def`
@@ -217,11 +220,13 @@ derives `course` and `speed_ms` from `track.vel_east_ms` and
 `track.vel_north_ms`, so every format that carries a velocity vector converts to
 every format that carries course and speed.
 
-A value that only the caller knows is supplied with the call:
+In the [third example](#goat-transformers), the caller supplies both site
+codes with `--set`. Run it from `engines/rust` with `jq` installed.
 
 ```console
-$ goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7 < track.json
-3e001f9b0d1001075460100000000000000000ffce00110137810101000050
+$ jq -r .input ../../packs/canonical-track-v2/vectors/24-to-asterix-cat062-open-billie-sample.json | \
+    ./target/release/goat-xf convert --from canonical-track-v2 --to asterix-cat062 --set cat062.sac=1 --set cat062.sic=7
+3e001f9b0d1001075460100000000000000000ffce00110137a10101000050
 ```
 
 ## From formats to systems: which options exist
