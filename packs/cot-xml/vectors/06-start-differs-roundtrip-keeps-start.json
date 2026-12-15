@@ -7,5 +7,7 @@
   "model": {
     "time_ms": "1614456000000",
     "cot.start_ms": "1614455940000"
-  }
+  },
+  "source": "values chosen for this vector",
+  "reference": "time 2021-02-27T20:00:00Z is 1614456000 s after the epoch, so time_ms 1614456000000; start, 60 s earlier, is 1614455940 s, so cot.start_ms 1614455940000. pack.def binds cot.start_ms at @start before the time_ms line, so encode writes @start from cot.start_ms and it stays 19:59:00Z. iso8601_si writes no fraction when the milliseconds are 0 (spec/engine-spec.md), so .000 is dropped from both; <detail/> is written even when empty (pack.def, spec 0.18). Derived by hand; no engine run."
 }
