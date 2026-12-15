@@ -6,11 +6,11 @@
  "expect": "650001ffffffffffffffff537472617475783167646c39302d656e636f6465722d313600000001",
  "model": {
   "@kind": "foreflight-id",
-  "gdl90.ff_version": 1,
+  "gdl90.ff_version": "1",
   "gdl90.ff_short_name": "Stratux1",
   "gdl90.ff_long_name": "gdl90-encoder-16",
-  "gdl90.ff_reserved": 0,
-  "gdl90.ff_capabilities": 1,
+  "gdl90.ff_reserved": "0",
+  "gdl90.ff_capabilities": "1",
   "@absent": [
    "gdl90.ff_serial"
   ]

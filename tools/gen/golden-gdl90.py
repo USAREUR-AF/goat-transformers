@@ -178,9 +178,9 @@ def model_of(m, args):
     if m is None:
         # the ForeFlight ID message: the reference decodes no message 101 of 39 bytes;
         # the model is the arguments its Encoder took
-        return {"@kind": "foreflight-id", "gdl90.ff_version": 1, "gdl90.ff_short_name": args["nameShort"],
-                "gdl90.ff_long_name": args["nameLong"], "gdl90.ff_reserved": args["capmask"] >> 8,
-                "gdl90.ff_capabilities": args["capmask"] & 0xFF, "@absent": ["gdl90.ff_serial"]}
+        return {"@kind": "foreflight-id", "gdl90.ff_version": "1", "gdl90.ff_short_name": args["nameShort"],
+                "gdl90.ff_long_name": args["nameLong"], "gdl90.ff_reserved": str(args["capmask"] >> 8),
+                "gdl90.ff_capabilities": str(args["capmask"] & 0xFF), "@absent": ["gdl90.ff_serial"]}
     kind = KIND[type(m).__name__]
     d = {"@kind": kind}
     if kind == "heartbeat":

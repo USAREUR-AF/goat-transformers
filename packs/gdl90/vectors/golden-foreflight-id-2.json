@@ -6,11 +6,11 @@
  "expect": "650001ffffffffffffffff474f4154424f5832476f6c64656e20766563746f7220303200000000",
  "model": {
   "@kind": "foreflight-id",
-  "gdl90.ff_version": 1,
+  "gdl90.ff_version": "1",
   "gdl90.ff_short_name": "GOATBOX2",
   "gdl90.ff_long_name": "Golden vector 02",
-  "gdl90.ff_reserved": 0,
-  "gdl90.ff_capabilities": 0,
+  "gdl90.ff_reserved": "0",
+  "gdl90.ff_capabilities": "0",
   "@absent": [
    "gdl90.ff_serial"
   ]
