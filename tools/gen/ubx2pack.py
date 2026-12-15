@@ -162,15 +162,16 @@ def module_assignments(text, where):
 
 
 def esf_meas(defn, mode):
-    """ESF-MEAS as pyubx2 reads it, not as its table states it. The comment
-    above the definition in ubxtypes_get.py and ubxtypes_set.py says: "if
-    calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields
-    excluding calibTtag", and UBXMessage (ubxmessage.py) reads one item more
-    when calibTtagValid is 1. So the data words are a group counted by numMeas
-    (the SET table's own form), and calibTtag, a U4, is a group of its own that
-    runs to the end of the payload: none, or one. A frame read with the table's
-    group to the end would take calibTtag as a data word and drop its top two
-    bits (the data word's reserved bits)."""
+    """ESF-MEAS as the comment above its definition states it, which pyubx2's
+    own code does not follow. The comment in ubxtypes_get.py and ubxtypes_set.py
+    says: "if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of
+    dataFields excluding calibTtag". So the data words are a group counted by
+    numMeas (the SET table's own form), and calibTtag, a U4, is a group of its
+    own that runs to the end of the payload: none, or one. UBXMessage
+    (ubxmessage.py) reads calibTtag as one more data word in both modes (GET: the
+    table's group runs to the end; SET: numMeas + 1 items) and drops its top two
+    bits (the data word's reserved bits), so a frame with calibTtagValid 1
+    decodes differently here than in pyubx2."""
     keys = list(defn)
     if keys != ["timeTag", "flags_bit", "id", keys[3]] or not keys[3].endswith("_grp") \
             or "numMeas" not in defn["flags_bit"][1]:
@@ -1187,12 +1188,12 @@ def var_pack_md(cp, sha, tag, nvec):
           "integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states",
           "a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit."]
     if any(k.defname == "ESF-MEAS" and k.mode == "GET" for k in cp.var_kinds):
-        o += ["", "ESF-MEAS is read as pyubx2 reads it, not as its table states it: the data words",
+        o += ["", "ESF-MEAS follows the comment above its definition, not pyubx2's code: the data words",
               "are a group counted by `numMeas`, and `calibTtag` (U4) is a group of its own that runs",
               "to the end of the payload, holding one item when `calibTtagValid` is 1. The comment",
-              "above the definition says \"if calibTtagValid = 1; last dataField = calibTtag, numMeas",
-              "= num of dataFields excluding calibTtag\", and `UBXMessage` reads one item more then.",
-              "Read as one group to the end, calibTtag would be a data word and lose its top two bits."]
+              "says \"if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields",
+              "excluding calibTtag\". `UBXMessage` reads calibTtag as one more data word, in GET and",
+              "SET mode, and drops its top two bits, so such a frame decodes differently in pyubx2."]
     scaled = []
 
     def walk(kind, lines):
