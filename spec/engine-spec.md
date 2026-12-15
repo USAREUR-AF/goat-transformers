@@ -7880,3 +7880,9 @@ Designed, not built; they come with the engines:
 - an entity whose items make a block shorter than `m` (a pack whose `min`
   exceeds its fixed fields) is `transform-encode`;
 - load vectors for each `bad-directive` above.
+
+Stated, not yet pinned by a vector: `min` with `plus <n>` (the extent
+compared is the field's value less `n`); a block counted in `bits`; a block
+counted in bytes whose lines end inside a byte (ruling 5); a stated extent of
+at least `m` that runs past the end of the input (ruling 2); a nested `length`
+at the end of its enclosing extent (ruling 3); `min` with `inner` (ruling 6).
