@@ -1,0 +1,4 @@
+Pack gdl90, golden vectors
+  gdl90, https://github.com/etdey/gdl90, commit a026ec784acecb82741e729b658fc532f396a597.
+  MIT License, Copyright (c) 2016-2024 Eric Dey. Test inputs only: the two
+  framed messages of gdl90/tests/test_decoder.py; no code.
