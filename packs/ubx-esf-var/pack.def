@@ -24,12 +24,15 @@ length  16  bytes
   field  ubxesf.esf_meas_timemarkedge  1  uint
   field  ubxesf.esf_meas_calibttagvalid  1  uint
   field  ubxesf.esf_meas_reserved0  7  uint
-  field  ubxesf.esf_meas_nummeas  5  uint
+  count  n_nummeas  5
   field  ubxesf.esf_meas_id  16  uint
-  group  ubxesf.esf_meas_data  rest
+  group  ubxesf.esf_meas_data  count @n_nummeas
     field  ubxesf.esf_meas_data_datafield  24  uint
     field  ubxesf.esf_meas_data_datatype  6  uint
     pad  2
+  end
+  group  ubxesf.esf_meas_calibttag  rest
+    field  ubxesf.esf_meas_calibttag_calibttag  32  uint
   end
 end
 

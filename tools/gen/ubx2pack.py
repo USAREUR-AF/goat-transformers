@@ -161,6 +161,29 @@ def module_assignments(text, where):
     return out
 
 
+def esf_meas(defn, mode):
+    """ESF-MEAS as pyubx2 reads it, not as its table states it. The comment
+    above the definition in ubxtypes_get.py and ubxtypes_set.py says: "if
+    calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields
+    excluding calibTtag", and UBXMessage (ubxmessage.py) reads one item more
+    when calibTtagValid is 1. So the data words are a group counted by numMeas
+    (the SET table's own form), and calibTtag, a U4, is a group of its own that
+    runs to the end of the payload: none, or one. A frame read with the table's
+    group to the end would take calibTtag as a data word and drop its top two
+    bits (the data word's reserved bits)."""
+    keys = list(defn)
+    if keys != ["timeTag", "flags_bit", "id", keys[3]] or not keys[3].endswith("_grp") \
+            or "numMeas" not in defn["flags_bit"][1]:
+        raise GenError("%s ESF-MEAS: a layout the generator does not know: %s" % (mode, keys))
+    count, items = defn[keys[3]]
+    if count not in (Ref("VARIABLE"), "numMeas"):
+        raise GenError("%s ESF-MEAS: group count %r" % (mode, count))
+    out = collections.OrderedDict((k, defn[k]) for k in keys[:3])
+    out[keys[3]] = ("numMeas", items)
+    out["calibTtag_grp"] = (Ref("VARIABLE"), {"calibTtag": defn["timeTag"]})
+    return out
+
+
 class Source:
     def __init__(self, src, units=None):
         self.units = units
@@ -190,6 +213,10 @@ class Source:
                 if other not in nodes:
                     raise GenError("%s: %s.update(%s) of an unknown name" % (fname, var, other))
                 self.defs[mode].update(literal(nodes[other], fname))
+        if "ESF-MEAS" in self.defs["GET"]:
+            # GET only: the SET table already counts by numMeas, and its kind
+            # esf_meas_set of the fixed pack is left as it is
+            self.defs["GET"]["ESF-MEAS"] = esf_meas(self.defs["GET"]["ESF-MEAS"], "GET")
 
     @staticmethod
     def read_variants(text):
@@ -830,6 +857,12 @@ class ClassPlan:
                 if len(leaves) == 1 and leaves[0].kind == "u" and leaves[0].scale is None \
                         and leaves[0].bits == nbits and leaves[0].name == key:
                     placed[key] = (len(lines), nbits)
+                elif key.endswith("_bit"):
+                    # an unsigned bit group of a bit field can count a group too:
+                    # a count line reads its bits at the cursor (engine-spec 0.21)
+                    for i, l in enumerate(run):
+                        if l[0] == "field" and l[4].kind == "u" and l[4].scale is None:
+                            placed[l[4].name] = (len(lines) + i, l[2])
                 lines += run
                 fixed_bits += nbits
         except Variable:
@@ -1153,6 +1186,13 @@ def var_pack_md(cp, sha, tag, nvec):
           "Field types map to transforms as in `%s`'s pack.md (What is mapped): a signed" % ref,
           "integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states",
           "a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit."]
+    if any(k.defname == "ESF-MEAS" and k.mode == "GET" for k in cp.var_kinds):
+        o += ["", "ESF-MEAS is read as pyubx2 reads it, not as its table states it: the data words",
+              "are a group counted by `numMeas`, and `calibTtag` (U4) is a group of its own that runs",
+              "to the end of the payload, holding one item when `calibTtagValid` is 1. The comment",
+              "above the definition says \"if calibTtagValid = 1; last dataField = calibTtag, numMeas",
+              "= num of dataFields excluding calibTtag\", and `UBXMessage` reads one item more then.",
+              "Read as one group to the end, calibTtag would be a data word and lose its top two bits."]
     scaled = []
 
     def walk(kind, lines):
