@@ -94,7 +94,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 2 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-esf-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-esf-var`:
+ESF-MEAS GET, ESF-RAW GET.
 
 Definitions with no kind:
 
@@ -107,8 +108,9 @@ Definitions with no kind:
 | ESF-INS | POLL | 0x10 0x15 | an empty payload: a kind needs at least one field |
 | ESF-STATUS | POLL | 0x10 0x10 | an empty payload: a kind needs at least one field |
 
-1 of them have a variable part that neither this pack nor the sequential
-pack `ubx-esf-var` can state; the reason after `in a sequential pack` says why.
+1 of them have a variable part that this pack cannot state, and the sequential
+pack `ubx-esf-var` has no kind for them either; the reason after `in a sequential pack`
+says why (a layout it cannot state, or the class and id of a kind it has).
 
 - The checksum (see The message), and frames whose payload length is not the
   definition's fixed length: such a frame selects no kind (`no-kind`).

@@ -77,19 +77,20 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 4 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-aid-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-aid-var`:
+AID-ALM GET, AID-EPH GET, AID-ALP SET, AID-AOP POLL.
 
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
-| AID-ALM | SET | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of this pack |
+| AID-ALM | SET | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of `ubx-aid-var` |
 | AID-AOP | SET | 0x0B 0x33 | the same class, id and payload length as kind `aid_aop` |
-| AID-EPH | SET | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of this pack |
+| AID-EPH | SET | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of `ubx-aid-var` |
 | AID-HUI | SET | 0x0B 0x02 | the same class, id and payload length as kind `aid_hui` |
 | AID-INI | SET | 0x0B 0x01 | the same class, id and payload length as kind `aid_ini` |
-| AID-ALM | POLL | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of this pack |
-| AID-EPH | POLL | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of this pack |
+| AID-ALM | POLL | 0x0B 0x30 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_alm` of `ubx-aid-var` |
+| AID-EPH | POLL | 0x0B 0x31 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `aid_eph` of `ubx-aid-var` |
 | AID-DATA | POLL | 0x0B 0x10 | an empty payload: a kind needs at least one field |
 | AID-HUI | POLL | 0x0B 0x02 | an empty payload: a kind needs at least one field |
 | AID-INI | POLL | 0x0B 0x01 | an empty payload: a kind needs at least one field |
@@ -97,8 +98,9 @@ Definitions with no kind:
 | AID-ALPSRV-SEND | GET | 0x0B 0x32 | a counted group whose frames can have the class, id and length of kind `aid_alpsrv_req` |
 | AID-ALPSRV | SET | 0x0B 0x32 | a counted group whose frames can have the class, id and length of kind `aid_alpsrv_req` |
 
-4 of them have a variable part that neither this pack nor the sequential
-pack `ubx-aid-var` can state; the reason after `in a sequential pack` says why.
+4 of them have a variable part that this pack cannot state, and the sequential
+pack `ubx-aid-var` has no kind for them either; the reason after `in a sequential pack`
+says why (a layout it cannot state, or the class and id of a kind it has).
 
 3 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

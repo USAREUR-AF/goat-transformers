@@ -166,7 +166,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 5 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-cfg-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-cfg-var`:
+CFG-RINV GET, CFG-VALGET GET, CFG-OTP SET, CFG-VALDEL SET, CFG-VALSET SET.
 
 Definitions with no kind:
 
@@ -205,7 +206,7 @@ Definitions with no kind:
 | CFG-PRT | SET | 0x06 0x00 | the same class, id and payload length as kind `cfg_prt` |
 | CFG-PWR | SET | 0x06 0x57 | the same class, id and payload length as kind `cfg_pwr` |
 | CFG-RATE | SET | 0x06 0x08 | the same class, id and payload length as kind `cfg_rate` |
-| CFG-RINV | SET | 0x06 0x34 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_rinv` of this pack |
+| CFG-RINV | SET | 0x06 0x34 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_rinv` of `ubx-cfg-var` |
 | CFG-RXM | SET | 0x06 0x11 | the same class, id and payload length as kind `cfg_rxm` |
 | CFG-SBAS | SET | 0x06 0x16 | the same class, id and payload length as kind `cfg_sbas` |
 | CFG-SENIF | SET | 0x06 0x88 | the same class, id and payload length as kind `cfg_senif` |
@@ -262,10 +263,11 @@ Definitions with no kind:
 | CFG-TP5 | POLL | 0x06 0x31 | an empty payload: a kind needs at least one field |
 | CFG-TXSLOT | POLL | 0x06 0x53 | an empty payload: a kind needs at least one field |
 | CFG-USB | POLL | 0x06 0x1B | an empty payload: a kind needs at least one field |
-| CFG-VALGET | POLL | 0x06 0x8B | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_valget` of this pack |
+| CFG-VALGET | POLL | 0x06 0x8B | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `cfg_valget` of `ubx-cfg-var` |
 
-2 of them have a variable part that neither this pack nor the sequential
-pack `ubx-cfg-var` can state; the reason after `in a sequential pack` says why.
+2 of them have a variable part that this pack cannot state, and the sequential
+pack `ubx-cfg-var` has no kind for them either; the reason after `in a sequential pack`
+says why (a layout it cannot state, or the class and id of a kind it has).
 
 45 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

@@ -99,7 +99,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 1 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-log-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-log-var`:
+LOG-STRING SET.
 
 Definitions with no kind:
 

@@ -307,21 +307,23 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 1 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-mga-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-mga-var`:
+MGA-DBD GET.
 
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
 | MGA-SF-INI | GET | 0x13 0x10 0x00 | a group repeated by field `nValA`; in a sequential pack: a kind chosen by a payload byte as well, which this pack does not place |
-| MGA-DBD | SET | 0x13 0x80 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `mga_dbd` of this pack |
+| MGA-DBD | SET | 0x13 0x80 | a group repeated to the end of the payload; in a sequential pack: the same class and id as kind `mga_dbd` of `ubx-mga-var` |
 | MGA-SF-INI | SET | 0x13 0x10 0x00 | a group repeated by field `nValA`; in a sequential pack: a kind chosen by a payload byte as well, which this pack does not place |
 | MGA-SF-INI2 | SET | 0x13 0x10 0x10 | the same class, id and payload length as kind `mga_sf_ini2` |
 | MGA-DBD | POLL | 0x13 0x80 | an empty payload: a kind needs at least one field |
 | MGA-SF | POLL | 0x13 0x10 | an empty payload: a kind needs at least one field |
 
-3 of them have a variable part that neither this pack nor the sequential
-pack `ubx-mga-var` can state; the reason after `in a sequential pack` says why.
+3 of them have a variable part that this pack cannot state, and the sequential
+pack `ubx-mga-var` has no kind for them either; the reason after `in a sequential pack`
+says why (a layout it cannot state, or the class and id of a kind it has).
 
 1 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a

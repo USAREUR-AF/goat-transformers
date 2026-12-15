@@ -10,7 +10,10 @@ extent. A group repeated to the end of the payload, or a text that runs to its e
 is a `rest` group (the text one byte per item). A group counted by an earlier field
 is a group counted by it, and that field's line is then the count (engine-spec 0.21).
 Reserved bits of a bit field are `pad` lines, written as zero. No field binds a shared
-key. The checksum is left to a framer.
+key. The message is hex text of one UBX frame without its checksum: the sync
+characters 0xB5 0x62, the class, the id, the payload length (u16, little-endian)
+and the payload, in both directions; a framer adds and checks the two checksum
+bytes (`ubx-mon`'s pack.md, The message).
 
 A text that runs to the end of the payload is a list of byte values, not one text
 key: the pack language has no text field whose length is what remains of its extent.
@@ -23,6 +26,20 @@ here, the first in that order; `ubx-mon`'s pack.md lists the others.
 | `mon_pt2` | GET | MON-PT2 | 0x0A 0x2B |
 | `mon_spt` | GET | MON-SPT | 0x0A 0x2F |
 | `mon_ver` | GET | MON-VER | 0x0A 0x04 |
+
+Each key of `model/ubxmon.def` names the wire field it holds and its definition
+(`field <name> of <mode> <definition>`; `<group>[]` for a field of a group item).
+Field types map to transforms as in `ubx-mon`'s pack.md (What is mapped): a signed
+integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states
+a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit.
+
+Scaled fields:
+
+| Kind | Key | Transform |
+|---|---|---|
+| `mon_pt2` | `ubxmon.mon_pt2_svsig_cnomin` | `uscale:1/256` |
+| `mon_pt2` | `ubxmon.mon_pt2_svsig_cnomax` | `uscale:1/256` |
+| `mon_pt2` | `ubxmon.mon_pt2_svsig_carrphdevmax` | `uscale:1/256` |
 
 3 round-trip vectors `rt-*`, written by the generator's serializer from the definitions;
 each group holds 2 items. Vectors `derived-*`, where present, were derived by hand from

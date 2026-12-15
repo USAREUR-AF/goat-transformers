@@ -756,7 +756,7 @@ class ClassPlan:
         kind = slug(defname) + suffix
         clash = next((k for k in self.var_kinds if k.ident == ident), None)
         if clash:
-            raise Variable("the same class and id as kind `%s` of this pack" % clash.name)
+            raise Variable("the same class and id as kind `%s` of `%s`" % (clash.name, self.var_format))
         if any(k.name == kind for k in self.var_kinds) or any(k.name == kind for k in self.kinds):
             raise GenError("two definitions give the kind %s" % kind)
         items = list(defn.items())
@@ -1116,24 +1116,59 @@ def var_vector_files(cp):
 
 
 def var_pack_md(cp, sha, tag, nvec):
+    # a class with no definition of fixed length has no fixed pack: its
+    # not-built rows go here, and the shared sections are read in ubx-nav's
+    ref = cp.format if cp.kinds else "ubx-nav"
+    if cp.kinds:
+        fixed = ["(commit `%s`). The definitions of fixed length, and those whose payload ends in a" % sha,
+                 "group counted by a field before it, are in `%s`." % cp.format, ""]
+    else:
+        fixed = ["(commit `%s`). The class has no definition of fixed length, so there is no" % sha,
+                 "pack `%s`." % cp.format, ""]
     o = ["# %s" % cp.var_format, "",
          "The UBX message definitions of the class %s (0x%02X) whose payload length is not fixed," % (cp.cname, cp.cls),
          "as one `layout sequential` pack written by `tools/gen/ubx2pack.py` from pyubx2 %s" % tag,
-         "(commit `%s`). The definitions of fixed length, and those whose payload ends in a" % sha,
-         "group counted by a field before it, are in `%s`." % cp.format, "",
+         ] + fixed + [
          "Each kind is selected by the class and the id; the payload is a `length 16 bytes`",
          "extent. A group repeated to the end of the payload, or a text that runs to its end,",
          "is a `rest` group (the text one byte per item). A group counted by an earlier field",
          "is a group counted by it, and that field's line is then the count (engine-spec 0.21).",
          "Reserved bits of a bit field are `pad` lines, written as zero. No field binds a shared",
-         "key. The checksum is left to a framer.", "",
+         "key. The message is hex text of one UBX frame without its checksum: the sync",
+         "characters 0xB5 0x62, the class, the id, the payload length (u16, little-endian)",
+         "and the payload, in both directions; a framer adds and checks the two checksum",
+         "bytes (`%s`'s pack.md, The message)." % ref, "",
          "A text that runs to the end of the payload is a list of byte values, not one text",
          "key: the pack language has no text field whose length is what remains of its extent.", "",
          "A message whose GET, SET and POLL definitions share a class and id has one kind",
-         "here, the first in that order; `%s`'s pack.md lists the others." % cp.format, "",
+         "here, the first in that order; %s." % (
+             "`%s`'s pack.md lists the others" % cp.format if cp.kinds
+             else "the table after the kinds lists the others" if cp.not_built
+             else "this class has none"), "",
          "| Kind | Mode | Definition | Class, id |", "|---|---|---|---|"]
     for k in cp.var_kinds:
         o.append("| `%s` | %s | %s | %s |" % (k.name, k.mode, k.defname, ident_text(k.ident)))
+    o += ["", "Each key of `model/%s.def` names the wire field it holds and its definition" % cp.module,
+          "(`field <name> of <mode> <definition>`; `<group>[]` for a field of a group item).",
+          "Field types map to transforms as in `%s`'s pack.md (What is mapped): a signed" % ref,
+          "integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states",
+          "a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit."]
+    scaled = []
+
+    def walk(kind, lines):
+        for l in lines:
+            if l[0] == "field" and (l[3].startswith("uscale:") or l[3].startswith("sscale:")):
+                scaled.append((kind, l[1].split(".", 1)[1], l[3]))
+            elif l[0] == "group":
+                walk(kind, l[3])
+    for k in cp.var_kinds:
+        walk(k.name, k.lines)
+    if scaled:
+        o += ["", "Scaled fields:", "", "| Kind | Key | Transform |", "|---|---|---|"]
+        o += ["| `%s` | `%s.%s` | `%s` |" % (k, cp.module, key, tr) for k, key, tr in scaled]
+    if not cp.kinds and cp.not_built:
+        o += ["", "Definitions with no kind:", "", "| Definition | Mode | Identity | Reason |", "|---|---|---|---|"]
+        o += ["| %s | %s | %s | %s |" % (d, mode, ident_text(ident), why) for mode, d, ident, why in cp.not_built]
     o += ["", "%d round-trip vectors `rt-*`, written by the generator's serializer from the definitions;" % nvec,
           "each group holds %d items. Vectors `derived-*`, where present, were derived by hand from" % VAR_ITEMS,
           "the definitions, independently of the generator and of every engine; the generator keeps them.", "",
@@ -1581,7 +1616,8 @@ def pack_md(cp, sha, tag, nvec):
     a("")
     if cp.var_kinds:
         a("The %d definitions of this class whose payload length is not fixed, and that" % len(cp.var_kinds))
-        a("this pack cannot state, are kinds of the sequential pack `%s`." % cp.var_format)
+        a("this pack cannot state, are kinds of the sequential pack `%s`:" % cp.var_format)
+        a("%s." % ", ".join("%s %s" % (k.defname, k.mode) for k in cp.var_kinds))
         a("")
     if cp.not_built:
         a("Definitions with no kind:")
@@ -1594,8 +1630,9 @@ def pack_md(cp, sha, tag, nvec):
         var = sum(1 for _, _, _, w in cp.not_built if "repeated" in w or "end of the payload" in w
                   or "payload length gives" in w)
         if var:
-            a("%d of them have a variable part that neither this pack nor the sequential" % var)
-            a("pack `%s` can state; the reason after `in a sequential pack` says why." % cp.var_format)
+            a("%d of them have a variable part that this pack cannot state, and the sequential" % var)
+            a("pack `%s` has no kind for them either; the reason after `in a sequential pack`" % cp.var_format)
+            a("says why (a layout it cannot state, or the class and id of a kind it has).")
             a("")
         same = sum(1 for _, _, _, w in cp.not_built if w.startswith("the same class"))
         if same:
@@ -1638,6 +1675,7 @@ def provenance_md(cp, sha, tag, table):
         "| date read | 2026-11-19 |",
         "| what the pack takes | message names and identities; field names, types, scales, bit widths and repeat counts; no description text |",
         "| generator | `tools/gen/ubx2pack.py` |",
+        "| copied | no source file is copied into this tree; the licence text is quoted in `%s` |" % PROV,
         ""]
     return "\n".join(rows)
 

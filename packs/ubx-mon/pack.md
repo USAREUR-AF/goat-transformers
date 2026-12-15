@@ -98,7 +98,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 3 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-mon-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-mon-var`:
+MON-PT2 GET, MON-SPT GET, MON-VER GET.
 
 Definitions with no kind:
 

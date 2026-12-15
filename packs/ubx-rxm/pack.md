@@ -113,7 +113,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 5 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-rxm-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-rxm-var`:
+RXM-MEAS20 GET, RXM-MEAS50 GET, RXM-MEASC12 GET, RXM-MEASD12 GET, RXM-SPARTN-KEY GET.
 
 Definitions with no kind:
 
@@ -123,7 +124,7 @@ Definitions with no kind:
 | RXM-PMP-V0 | SET | 0x02 0x72 | the same class, id and payload length as kind `rxm_pmp_v0` |
 | RXM-PMP-V1 | SET | 0x02 0x72 | a field of type UPMP whose length the payload length gives |
 | RXM-QZSSL6 | SET | 0x02 0x73 | the same class, id and payload length as kind `rxm_qzssl6` |
-| RXM-SPARTN-KEY | SET | 0x02 0x36 | a group repeated by field `numKeys`; in a sequential pack: the same class and id as kind `rxm_spartn_key` of this pack |
+| RXM-SPARTN-KEY | SET | 0x02 0x36 | a group repeated by field `numKeys`; in a sequential pack: the same class and id as kind `rxm_spartn_key` of `ubx-rxm-var` |
 | RXM-ALM | POLL | 0x02 0x30 | an empty payload: a kind needs at least one field |
 | RXM-COR | POLL | 0x02 0x34 | an empty payload: a kind needs at least one field |
 | RXM-EPH | POLL | 0x02 0x31 | an empty payload: a kind needs at least one field |
@@ -145,8 +146,9 @@ Definitions with no kind:
 | RXM-SVSI | POLL | 0x02 0x20 | an empty payload: a kind needs at least one field |
 | RXM-TM | POLL | 0x02 0x74 | an empty payload: a kind needs at least one field |
 
-3 of them have a variable part that neither this pack nor the sequential
-pack `ubx-rxm-var` can state; the reason after `in a sequential pack` says why.
+3 of them have a variable part that this pack cannot state, and the sequential
+pack `ubx-rxm-var` has no kind for them either; the reason after `in a sequential pack`
+says why (a layout it cannot state, or the class and id of a kind it has).
 
 2 have the class, id and length of a kind above; the source tells the
 variants apart by a version field or by the direction of the message, which a
