@@ -133,7 +133,8 @@ selects a kind only when it holds them.
 ## What is not mapped
 
 The 3 definitions of this class whose payload length is not fixed, and that
-this pack cannot state, are kinds of the sequential pack `ubx-nav-var`.
+this pack cannot state, are kinds of the sequential pack `ubx-nav-var`:
+NAV-TEXT GET, NAV-REST GET, NAV-MIDCOUNT GET.
 
 Definitions with no kind:
 

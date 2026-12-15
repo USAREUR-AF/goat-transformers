@@ -171,7 +171,8 @@ class Layout(UbxCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, "packs", "ubx-foo")))
         self.assertNotIn("| NAV-TEXT |", self.md)
         self.assertIn("The 3 definitions of this class whose payload length is not fixed, and that\n"
-                      "this pack cannot state, are kinds of the sequential pack `ubx-nav-var`.", self.md)
+                      "this pack cannot state, are kinds of the sequential pack `ubx-nav-var`:\n"
+                      "NAV-TEXT GET, NAV-REST GET, NAV-MIDCOUNT GET.", self.md)
 
     def test_variable_definitions_in_a_sequential_pack(self):
         var = self.text(self.root, "packs", "ubx-nav-var", "pack.def")
