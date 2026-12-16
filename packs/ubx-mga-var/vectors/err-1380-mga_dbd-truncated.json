@@ -1,0 +1,8 @@
+{
+  "name": "ubx-mga-var-mga_dbd-truncated-is-malformed",
+  "from": "ubx-mga-var",
+  "to": "ubx-mga-var",
+  "input": "b56213800e00efffaa1200000000c6532f66c4",
+  "expect_error": "malformed-wire",
+  "reference": "a mga_dbd frame whose payload length states 14 bytes and which holds 13: the length extent ends beyond the input (engine-spec 0.8)"
+}

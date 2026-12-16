@@ -45,7 +45,9 @@ excluding calibTtag". `UBXMessage` reads calibTtag as one more data word, in GET
 SET mode, and drops its top two bits, so such a frame decodes differently in pyubx2.
 
 2 round-trip vectors `rt-*`, written by the generator's serializer from the definitions;
-each group holds 2 items. Vectors `derived-*`, where present, were derived by hand from
+each group holds 2 items. One vector `err-*`, the first kind's frame without its last
+payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input
+(engine-spec 0.8). Vectors `derived-*`, where present, were derived by hand from
 the definitions, independently of the generator and of every engine; the generator keeps them.
 
 Do not edit `pack.def`, `PROVENANCE.md`, the module or the vectors by hand: change the

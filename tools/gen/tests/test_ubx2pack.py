@@ -210,6 +210,11 @@ class Layout(UbxCase):
         vdir = os.path.join(self.root, "packs", "ubx-nav", "vectors")
         for name in sorted(os.listdir(vdir)):
             vec = json.loads(self.text(vdir, name))
+            if "expect_error" in vec:
+                with self.assertRaises(gen.CodecError, msg=name) as raised:
+                    gen.decode(pack, bytes.fromhex(vec["input"]))
+                self.assertEqual(str(raised.exception), vec["expect_error"], name)
+                continue
             kind, ent = gen.decode(pack, bytes.fromhex(vec["input"]))
             self.assertEqual(kind, vec["model"]["@kind"], name)
         cross = json.loads(self.text(vdir, "x-01-nav_pvt-to-geojson.json"))

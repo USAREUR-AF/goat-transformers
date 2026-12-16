@@ -1,0 +1,8 @@
+{
+  "name": "ubx-nav2-nav2_clock-truncated-is-malformed",
+  "from": "ubx-nav2",
+  "to": "ubx-nav2",
+  "input": "b562292214000aa40d43e1f791d6b84b162a8f9f9a3d66f31e",
+  "expect_error": "malformed-wire",
+  "reference": "a nav2_clock frame whose payload length states 20 bytes and which holds 19: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

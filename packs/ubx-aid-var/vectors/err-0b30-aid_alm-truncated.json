@@ -1,0 +1,8 @@
+{
+  "name": "ubx-aid-var-aid_alm-truncated-is-malformed",
+  "from": "ubx-aid-var",
+  "to": "ubx-aid-var",
+  "input": "b5620b301000b7c7b62b8e1b3b7f8cca991761cd7c",
+  "expect_error": "malformed-wire",
+  "reference": "a aid_alm frame whose payload length states 16 bytes and which holds 15: the length extent ends beyond the input (engine-spec 0.8)"
+}

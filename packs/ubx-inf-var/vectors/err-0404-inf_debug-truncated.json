@@ -1,0 +1,8 @@
+{
+  "name": "ubx-inf-var-inf_debug-truncated-is-malformed",
+  "from": "ubx-inf-var",
+  "to": "ubx-inf-var",
+  "input": "b56204040200a1",
+  "expect_error": "malformed-wire",
+  "reference": "a inf_debug frame whose payload length states 2 bytes and which holds 1: the length extent ends beyond the input (engine-spec 0.8)"
+}

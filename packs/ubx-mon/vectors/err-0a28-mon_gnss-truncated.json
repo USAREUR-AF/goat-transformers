@@ -1,0 +1,8 @@
+{
+  "name": "ubx-mon-mon_gnss-truncated-is-malformed",
+  "from": "ubx-mon",
+  "to": "ubx-mon",
+  "input": "b5620a280800a40505058f66a4",
+  "expect_error": "malformed-wire",
+  "reference": "a mon_gnss frame whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

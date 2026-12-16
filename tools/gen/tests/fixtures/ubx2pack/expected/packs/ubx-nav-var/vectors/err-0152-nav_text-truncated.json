@@ -1,0 +1,8 @@
+{
+  "name": "ubx-nav-var-nav_text-truncated-is-malformed",
+  "from": "ubx-nav-var",
+  "to": "ubx-nav-var",
+  "input": "b562015204008b2360",
+  "expect_error": "malformed-wire",
+  "reference": "a nav_text frame whose payload length states 4 bytes and which holds 3: the length extent ends beyond the input (engine-spec 0.8)"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "ubx-tim-tim_dosc-truncated-is-malformed",
+  "from": "ubx-tim",
+  "to": "ubx-tim",
+  "input": "b5620d110800ab82745e59c8e2",
+  "expect_error": "malformed-wire",
+  "reference": "a tim_dosc frame whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

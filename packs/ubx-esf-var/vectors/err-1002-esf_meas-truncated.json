@@ -1,0 +1,8 @@
+{
+  "name": "ubx-esf-var-esf_meas-truncated-is-malformed",
+  "from": "ubx-esf-var",
+  "to": "ubx-esf-var",
+  "input": "b562100218003ac12807691144b80fc40b26e4c6ee3b0fc40b73e4c6ee",
+  "expect_error": "malformed-wire",
+  "reference": "a esf_meas frame whose payload length states 24 bytes and which holds 23: the length extent ends beyond the input (engine-spec 0.8)"
+}
