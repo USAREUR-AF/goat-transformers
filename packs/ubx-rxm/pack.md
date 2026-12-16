@@ -165,4 +165,8 @@ variants apart by a version field or by the direction of the message, which a
 frame written by a UBX serializer in the generator from sample values; a kind
 with a counted group has one with two items and one with none (`-no-items`).
 
-26 vectors.
+`vectors/err-<class><id>-<kind>-truncated.json`: one frame cut one byte short of
+its last field, its stated payload length unchanged, is `malformed-wire`: the input
+must reach every field (engine-spec 0.5, bits wire).
+
+27 vectors.

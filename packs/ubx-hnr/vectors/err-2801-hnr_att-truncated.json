@@ -1,0 +1,8 @@
+{
+  "name": "ubx-hnr-hnr_att-truncated-is-malformed",
+  "from": "ubx-hnr",
+  "to": "ubx-hnr",
+  "input": "b56228012000bb595e03926901674055eb3d17a96f11eefcf3e4c55078789ca4fc4b73f880",
+  "expect_error": "malformed-wire",
+  "reference": "a hnr_att frame whose payload length states 32 bytes and which holds 31: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

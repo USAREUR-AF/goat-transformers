@@ -1,0 +1,8 @@
+{
+  "name": "ubx-upd-upd_sos-truncated-is-malformed",
+  "from": "ubx-upd",
+  "to": "ubx-upd",
+  "input": "b56209140800f8cfa985a67d51",
+  "expect_error": "malformed-wire",
+  "reference": "a upd_sos frame whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

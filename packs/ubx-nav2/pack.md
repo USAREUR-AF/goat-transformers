@@ -214,4 +214,8 @@ Definitions with no kind:
 frame written by a UBX serializer in the generator from sample values; a kind
 with a counted group has one with two items and one with none (`-no-items`).
 
-30 vectors.
+`vectors/err-<class><id>-<kind>-truncated.json`: one frame cut one byte short of
+its last field, its stated payload length unchanged, is `malformed-wire`: the input
+must reach every field (engine-spec 0.5, bits wire).
+
+31 vectors.
