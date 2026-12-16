@@ -161,6 +161,30 @@ def module_assignments(text, where):
     return out
 
 
+def esf_meas(defn, mode):
+    """ESF-MEAS as the comment above its definition states it, which pyubx2's
+    own code does not follow. The comment in ubxtypes_get.py and ubxtypes_set.py
+    says: "if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of
+    dataFields excluding calibTtag". So the data words are a group counted by
+    numMeas (the SET table's own form), and calibTtag, a U4, is a group of its
+    own that runs to the end of the payload: none, or one. UBXMessage
+    (ubxmessage.py) reads calibTtag as one more data word in both modes (GET: the
+    table's group runs to the end; SET: numMeas + 1 items) and drops its top two
+    bits (the data word's reserved bits), so a frame with calibTtagValid 1
+    decodes differently here than in pyubx2."""
+    keys = list(defn)
+    if keys != ["timeTag", "flags_bit", "id", keys[3]] or not keys[3].endswith("_grp") \
+            or "numMeas" not in defn["flags_bit"][1]:
+        raise GenError("%s ESF-MEAS: a layout the generator does not know: %s" % (mode, keys))
+    count, items = defn[keys[3]]
+    if count not in (Ref("VARIABLE"), "numMeas"):
+        raise GenError("%s ESF-MEAS: group count %r" % (mode, count))
+    out = collections.OrderedDict((k, defn[k]) for k in keys[:3])
+    out[keys[3]] = ("numMeas", items)
+    out["calibTtag_grp"] = (Ref("VARIABLE"), {"calibTtag": defn["timeTag"]})
+    return out
+
+
 class Source:
     def __init__(self, src, units=None):
         self.units = units
@@ -190,6 +214,10 @@ class Source:
                 if other not in nodes:
                     raise GenError("%s: %s.update(%s) of an unknown name" % (fname, var, other))
                 self.defs[mode].update(literal(nodes[other], fname))
+        if "ESF-MEAS" in self.defs["GET"]:
+            # GET only: the SET table already counts by numMeas, and its kind
+            # esf_meas_set of the fixed pack is left as it is
+            self.defs["GET"]["ESF-MEAS"] = esf_meas(self.defs["GET"]["ESF-MEAS"], "GET")
 
     @staticmethod
     def read_variants(text):
@@ -830,6 +858,12 @@ class ClassPlan:
                 if len(leaves) == 1 and leaves[0].kind == "u" and leaves[0].scale is None \
                         and leaves[0].bits == nbits and leaves[0].name == key:
                     placed[key] = (len(lines), nbits)
+                elif key.endswith("_bit"):
+                    # an unsigned bit group of a bit field can count a group too:
+                    # a count line reads its bits at the cursor (engine-spec 0.21)
+                    for i, l in enumerate(run):
+                        if l[0] == "field" and l[4].kind == "u" and l[4].scale is None:
+                            placed[l[4].name] = (len(lines) + i, l[2])
                 lines += run
                 fixed_bits += nbits
         except Variable:
@@ -1153,6 +1187,13 @@ def var_pack_md(cp, sha, tag, nvec):
           "Field types map to transforms as in `%s`'s pack.md (What is mapped): a signed" % ref,
           "integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states",
           "a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit."]
+    if any(k.defname == "ESF-MEAS" and k.mode == "GET" for k in cp.var_kinds):
+        o += ["", "ESF-MEAS follows the comment above its definition, not pyubx2's code: the data words",
+              "are a group counted by `numMeas`, and `calibTtag` (U4) is a group of its own that runs",
+              "to the end of the payload, holding one item when `calibTtagValid` is 1. The comment",
+              "says \"if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields",
+              "excluding calibTtag\". `UBXMessage` reads calibTtag as one more data word, in GET and",
+              "SET mode, and drops its top two bits, so such a frame decodes differently in pyubx2."]
     scaled = []
 
     def walk(kind, lines):
@@ -1177,7 +1218,27 @@ def var_pack_md(cp, sha, tag, nvec):
     return "\n".join(o) + "\n"
 
 
-def module_text(cp, sha, tag):
+RETIRED = "; no longer mapped by the pack"
+KEY_LINE = re.compile(r'^key\s+(\S+)\s+(\S+)\s+(\S+)\s+"(.*)"\s*$')
+
+
+def retired_keys(cp, before):
+    """The key lines of `before`, the module as committed, that this run does
+    not declare: they stay declared, so no key of the module is ever removed
+    (AGENTS.md rule 7). Each says it is no longer mapped."""
+    out = []
+    for line in (before or "").splitlines():
+        m = KEY_LINE.match(line)
+        if not m or m.group(1) in cp.keys or m.group(1) in cp.lists:
+            continue
+        name, typ, unit, what = m.groups()
+        if not what.endswith(RETIRED):
+            what += RETIRED
+        out.append('key  %s  %s  %s  "%s"' % (name, typ, unit, what))
+    return out
+
+
+def module_text(cp, sha, tag, before=None):
     o = ["# The %s module: the payload fields of the UBX message class %s." % (cp.module, cp.cname),
          "# Generated by tools/gen/ubx2pack.py; do not edit by hand. A key is",
          "# <definition>_<field>, the field name in lower case with a group's repeat",
@@ -1191,6 +1252,7 @@ def module_text(cp, sha, tag):
             o.append('key  %s  %s  -  "UBX frame: %s"' % (name, typ, fname))
         else:
             o.append('key  %s  %s  -  "field %s of %s %s"' % (name, typ, fname, mode, defname))
+    o += retired_keys(cp, before)
     for name, what in cp.lists.items():
         o.append('list  %s  "%s"' % (name, what))
     return "\n".join(o) + "\n"
@@ -1781,10 +1843,15 @@ def run(args, out):
     with_var = [cp for cp in plans if cp.var_kinds]
     core_text = read_text(args.core_def) if args.core_def else out.read("model/core.def")
     track_text = read_text(args.track_def) if args.track_def else out.read("model/track.def")
+    before = {}                                         # each module as committed, read once
+    for cp in plans:
+        if cp.kinds or cp.var_kinds:
+            rel = "model/%s.def" % cp.module
+            before[cp.module] = out.read(rel) if out.exists(rel) else None
     total = 0
     for cp in built:
         pdir = "packs/" + cp.format
-        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag))
+        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag, before[cp.module]))
         out.write(pdir + "/pack.def", pack_text(cp, sha, tag))
         vecs = vector_files(cp)
         keep = {n for n, _ in vecs}
@@ -1804,7 +1871,7 @@ def run(args, out):
     nvar = 0
     for cp in with_var:
         pdir = "packs/" + cp.var_format
-        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag))
+        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag, before[cp.module]))
         out.write(pdir + "/pack.def", var_pack_text(cp, sha, tag))
         vecs = var_vector_files(cp)
         keep = {n for n, _ in vecs}

@@ -32,6 +32,13 @@ Field types map to transforms as in `ubx-esf`'s pack.md (What is mapped): a sign
 integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states
 a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit.
 
+ESF-MEAS follows the comment above its definition, not pyubx2's code: the data words
+are a group counted by `numMeas`, and `calibTtag` (U4) is a group of its own that runs
+to the end of the payload, holding one item when `calibTtagValid` is 1. The comment
+says "if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields
+excluding calibTtag". `UBXMessage` reads calibTtag as one more data word, in GET and
+SET mode, and drops its top two bits, so such a frame decodes differently in pyubx2.
+
 2 round-trip vectors `rt-*`, written by the generator's serializer from the definitions;
 each group holds 2 items. Vectors `derived-*`, where present, were derived by hand from
 the definitions, independently of the generator and of every engine; the generator keeps them.
