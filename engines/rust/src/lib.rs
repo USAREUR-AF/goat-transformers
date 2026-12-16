@@ -325,7 +325,7 @@ impl Scale {
         }
     }
     /// `v * factor` (or `v * num / den`), then `+ offset`
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv", feature = "cdr"))]
     fn decode(&self, v: f64) -> f64 {
         match self.den {
             Some(den) => v * self.num / den + self.offset,
@@ -333,7 +333,7 @@ impl Scale {
         }
     }
     /// `(x - offset) / factor` (or `(x - offset) * den / num`), before rounding
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv", feature = "cdr"))]
     fn quotient(&self, x: f64) -> f64 {
         match self.den {
             Some(den) => (x - self.offset) * den / self.num,
@@ -960,7 +960,7 @@ fn text_unscale(sc: &Scale, x: f64) -> Result<f64, Error> {
 
 /// A float read from the wire: not-a-number and infinity are refused
 /// (ruling 23 of 0.5, extended in 0.6).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn finite(x: f64) -> Result<Value, Error> {
     if x.is_finite() {
         Ok(Value::F64(x))
@@ -970,7 +970,7 @@ fn finite(x: f64) -> Result<Value, Error> {
 }
 
 /// A model float narrowed to a single: outside single range is refused.
-#[cfg(any(feature = "bits", feature = "protobuf", feature = "tlv"))]
+#[cfg(any(feature = "bits", feature = "protobuf", feature = "tlv", feature = "cdr"))]
 fn single(x: f64) -> Result<f32, Error> {
     let y = x as f32;
     if y.is_finite() {
@@ -2335,7 +2335,7 @@ fn null_lines<'a>(sel: &Sel<'a>, ent: &Entity, written: &[&str]) -> Vec<&'a Fiel
 /// Does the entity (inside a group, the item) hold `key`? A scalar when it
 /// is present, whatever its value; a list when it has at least one item
 /// (ruling 2 of 0.18).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 pub(crate) fn holds(ent: &Entity, key: &str) -> bool {
     ent.fields.contains_key(key) || ent.lists.get(key).map_or(false, |l| !l.is_empty())
 }
@@ -2343,7 +2343,7 @@ pub(crate) fn holds(ent: &Entity, key: &str) -> bool {
 /// Is the line in force on encode? False when its `with` key is not held:
 /// the line is then a line whose key is absent and that has neither a
 /// `default` nor a sentinel (engine-spec v0.18).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 pub(crate) fn live(ent: &Entity, f: &FieldDef) -> bool {
     f.with.as_ref().map_or(true, |(k, _)| holds(ent, k))
 }
@@ -2395,7 +2395,7 @@ pub struct WhenDef {
 
 impl WhenDef {
     /// Does an unsigned wire value match the line (any value or range)?
-    #[cfg(any(feature = "bits", feature = "protobuf"))]
+    #[cfg(any(feature = "bits", feature = "protobuf", feature = "cdr"))]
     pub(crate) fn holds_num(&self, v: u64) -> bool {
         if self.nums.is_empty() {
             return v == self.num;
@@ -2445,7 +2445,7 @@ pub struct GroupDef {
 
 impl GroupDef {
     /// The lines in force for one item.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn body(&self) -> Sel<'_> {
         Sel {
             kind: None,
@@ -2520,7 +2520,7 @@ impl ReqDef {
     }
     /// Does the entity meet the term? A plain key: the key is present, or the
     /// list has an item. With `=`: the value's canonical text is listed.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     pub(crate) fn holds(&self, ent: &Entity) -> bool {
         match &self.values {
             None => ent.fields.contains_key(&self.key) || ent.lists.get(&self.key).map_or(false, |l| !l.is_empty()),
@@ -2622,7 +2622,7 @@ impl<'a> Sel<'a> {
     /// The value encode uses for a field: the entity's, else the `default`.
     /// A default in a gate block applies to the fields of that block and of
     /// the blocks nested in it; the innermost wins (ruling 5 of 0.17).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn value_of(&self, ent: &'a Entity, f: &FieldDef) -> Option<&'a Value> {
         // a line suppressed by `with` has no value, its default included (engine-spec v0.18)
         if !live(ent, f) {
@@ -3191,6 +3191,12 @@ impl Pack {
                                 bad_transform.get_or_insert((ln, e));
                                 Transform::Hex
                             }
+                            // rulings 4 and 29 of 0.61: on cdr a known transform whose
+                            // parameters do not parse is `bad-directive` after the file
+                            Err(e) if on_cdr && !e.msg.starts_with("unknown-transform:") => {
+                                cdr_lines.transform_error(ln, e);
+                                Transform::Hex
+                            }
                             Err(e) => return Err(e),
                         },
                         line: ln,
@@ -3205,7 +3211,8 @@ impl Pack {
                         with: None,
                         until: None,
                         stop: None,
-                        code: CodeSeq::of(&toks[3]),
+                        // on cdr the transform may be left out: `opts` holds an empty token there
+                        code: CodeSeq::of(&opts[3]),
                         unlisted: false,
                         null: false,
                         implicit: false,
@@ -3581,7 +3588,7 @@ impl Pack {
     }
 
     /// The lines in force when `kind` is selected (None: a pack without kinds).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn sel<'a>(&'a self, kind: Option<&'a KindDef>) -> Sel<'a> {
         let mut fields: Vec<&FieldDef> = self.fields.iter().collect();
         let mut whens: Vec<&WhenDef> = self.whens.iter().collect();
@@ -3608,7 +3615,7 @@ impl Pack {
     /// Decode-side kind selection: `holds` says whether a `when` matches the
     /// wire. `root` is the document's root element (xml): a kind is considered
     /// only when its root, or the pack's, has that name.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn select_decode<'a>(&'a self, root: Option<&str>, holds: impl Fn(&WhenDef) -> bool) -> Result<Sel<'a>, Error> {
         if self.kinds.is_empty() {
             return Ok(self.sel(None));
@@ -3631,7 +3638,7 @@ impl Pack {
 
     /// Encode-side kind selection: the entity's own kind for this format, else
     /// the first kind whose `requires` keys are all present.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn select_encode<'a>(&'a self, ent: &Entity) -> Result<Sel<'a>, Error> {
         if self.kinds.is_empty() {
             return Ok(self.sel(None));
@@ -3666,7 +3673,7 @@ impl Pack {
     /// Decode: the value a transform yielded, on its way to the model. A
     /// `via` table (engine-spec v0.6), else the pack-wide typemap for `type`
     /// (every wire: ruling 18 of 0.5).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn to_model(&self, f: &FieldDef, v: Value) -> Result<Value, Error> {
         if let Some(t) = &f.via {
             let native_ty = f.transform.value_type();
@@ -3687,7 +3694,7 @@ impl Pack {
 
     /// Is `v` a part with no entry in the table of an `unlisted` line? The
     /// line then counts as one whose place is absent (engine-spec v0.64).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn unlisted(&self, f: &FieldDef, v: &Value) -> bool {
         let (table, text) = match (&f.via, v) {
             (Some(t), Value::Str(s)) if f.unlisted => (t, s),
@@ -3697,7 +3704,7 @@ impl Pack {
     }
 
     /// Decode: the pack-wide typemap, applied to the key `type`.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn typemap_in(&self, f: &FieldDef, v: Value) -> Value {
         if f.model_key == "type" {
             if let Value::Str(code) = &v {
@@ -3725,7 +3732,7 @@ impl Pack {
     }
 
     /// Encode: a model value on its way to the transform (the reverse of `to_model`).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn to_wire(&self, f: &FieldDef, v: &Value) -> Result<Value, Error> {
         // the typemap, then the table (ruling 6 of 0.6)
         let mapped = match v {
@@ -3906,7 +3913,7 @@ impl Pack {
     }
 }
 
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn transform_encode_err(p: &Pack, f: &FieldDef, e: Error) -> Error {
     Error {
         msg: format!("transform-encode: format `{}`: `{}` at `{}`: {}", p.format, f.model_key, f.locator, e.msg),
@@ -3924,7 +3931,7 @@ fn read_as(ty: KeyType, text: &str) -> Option<Value> {
 }
 
 /// Table text in the canonical form a value of that type is compared in.
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn canon_text(ty: KeyType, text: &str) -> String {
     match ty {
         KeyType::Str => text.to_string(),
@@ -4049,7 +4056,7 @@ pub(crate) mod limit {
         }
     }
 
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn over(format: &str, list: &str, max: u64) -> String {
         format!(
             "malformed-wire: format `{}`: list `{}` would take the decode beyond its limit of {} list items",
@@ -4059,7 +4066,7 @@ pub(crate) mod limit {
 
     /// Hold `n` more items: past the limit is `malformed-wire` (7a, 7f).
     /// Inside a group whose items are not counted (engine-spec v0.34) nothing is held.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     pub fn take(format: &str, list: &str, n: u64) -> Result<(), Error> {
         if SUSPEND.with(|c| c.get()) > 0 {
             return Ok(());
@@ -4115,7 +4122,7 @@ pub(crate) mod limit {
 /// with a failed line and no value fails the decode (ruling 9 of 0.1.1). A line
 /// whose transform succeeds and whose table refuses the value fails the decode
 /// whatever the other lines of the key do (ruling 4 of 0.6).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 #[derive(Clone)]
 struct Decoded {
     ent: Entity,
@@ -4129,9 +4136,9 @@ struct Decoded {
     /// table refuses the value is still an error (ruling 23)
     inner_keys: Vec<String>,
 }
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 impl Decoded {
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn new() -> Decoded {
         Decoded { ent: Entity::default(), soft: Vec::new(), hard: Vec::new(), hard_keys: Vec::new(), inner_keys: Vec::new() }
     }
@@ -4147,12 +4154,12 @@ impl Decoded {
             limit::release(old.len() as u64 + old.iter().map(|i| limit::items_of(&i.lists)).sum::<u64>());
         }
     }
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn has(&self, f: &FieldDef) -> bool {
         self.ent.fields.contains_key(&f.model_key)
     }
     /// One line whose locator is present: the transform's result, through the table.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn put(&mut self, p: &Pack, f: &FieldDef, v: Result<Value, Error>) {
         // a line whose transform succeeds and whose table fails is never
         // forgiven, whichever line of the key came first (ruling 10 of 0.7);
@@ -4198,13 +4205,13 @@ impl Decoded {
         self.hard.push((String::new(), true, format!("`const` at `{}`: {}", c.locator, why)));
     }
     /// The entity so far and every failure that stands.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn close(self) -> (Entity, Vec<String>) {
         let (ent, failed) = self.close_marked();
         (ent, failed.into_iter().map(|(_, m)| m).collect())
     }
     /// `close`, each failure with whether a table refused the value.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn close_marked(self) -> (Entity, Vec<(bool, String)>) {
         let ent = self.ent;
         let mut failed: Vec<(bool, String)> =
@@ -4213,7 +4220,7 @@ impl Decoded {
         (ent, failed)
     }
     /// Take the decoded items of a list: a failed item field fails the decode.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn put_list(&mut self, list: &str, items: Vec<Decoded>) {
         let mut out = Vec::new();
         for (i, item) in items.into_iter().enumerate() {
@@ -4280,7 +4287,7 @@ impl Decoded {
         }
         Ok(ent)
     }
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn finish(self, p: &Pack, sel: &Sel) -> Result<Entity, Error> {
         let (mut ent, failed) = self.close();
         if !failed.is_empty() {
@@ -5569,7 +5576,7 @@ impl Engine {
                 }
             }));
         }
-        #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+        #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
         {
             if p.kinds.is_empty() {
                 return None;
@@ -10213,6 +10220,9 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                     // rulings 25 and 34 of 0.28: on cbor the whole transform
                     // check, parameters included, is after the file
                     Err(_) if wire == Some(Wire::Cbor) => Transform::CborText,
+                    // rulings 4 and 29 of 0.61: on cdr only an unknown name is a
+                    // line check; the parameters are checked after the file
+                    Err(e) if wire == Some(Wire::Cdr) && !e.msg.starts_with("unknown-transform:") => Transform::Hex,
                     t => t.map_err(|e| Error { msg: e.msg.replacen(": ", &format!(": line {}: ", ln), 1) })?,
                 };
                 // the locator form is step 8, after the transform (5b of 0.11)

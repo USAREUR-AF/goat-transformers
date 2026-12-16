@@ -4,7 +4,7 @@
 #
 #   sh engines/cpp/tests/single-wire.sh
 #
-# First, with all eight wires, the library, goat-xf and
+# First, with all nine wires, the library, goat-xf and
 # goat_transformers_vectors are built: the warnings of that build are the ones
 # the builds below may have. Then, for each wire:
 #
@@ -32,7 +32,7 @@ export LC_ALL
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 jobs=${GT_JOBS:-4}
-all="xml geojson json bits protobuf text tlv cbor"
+all="xml geojson json bits protobuf text tlv cbor cdr"
 wires=${GOAT_WIRES:-$all}
 baseline="$here/build-wire-all/warnings.txt"
 

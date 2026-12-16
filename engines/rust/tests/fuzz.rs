@@ -38,7 +38,7 @@
 //!     and 2^32-1, DHEADERs that lie, NUL and non-NUL ends, padding of
 //!     random bytes), after a header of each byte order, and every such
 //!     input and every cdr vector input cut at every length, each within
-//!     `UPER_TIME_LIMIT`.
+//!     `UPER_TIME_LIMIT` of CPU time.
 //!
 //! Each call must return `Ok`, or an error whose message starts with one of
 //! the error kinds `convert` may fail with, then a colon. A panic is caught,
@@ -892,10 +892,11 @@ fn malformed_input_never_panics() {
         }
         for input in &inputs {
             for cut in 0..=input.len() {
-                let started = std::time::Instant::now();
+                let started = cpu_time();
                 run(format, format, &to_hex(&input[..cut]), "cdr pieces");
-                if started.elapsed() > UPER_TIME_LIMIT {
-                    slow.push(format!("{}: {:?} for {} bytes", format, started.elapsed(), cut));
+                let took = cpu_time() - started;
+                if took > UPER_TIME_LIMIT {
+                    slow.push(format!("{}: {:?} for {} bytes", format, took, cut));
                 }
             }
         }

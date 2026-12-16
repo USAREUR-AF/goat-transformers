@@ -129,7 +129,7 @@ locale's character set and the contract's command line is UTF-8.
 
 | Subcommand | Does |
 |---|---|
-| `convert --from F --to T [--set KEY=VALUE]...` | reads standard input to its end, writes the converted message with nothing added (hex text for the `bits`, `protobuf`, `tlv` and `cbor` wires) |
+| `convert --from F --to T [--set KEY=VALUE]...` | reads standard input to its end, writes the converted message with nothing added (hex text for the `bits`, `protobuf`, `tlv`, `cbor` and `cdr` wires) |
 | `list-formats` | one `<format> TAB <version> TAB <wire>` line per loaded pack, in byte order of format |
 | `capability --from F --to T` | the capability report of the pair as one matrix line |
 | `matrix` | the header `from TAB to TAB grade TAB carried TAB dropped`, then one line per ordered pair of loaded formats |
@@ -168,11 +168,11 @@ zz-first-by-format	lic-aa	Apache-2.0	open
 
 A build can carry the codecs of only some wires (spec Version 0.24). Name the
 set with `--wires`, a comma-separated subset of `xml`, `geojson`, `json`,
-`bits`, `protobuf`, `text`, `tlv` and `cbor` (`cbor` is a wire of this switch
-like the others, spec 0.28 ruling 38):
+`bits`, `protobuf`, `text`, `tlv`, `cbor` and `cdr` (`cbor` and `cdr` are wires
+of this switch like the others, spec 0.28 ruling 38 and spec 0.61 ruling 30):
 
 ```bash
-./build.sh --wires xml,json,geojson     # no --wires (or --wires all): all eight
+./build.sh --wires xml,json,geojson     # no --wires (or --wires all): all nine
 ```
 
 The core sources (`src/main/java`: the pack language, the model, the engine,
@@ -189,7 +189,7 @@ In a reduced build a pack whose `wire` is a wire the build lacks does not load:
 this build does not have it (`wire "bits" is a wire of the specification, but
 this build does not have it (this build has xml, geojson, json)`). A `wire`
 value that is no wire stays `unknown wire "..."`. `Engine.wires()` returns the
-set of the build. A build with fewer than eight wires does not run the test
+set of the build. A build with fewer than nine wires does not run the test
 suite, whose unit checks need every wire; the reduced-build check is its test.
 `--out DIR` writes the build somewhere other than `build/`; `--no-test` skips
 the test suite of a full build.
@@ -204,7 +204,7 @@ engines/java/reduced-check.sh            # optional argument: a packs directory
 
 It builds the full jar and the jar with `xml`, `json` and `geojson` under
 `build/reduced-check/`, checks that the reduced jar holds no class of the
-`bits`, `protobuf`, `text`, `tlv` or `cbor` codecs, and runs
+`bits`, `protobuf`, `text`, `tlv`, `cbor` or `cdr` codecs, and runs
 `goat.transformers.ReducedCheck` (compiled against the reduced build only) on
 the reduced jar:
 
@@ -216,7 +216,7 @@ the reduced jar:
   vectors none of whose packs is on another wire of the specification or is an
   outer pack;
 - every pack on another wire of the specification: `unknown-wire`, the wire
-  named in the message; and one pack each on `bits`, `protobuf`, `text`, `tlv` and `cbor`: `unknown-wire`, the
+  named in the message; and one pack each on `bits`, `protobuf`, `text`, `tlv`, `cbor` and `cdr` (`conformance-cdr`): `unknown-wire`, the
   wire named in the message, and the format then `unknown-format`; and a
   `wire` value that is no wire, plain `unknown-wire`.
 
@@ -242,7 +242,7 @@ jar size, all eight wires:       375637 bytes
 jar size, xml, json and geojson: 271546 bytes, 72% of the full jar
 ```
 
-`sh engines/java/single-wire-check.sh` (`GOAT_WIRES="a b"` to limit it) does the same for each of the eight wires alone: it builds the jar with that wire alone and the jar with every other wire, runs the same check on the first, prints `<wire> alone: N conversion vectors run, N passed, 0 failed`, and stops non-zero at the first failure, showing that step's output.
+`sh engines/java/single-wire-check.sh` (`GOAT_WIRES="a b"` to limit it) does the same for each of the nine wires alone: it builds the jar with that wire alone and the jar with every other wire, runs the same check on the first, prints `<wire> alone: N conversion vectors run, N passed, 0 failed`, and stops non-zero at the first failure, showing that step's output.
 
 The jar shrinks by a quarter, not more, because the pack reader stays whole:
 a pack on `xml` gets the same named errors in every build (ruling 1b), and

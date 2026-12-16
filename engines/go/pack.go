@@ -22,6 +22,7 @@ const (
 	WireText     = "text"
 	WireTLV      = "tlv"
 	WireCBOR     = "cbor"
+	WireCDR      = "cdr"
 )
 
 type locKind int
@@ -104,9 +105,11 @@ type Field struct {
 	dot      bool     // the locator is `.`: the item itself, as a scalar
 	also     []*Field // sequential layouts: the keys `also` lines bind to the same bits, in line order
 	tf       *transform
-	ttf      *textTf // text wire transform
-	xtf      *tlvTf  // tlv wire transform
-	ctf      int     // cbor wire transform (spec 0.28)
+	ttf      *textTf  // text wire transform
+	xtf      *tlvTf   // tlv wire transform
+	ctf      int      // cbor wire transform (spec 0.28)
+	cdr      *cdrType // cdr wire (0.61): the type of the line
+	cdrSc    *scale   // cdr wire: the uscale or sscale of the line, nil for the default transform
 	btf      *bitsTransform
 	uper     *uperLoc                // a UPER locator (spec 0.19), nil for a bit length
 	charsets map[string]*packCharset // the pack's charset lines by name, for code, codestr and codenum (0.46)
@@ -140,6 +143,8 @@ type When struct {
 	ranges  []numRange // bits and protobuf: every listed value or range (0.20)
 	cv      cborVal    // cbor: the value, typed (spec 0.28, Kinds)
 	part    *partSpec  // `const … part` (0.64), nil otherwise; text is its text
+	cdrT    *cdrType   // cdr wire (0.61): the type of a const, or of the line a when names
+	cdrAt   int        // cdr wire: the 0-based position among the common wire lines a when names
 }
 
 // numRange is one value (lo = hi) or one range lo..hi of a `when` list.
@@ -253,6 +258,8 @@ type Group struct {
 	cdot      bool         // cbor: `group <list> .`, the top item
 	ckind     int          // cbor: what an item is to the body: ckDot, ckMap or ckArr
 	cbody     *cNode       // cbor: the paths of the body
+	cdrN      int          // cdr wire (0.61): the n of `array:<n>`, 0 for `seq`
+	cdrPrim   bool         // cdr wire: the body is one field of a primitive type (ruling 8)
 }
 
 // KindDef is one `kind` of a pack: its `when`, `requires`, `field`, `const`
@@ -468,6 +475,8 @@ type Pack struct {
 	tlv tlvConf // tlv wire (spec 0.13)
 
 	cbor cborConf // cbor wire (spec 0.28)
+
+	cdrc cdrConf // cdr wire (spec 0.61)
 
 	// bits wire, `armor` (spec 0.14)
 	sixbitArmor bool // `armor sixbit`: the input and output are six-bit text
@@ -786,7 +795,8 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 		"distribution": 1, "source": 1, "uses": 1, "kind": 1, "when": 2, "requires": -1, "const": 2, "default": 2, "map": 3, "group": -2, "end": 0,
 		"layout": 1, "delimiter": 1, "start": 1, "checksum": -1, "tag": 1, "key": 1, "pad": 1, "align": 1, "presence": 2, "if": -1, "opt": 0, "chain": 0, "fx": 0, "length": -1, "also": -1, "armor": 1,
 		"element": 1, "encoding": 1, "ext": 0, "choice": -1, "alt": 1, "switch": 1, "case": 1, "else": 0, "count": -2,
-		"inner": -1, "framing": 1, "charset": -2}
+		"inner": -1, "framing": 1, "charset": -2,
+		"cdr": 1, "representation": 1}
 	// A pack is sequential when it has a `layout sequential` line, wherever
 	// the line stands.
 	p.seq = hasSequentialLayout(text)
@@ -838,6 +848,10 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 		// unknown-directive (provisional reading, load vector 445).
 		if kw == "key" && len(args) != 1 {
 			return nil, perr(ErrUnknownDirective, n, "", "key with %d argument(s) is a model-module directive; a pack has only `key <hex>` (wire tlv)", len(args))
+		}
+		if kw == "field" && p.Wire == WireCDR {
+			// field <model-key> <type> [<transform>] [options] (0.61).
+			w = -2
 		}
 		if w < 0 && len(args) < -w {
 			return nil, perr(ErrBadDirective, n, "", "%s takes at least %d argument(s), got %d", kw, -w, len(args))
@@ -980,6 +994,14 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 				continue
 			}
 		}
+		if len(open) > 0 && kw == "when" && p.Wire == WireCDR {
+			// A `when` inside a group of a cdr pack is bad-directive after
+			// the file (0.61 ruling 3).
+			if late == nil {
+				late = perr(ErrBadDirective, n, args[0], "when is not allowed inside a group (group %s, line %d)", inner().List, inner().Line)
+			}
+			continue
+		}
 		if len(open) > 0 {
 			// Inside a group only these lines are allowed: `when`, `requires`,
 			// `root` and `kind` are not, and tables are pack-wide and written
@@ -991,6 +1013,8 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 			}
 		}
 		switch kw {
+		case "cdr", "representation":
+			p.cdrDirective(kw, args[0], n, firstKind)
 		case "encoding":
 			encLines = append(encLines, n)
 			if len(encLines) == 1 {
@@ -1133,9 +1157,9 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 				p.Version = args[0]
 			case "wire":
 				switch args[0] {
-				case WireXML, WireGeoJSON, WireBits, WireProtobuf, WireJSON, WireText, WireTLV, WireCBOR:
+				case WireXML, WireGeoJSON, WireBits, WireProtobuf, WireJSON, WireText, WireTLV, WireCBOR, WireCDR:
 				default:
-					return nil, perr(ErrUnknownWire, n, "", "unknown wire %q (want xml, geojson, json, bits, protobuf, text, tlv or cbor)", args[0])
+					return nil, perr(ErrUnknownWire, n, "", "unknown wire %q (want xml, geojson, json, bits, protobuf, text, tlv, cbor or cdr)", args[0])
 				}
 				// A wire of the specification this build lacks is
 				// unknown-wire at the same line check (ruling 1c of 0.24).
@@ -1192,9 +1216,17 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 			}
 			cur.reqs = append(cur.reqs, terms...)
 		case "field":
-			f := &Field{Key: args[0], Locator: args[1], Transform: args[2], Line: n, group: inner(), gate: topGate()}
-			if kind, err := p.checkFieldLine(f, args[3:], f.group != nil); err != nil {
-				return nil, perr(kind, n, f.Locator, "%v", err)
+			var f *Field
+			if p.Wire == WireCDR {
+				f = &Field{Key: args[0], Locator: args[1], Line: n, group: inner(), gate: topGate()}
+				if kind, err := checkCDRFieldLine(f, args[2:]); err != nil {
+					return nil, perr(kind, n, f.Locator, "%v", err)
+				}
+			} else {
+				f = &Field{Key: args[0], Locator: args[1], Transform: args[2], Line: n, group: inner(), gate: topGate()}
+				if kind, err := p.checkFieldLine(f, args[3:], f.group != nil); err != nil {
+					return nil, perr(kind, n, f.Locator, "%v", err)
+				}
 			}
 			p.Fields = append(p.Fields, f)
 			p.keyRefs = append(p.keyRefs, keyRef{key: f.Key, locator: f.Locator, line: n, field: f})
@@ -1365,6 +1397,10 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 	if ln, err := p.checkTLVDirectives(); err != nil {
 		return nil, perr(ErrBadDirective, ln, "", "%v", err)
 	}
+	// The cdr directives, on another wire and with their values (0.61).
+	if ln, err := p.checkCDRDirectives(); err != nil {
+		return nil, perr(ErrBadDirective, ln, "", "%v", err)
+	}
 	if len(p.elements) > 0 && p.Wire != "" && p.Wire != WireXML {
 		return nil, perr(ErrBadDirective, p.elements[0].Line, p.elements[0].Path, "element is valid only on wire xml")
 	}
@@ -1510,6 +1546,15 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 			}
 		} else if p.Wire == WireCBOR {
 			if err := p.resolveCBOR(whens, perr); err != nil {
+				return nil, err
+			}
+			for _, f := range p.Fields {
+				if f.Key == "type" {
+					hasType = true
+				}
+			}
+		} else if p.Wire == WireCDR {
+			if err := p.resolveCDR(whens, perr); err != nil {
 				return nil, err
 			}
 			for _, f := range p.Fields {

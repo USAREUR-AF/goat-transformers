@@ -788,6 +788,12 @@ Entity decode_wire(const Pack& p, const std::string& bytes, const detail::InnerH
 #else
             break;
 #endif
+        case Wire::Cdr:
+#if GT_WIRE_CDR
+            return detail::decode_cdr(p, bytes);
+#else
+            break;
+#endif
     }
     throw Error(ErrorKind::UnknownWire, p.format, "", "no codec for this wire");
 }
@@ -844,6 +850,12 @@ std::string encode_wire(const Pack& p, const Entity& entity, const detail::Inner
         case Wire::Cbor:
 #if GT_WIRE_CBOR
             return detail::encode_cbor(p, entity);
+#else
+            break;
+#endif
+        case Wire::Cdr:
+#if GT_WIRE_CDR
+            return detail::encode_cdr(p, entity);
 #else
             break;
 #endif

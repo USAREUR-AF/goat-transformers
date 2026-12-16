@@ -1,7 +1,7 @@
 #!/bin/sh
 # The single-wire check of the Java engine (spec 0.24, rulings 1a-1d; ruling 1 of 0.34). From the repository root:
 #
-#   sh engines/java/single-wire-check.sh                 (all eight wires)
+#   sh engines/java/single-wire-check.sh                 (all nine wires)
 #   GOAT_WIRES="json bits" sh engines/java/single-wire-check.sh
 #
 # For each wire it builds the jar with that wire alone and the jar with every wire but it (build.sh --wires, javac
@@ -14,7 +14,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 packs="$root/packs"
-all="xml geojson json bits protobuf text tlv cbor"
+all="xml geojson json bits protobuf text tlv cbor cdr"
 wires="${GOAT_WIRES:-$all}"
 out="$here/build/single-wire"
 version=$(sed -n 's/^version=//p' "$here/build.sh")

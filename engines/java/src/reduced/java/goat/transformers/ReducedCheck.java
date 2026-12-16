@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * {@code "<wire> alone: N conversion vectors run, P passed, F failed"}. Exits non-zero on any failure.
  */
 public final class ReducedCheck {
-    private static final List<String> SPEC_WIRES = List.of("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor");
+    private static final List<String> SPEC_WIRES = List.of("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr");
     private static int failures = 0;
 
     private static void fail(String what, String why) {

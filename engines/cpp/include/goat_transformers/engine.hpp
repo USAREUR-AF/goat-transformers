@@ -232,7 +232,13 @@ enum class Transform { String, Float, Int, Iso8601Ms, Uint, Twos, Linscale,
                        Part,                             // v0.64, xml, json, geojson and text
                        Iso8601Si                         // v0.55, xml, json and geojson
 };
-enum class Wire { Xml, GeoJson, Bits, Protobuf, Json, Text, Tlv, Cbor };
+enum class Wire { Xml, GeoJson, Bits, Protobuf, Json, Text, Tlv, Cbor,
+                  Cdr  // v0.61
+};
+
+// v0.61, the `cdr` wire: the type of a `field` or `const` line. None on every other wire.
+enum class CdrType : std::uint8_t { None, Int8, Uint8, Char8, Octet, Bool, Int16, Uint16, Int32, Uint32,
+                                    Int64, Uint64, Float32, Float64, Enum8, Enum16, Enum32, String };
 
 // A locator of the `text` wire (v0.10): a field, a column of a field, or a pair
 // of fields. Inside a group the indexes count from the item's first field.
@@ -253,8 +259,8 @@ KeyType transform_yields(Transform t);  // the model type a transform produces
 const char* wire_name(Wire w);
 
 // Version 0.24: the wires this build has, in the order xml, geojson, json,
-// bits, protobuf, text, tlv. A build that names no set has all seven
-// (README.md, Wires of a build). A pack on a wire the build lacks is refused
+// bits, protobuf, text, tlv, cbor (0.28), cdr (0.61). A build that names no
+// set has all nine (README.md, Wires of a build). A pack on a wire the build lacks is refused
 // with `unknown-wire`, and its message says this build does not have it.
 std::vector<std::string> built_wires();
 bool wire_built(Wire w);
@@ -363,6 +369,8 @@ struct FieldLine {
     // v0.20, sequential: the innermost `case` or `else` holding the line
     // (index in Pack::seq_cases); -1 outside any.
     int scase = -1;
+    // v0.61, cdr: the type (`locator` holds it as written).
+    CdrType cdr_type = CdrType::None;
 };
 
 // `when <locator> <value>` (v0.5), and `const <locator> <value>` (v0.6), which is
@@ -387,6 +395,10 @@ struct WhenLine {
     std::size_t line = 0;         // line number in pack.def
     int gate = -1;                // v0.17, a `const` only: the innermost gate block holding it
     std::shared_ptr<FieldLine> part;  // v0.64, a `const ... part` only: the line as decode reads it
+    // v0.61, cdr. A `const`: its type (`locator` holds it as written). A
+    // `when`: the common line it names, from 0 (`locator` holds `<n>`).
+    CdrType cdr_type = CdrType::None;
+    std::size_t cdr_index = 0;
     // v0.20, a `when` only: the values it holds for. bits and the integer form
     // of protobuf: closed ranges, a single value as lo == hi, in line order (the
     // first is `number`). Text wires: the texts, each with a leading `=`
@@ -480,6 +492,11 @@ struct GroupLine {
     std::vector<DefaultLine> defaults;
     std::vector<GroupLine> groups;   // nested
     std::vector<int> gates;          // v0.17: the body's gate blocks, line order (indices in Pack::gates)
+    // v0.61, cdr: `seq` or `array:<n>` (the locator); `cdr_dheader` when the
+    // collection takes a DHEADER under `cdr 2`.
+    bool cdr_array = false;
+    std::uint64_t cdr_n = 0;
+    bool cdr_dheader = false;
 };
 
 // ---- sequential layouts (v0.8): a `bits` pack with `layout sequential` is a
@@ -720,6 +737,9 @@ struct Pack {
     std::vector<std::string> inner_formats;
     bool carrier = false;       // v0.92: the pack has an `inner ... run` line
     bool framing_self = false;  // v0.92: `framing self`
+    // v0.61, the `cdr` wire: `cdr <1 | 2>` and `representation <hex>`.
+    int cdr_version = 0;
+    std::uint16_t cdr_representation = 0;
 };
 
 // Parse the text of a pack.def. `source` names the file in error messages.

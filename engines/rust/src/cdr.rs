@@ -26,8 +26,11 @@ pub struct CdrConf {
 }
 
 /// The field options of the pack language; on `cdr` only `via` and `with`
-/// are valid (ruling 13 of 0.61), the rest are refused after the file.
-const OPTIONS: [&str; 7] = ["via", "with", "absent", "stop", "swap", "trim", "optional"];
+/// are valid (ruling 13 of 0.61), the rest are refused after the file. The
+/// list holds every option name, those of 0.56 and 0.64 included (ruling 32):
+/// `wrap` is not one, it follows the two numbers of `range`.
+const OPTIONS: [&str; 11] =
+    ["via", "with", "absent", "stop", "swap", "trim", "optional", "range", "null", "implicit", "unlisted"];
 
 /// Is this token of a `field` line an option name, so that the transform
 /// before it was left out?
@@ -53,6 +56,8 @@ fn has_stop(toks: &[String]) -> bool {
         match toks[i].as_str() {
             "stop" => return true,
             "via" | "with" | "absent" => i += 2,
+            // `range <min> <max>`: the bounds are number text, never `stop`
+            "range" => i += 3,
             _ => i += 1,
         }
     }
@@ -72,6 +77,10 @@ pub(crate) struct CdrLines {
     stop: HashSet<usize>,
     /// a `when` inside a group body (ruling 3 of 0.61: after the file)
     when_in_group: Option<usize>,
+    /// field lines whose transform names a known transform with parameters
+    /// that do not parse: `bad-directive` after the file (rulings 4 and 29 of
+    /// 0.61); an unknown name stays `unknown-transform` as the line is read
+    transform_err: HashMap<usize, String>,
 }
 
 impl CdrLines {
@@ -98,6 +107,11 @@ impl CdrLines {
 
     pub(crate) fn when_in_group(&mut self, ln: usize) {
         self.when_in_group.get_or_insert(ln);
+    }
+
+    /// Record the parameter error of a known transform on a field line.
+    pub(crate) fn transform_error(&mut self, ln: usize, e: Error) {
+        self.transform_err.entry(ln).or_insert(e.msg);
     }
 
     /// The first `cdr` or `representation` line: on another wire it is `bad-directive`.
@@ -213,6 +227,7 @@ impl Ty {
 }
 
 /// The type of a line already checked at load.
+#[cfg(feature = "cdr")]
 fn ty_of(locator: &str) -> Ty {
     Ty::parse(locator).unwrap_or(Ty::U8)
 }
@@ -237,6 +252,7 @@ fn shape(locator: &str) -> Option<Shape> {
 
 /// Does a collection of this group's elements take a DHEADER under `cdr 2`?
 /// Every body but one `field` of a primitive type (ruling 8 of 0.61).
+#[cfg(feature = "cdr")]
 fn has_dheader(g: &GroupDef) -> bool {
     let primitive = g.fields.len() == 1
         && g.consts.is_empty()
@@ -271,12 +287,30 @@ fn check_field(lines: &CdrLines, f: &mut FieldDef, first: &mut First) {
         Some(t) => t,
         None => return first.bad(f.line, format!("`{}` is not a type of the cdr wire", f.locator)),
     };
-    if f.swap || f.trim || f.optional || f.absent_arg.is_some() || lines.stop.contains(&f.line) {
+    // ruling 13: the options of 0.56 and 0.64 (`range`, `null`, `implicit`,
+    // `unlisted`) are not `via` or `with` either
+    if f.swap
+        || f.trim
+        || f.optional
+        || f.absent_arg.is_some()
+        || lines.stop.contains(&f.line)
+        || f.range.is_some()
+        || f.null
+        || f.implicit
+        || f.unlisted
+    {
         return first.bad(f.line, "only `via` and `with` are field options on the cdr wire");
     }
     if lines.omitted.contains(&f.line) {
         f.transform = ty.default_transform();
         return;
+    }
+    if let Some(m) = lines.transform_err.get(&f.line) {
+        return first.bad(f.line, format!("the transform of `{}` is not valid on the cdr wire: {}", f.model_key, m.trim_start_matches("bad-directive: ")));
+    }
+    // `<places>` is an argument of the scales of `bits` only (engine-spec v0.55)
+    if matches!(&f.transform, Transform::Uscale(sc) | Transform::Sscale(sc) if sc.places.is_some()) {
+        return first.bad(f.line, format!("`<places>` of `{}` is not valid on the cdr wire", f.model_key));
     }
     let ok = f.transform == ty.default_transform()
         || (matches!(f.transform, Transform::Uscale(_) | Transform::Sscale(_)) && ty.scalable());
@@ -293,6 +327,10 @@ fn check_const(c: &mut WhenDef, first: &mut First) {
     };
     if ty == Ty::Str || ty.float() {
         return first.bad(c.line, format!("a `const` of type `{}`: the value is an unsigned decimal of an integer type", c.locator));
+    }
+    // `const <type> <value>` only: no `part:` of engine-spec v0.64
+    if c.part.is_some() {
+        return first.bad(c.line, "a cdr `const` is `const <type> <value>`, with no `part`");
     }
     let bits = 8 * ty.size() as u32;
     match unsigned_text(&c.value) {
@@ -426,6 +464,7 @@ pub(crate) fn check_pack(
 // ---------------------------------------------------------------------------
 
 /// A wire line of a scope, in file order.
+#[cfg(feature = "cdr")]
 #[derive(Clone, Copy)]
 enum Line<'a> {
     Field(&'a FieldDef),
@@ -433,6 +472,7 @@ enum Line<'a> {
     Group(&'a GroupDef),
 }
 
+#[cfg(feature = "cdr")]
 fn lines_of<'a>(fields: &'a [FieldDef], consts: &'a [WhenDef], groups: &'a [GroupDef]) -> Vec<Line<'a>> {
     let mut out: Vec<(usize, Line<'a>)> = fields
         .iter()
@@ -444,10 +484,12 @@ fn lines_of<'a>(fields: &'a [FieldDef], consts: &'a [WhenDef], groups: &'a [Grou
     out.into_iter().map(|(_, l)| l).collect()
 }
 
+#[cfg(feature = "cdr")]
 fn malformed(p: &Pack, why: impl AsRef<str>) -> Error {
     Error { msg: format!("malformed-wire: format `{}`: {}", p.format, why.as_ref()) }
 }
 
+#[cfg(feature = "cdr")]
 fn encode_err(p: &Pack, why: impl AsRef<str>) -> Error {
     Error { msg: format!("transform-encode: format `{}`: {}", p.format, why.as_ref()) }
 }
@@ -458,6 +500,7 @@ fn encode_err(p: &Pack, why: impl AsRef<str>) -> Error {
 
 /// A cursor over the body, the bytes after the header: offsets for
 /// alignment count from its first byte.
+#[cfg(feature = "cdr")]
 struct Reader<'b> {
     b: &'b [u8],
     at: usize,
@@ -465,6 +508,7 @@ struct Reader<'b> {
     v2: bool,
 }
 
+#[cfg(feature = "cdr")]
 impl<'b> Reader<'b> {
     fn left(&self) -> usize {
         self.b.len() - self.at
@@ -520,6 +564,7 @@ impl<'b> Reader<'b> {
 }
 
 /// The value of a member that is not a string, from its raw bits.
+#[cfg(feature = "cdr")]
 fn decode_value(ty: Ty, t: &Transform, raw: u64) -> Result<Value, Error> {
     match ty {
         Ty::F32 => return finite(f32::from_bits(raw as u32) as f64),
@@ -546,6 +591,7 @@ fn decode_value(ty: Ty, t: &Transform, raw: u64) -> Result<Value, Error> {
 
 /// Read the lines of one scope into `d`. `raws`: the raw value of each line
 /// in order, for `when` (None: a string or a group).
+#[cfg(feature = "cdr")]
 fn read_lines(p: &Pack, r: &mut Reader, lines: &[Line], d: &mut Decoded, mut raws: Option<&mut Vec<Option<u64>>>) -> Result<(), Error> {
     for line in lines {
         let raw = match line {
@@ -578,6 +624,7 @@ fn read_lines(p: &Pack, r: &mut Reader, lines: &[Line], d: &mut Decoded, mut raw
 }
 
 /// A sequence or an array of a group's elements, with its DHEADER under `cdr 2`.
+#[cfg(feature = "cdr")]
 fn read_group(p: &Pack, r: &mut Reader, g: &GroupDef, d: &mut Decoded) -> Result<(), Error> {
     let m = |s: String| malformed(p, s);
     let dheader = if r.v2 && has_dheader(g) {
@@ -613,6 +660,7 @@ fn read_group(p: &Pack, r: &mut Reader, g: &GroupDef, d: &mut Decoded) -> Result
     Ok(())
 }
 
+#[cfg(feature = "cdr")]
 pub fn decode(p: &Pack, input: &str) -> Result<Entity, Error> {
     let b = bits::from_hex(input).map_err(|e| malformed(p, e.msg.trim_start_matches("malformed-wire: ")))?;
     if b.len() < 4 {
@@ -661,12 +709,14 @@ pub fn decode(p: &Pack, input: &str) -> Result<Entity, Error> {
 // Writing
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "cdr")]
 struct Writer {
     out: Vec<u8>,
     le: bool,
     v2: bool,
 }
 
+#[cfg(feature = "cdr")]
 impl Writer {
     fn align(&mut self, n: usize) {
         while self.out.len() % n != 0 {
@@ -691,6 +741,7 @@ impl Writer {
 
 /// A model value through the line's transform: the raw bits of a member
 /// that is not a string.
+#[cfg(feature = "cdr")]
 fn encode_value(ty: Ty, t: &Transform, v: &Value) -> Result<u64, Error> {
     let mask = if ty.size() >= 8 { u64::MAX } else { (1u64 << (8 * ty.size())) - 1 };
     let (lo, hi) = ty.range();
@@ -720,6 +771,7 @@ fn encode_value(ty: Ty, t: &Transform, v: &Value) -> Result<u64, Error> {
     }
 }
 
+#[cfg(feature = "cdr")]
 fn put_string(p: &Pack, w: &mut Writer, s: &str) -> Result<(), Error> {
     if s.contains('\0') {
         return Err(encode_err(p, "a string holding U+0000"));
@@ -732,6 +784,7 @@ fn put_string(p: &Pack, w: &mut Writer, s: &str) -> Result<(), Error> {
 }
 
 /// Write the lines of one scope. `over[i]`: the `when` written over line i.
+#[cfg(feature = "cdr")]
 fn write_lines(p: &Pack, w: &mut Writer, lines: &[Line], ent: &Entity, sel: &Sel, over: &[Option<&WhenDef>]) -> Result<(), Error> {
     for (i, line) in lines.iter().enumerate() {
         let fixed = over.get(i).copied().flatten();
@@ -769,6 +822,7 @@ fn write_lines(p: &Pack, w: &mut Writer, lines: &[Line], ent: &Entity, sel: &Sel
     Ok(())
 }
 
+#[cfg(feature = "cdr")]
 fn write_group(p: &Pack, w: &mut Writer, g: &GroupDef, ent: &Entity) -> Result<(), Error> {
     let items: &[Entity] = match (ent.lists.get(&g.list), shape(&g.locator)) {
         (Some(l), _) => l,
@@ -803,6 +857,7 @@ fn write_group(p: &Pack, w: &mut Writer, g: &GroupDef, ent: &Entity) -> Result<(
     Ok(())
 }
 
+#[cfg(feature = "cdr")]
 pub fn encode(p: &Pack, ent: &Entity) -> Result<String, Error> {
     let sel = p.select_encode(ent)?;
     let common = lines_of(&p.fields, &p.consts, &p.groups);

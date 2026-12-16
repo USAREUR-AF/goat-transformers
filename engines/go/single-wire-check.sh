@@ -2,7 +2,7 @@
 # The single-wire check of the Go engine (spec/engine-spec.md, Version 0.24).
 # Run it from the repository root: sh engines/go/single-wire-check.sh
 #
-# For each wire W of the eight:
+# For each wire W of the nine:
 #
 # 1. go vet and go build with W alone (go vet also type-checks the tests).
 # 2. go vet and go build with every wire but W.
@@ -24,7 +24,7 @@
 set -eu
 
 cd "$(dirname "$0")"
-ALL="xml geojson json bits protobuf text tlv cbor"
+ALL="xml geojson json bits protobuf text tlv cbor cdr"
 WIRES=${GOAT_WIRES-$ALL}
 
 named=0

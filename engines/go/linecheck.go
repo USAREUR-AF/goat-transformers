@@ -242,7 +242,8 @@ func (p *Pack) checkGroupLocator(s string, inGroup bool) error {
 
 // checkWhenLine checks the locator form of a when or const line (8).
 func (p *Pack) checkWhenLine(s string, inGroup bool) (ErrorKind, error) {
-	if p.seq {
+	// A cdr `when <n>` and `const <type>` are checked after the file (0.61).
+	if p.seq || p.Wire == WireCDR {
 		return "", nil
 	}
 	// `const .` and `when .` are bad-locator on cbor (0.28 ruling 22).

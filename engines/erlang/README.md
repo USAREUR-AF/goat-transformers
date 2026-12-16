@@ -20,7 +20,7 @@ An independent, clean-room implementation of the gt engine, written from
 | benchmark (Version 0.25) | `engines/erlang/bench.sh` | 16 vectors, 16 packs (below) |
 | unit checks (the CRC of 0.27; rulings 5 and 6 of 0.93, a controlled inner pack) | same run | 42/42 |
 | tool vectors (Versions 0.23, 0.29, 0.93) | `python3 -I tools/tool-vectors.py -- engines/erlang/goat-xf.sh` | 183/183 |
-| reduced build (Version 0.24) | `engines/erlang/reduced_check.sh` | 8784/8784 vectors; every bits, protobuf, text, tlv and cbor pack `unknown-wire` (below) |
+| reduced build (Version 0.24) | `engines/erlang/reduced_check.sh` | 8784/8784 vectors; every bits, protobuf, text, tlv and cbor pack `unknown-wire` (below); cdr packs added since, not yet measured |
 
 `./run_tests` compiles on first use if `ebin/` is empty, prints every failure as
 `FAIL <pack>/<vector>: <why>`, then prints
@@ -43,7 +43,7 @@ every check still runs, so there is no switch for a full run.
 The malformed-input check takes the input of the first five conversion vectors
 of each pack and of every vector of the packs `conformance-malformed-*`,
 `conformance-tlv*`, `conformance-armor*`, `conformance-sixbit*`,
-`conformance-uper*` and `conformance-cbor*`, cuts
+`conformance-uper*`, `conformance-cbor*` and `conformance-cdr*`, cuts
 it short at prefixes (every length when the input has at most 16 bytes, else 8
 lengths spread evenly) and replaces single bytes (at most 8 positions spread
 evenly, each with the next byte of a fixed table), and converts each result as
@@ -55,7 +55,11 @@ fixed cases of six-bit armor (0.14) on `conformance-armor` and
 `conformance-cbor` and `conformance-cbor-array`: nesting through arrays, maps
 and tags far past the depth limit of 64, declared lengths up to 2^64-1 with
 no bytes behind them, indefinite items with no break, misplaced chunks and
-breaks, invalid UTF-8 and equal keys. A case passes when `convert` returns bytes or raises
+breaks, invalid UTF-8 and equal keys. On every vector of the
+`conformance-cdr*` packs (0.61) it also works on the bytes: the input cut at
+every length, every byte replaced by each of 00, 01, 7f, 80 and ff, and 64
+inputs of a fixed pseudo-random sequence, the vector's 4-byte header followed
+by 0 to 95 random bytes. A case passes when `convert` returns bytes or raises
 `error:{convert_error, Kind, Message}` with a named `Kind` and a `Message`
 beginning with the kind and a colon. The cases are a fixed function of the
 vectors, so two runs make the same ones.
@@ -169,10 +173,12 @@ once instead of three times.
 ## Builds with fewer wires (engine-spec Version 0.24)
 
 A build names its set of wires with `build.sh --wires`; with no `--wires`
-it has all eight (xml, geojson, json, bits, protobuf, text, tlv, and cbor
-of Version 0.28, ruling 38) and compiles every module of `src/`, as before.
-`cbor` is named like the others: `--wires ...,cbor` keeps it, and a list
-without it compiles `gt_cbor` out and passes `-Dno_wire_cbor`.
+it has all nine (xml, geojson, json, bits, protobuf, text, tlv, cbor of
+Version 0.28, ruling 38, and cdr of Version 0.61, ruling 30) and compiles
+every module of `src/`, as before. `cbor` and `cdr` are named like the
+others: `--wires ...,cbor` keeps `cbor`, and a list without it compiles
+`gt_cbor` out and passes `-Dno_wire_cbor`; `--wires ...,cdr` keeps `cdr`, and
+a list without it compiles `gt_cdr` out and passes `-Dno_wire_cdr`.
 
 ```
 ./build.sh                                   # every wire, into ebin/
@@ -195,6 +201,7 @@ because `build.sh` passes `-Dno_wire_<wire>` to `erlc` for it
 | text | `gt_text` | none (dispatch only) |
 | tlv | `gt_tlv`, `gt_hex` | the bits transforms, which a `tlv` value uses |
 | cbor | `gt_cbor`, `gt_hex` | none (dispatch and hex input only) |
+| cdr | `gt_cdr`, `gt_hex` | none (dispatch and hex input only) |
 
 `gt_engine`, `gt_pack`, `gt_model`, `gt_num`, `gt_derive`, `gt_iso` and
 `gt_cli` are in every build. `gt_pack` still reads every directive of the
@@ -219,7 +226,7 @@ and with xml, json and geojson into `engines/erlang/_build/reduced/ebin`
 three wires, all must load; runs every conversion vector whose `from` and
 `to` packs are on those wires (the wire and format read from the text of
 each `pack.def`), all must pass; loads every pack on bits, protobuf, text,
-tlv and cbor, each must be `unknown-wire` with the wire named and the reason in the
+tlv, cbor and cdr, each must be `unknown-wire` with the wire named and the reason in the
 message; loads a pack whose `wire` is `nowire`, which must be `unknown-wire`
 without that reason. It then prints the size of both builds, the `.beam`
 files `build.sh` writes, and exits non-zero on any failure.
@@ -234,6 +241,7 @@ Measured (2026-11-27, one machine):
 | packs on text refused as `unknown-wire` | 98/98 |
 | packs on tlv refused as `unknown-wire` | 13/13 |
 | packs on cbor refused as `unknown-wire` | 9/9 |
+| packs on cdr refused as `unknown-wire` | not yet measured (3 packs) |
 | `wire nowire` | `unknown-wire`, without the reason |
 | full build, 8 wires | 485128 bytes, 19 `.beam` files |
 | reduced build, xml, json and geojson | 305820 bytes, 12 `.beam` files (63% of full) |
@@ -270,8 +278,8 @@ Exit status 0 on success; 1 on a load or call failure, standard error's first
 line being the failure's message, which begins with the kind and a colon; 2 on
 a usage error, found before anything is loaded. An unreadable `--packs` (a kind
 the contract does not give) is reported as `packs-unreadable: ...`.
-`convert` reads standard input to its end (hex text for the `bits`, `protobuf`
-and `tlv` wires) and writes the result with nothing added; `--set` values form
+`convert` reads standard input to its end (hex text for the `bits`, `protobuf`,
+`tlv`, `cbor` and `cdr` wires) and writes the result with nothing added; `--set` values form
 the context. `list-formats`, `capability` and `matrix` write the tab-separated
 lines of the contract. `help`, `-h` and `--help` print the usage.
 
@@ -419,7 +427,11 @@ Version 0.9 is `bad-directive` on it, ruling 16 of 0.10), `tlv` (Version 0.13: `
 `{[Tag], Hex}`, every occurrence of an unnamed tag), `cbor` (Version 0.28:
 one RFC 8949 data item, `tag <n>`, integer, text and `[i]` path steps, groups
 over arrays; hex text in and out; residue is `{Path, Bytes}`, each unmapped
-item as it stood, written back with the core deterministic encoding).
+item as it stood, written back with the core deterministic encoding), `cdr`
+(Version 0.61: one final IDL struct in XCDR 1 or 2 after a 4-byte
+encapsulation header, `cdr` and `representation` lines, field lines with a
+type and no locator, `seq` and `array:<n>` groups, kinds by `when <n>`; hex
+text in and out; no residue).
 
 A message of another pack inside a field (engine-spec Version 0.34): an
 `inner <format> [partial]` line of a `layout sequential` bits pack hands the bytes from
@@ -540,7 +552,7 @@ the read-back of 0.20 marks such a key `table_failed`: a `switch` on it is
 - `src/gt_xml.erl`   — XML reader + canonical writer.
 - `src/gt_json.erl`  — JSON reader (member order preserved) and canonical writer.
 - `src/gt_bits.erl`  — bit-range access, both bit orders, and six-bit armor.
-- `src/gt_hex.erl`   — hex text, the input and output of bits, protobuf and tlv.
+- `src/gt_hex.erl`   — hex text, the input and output of bits, protobuf, tlv, cbor and cdr.
 - `src/gt_wires.hrl` — the wires of a build (Version 0.24): `-Dno_wire_<wire>` to `?W_<WIRE>`.
 - `src/gt_protobuf.erl` — protobuf wire reader and canonical writer.
 - `src/gt_seq.erl`   — decode and encode of a `layout sequential` pack.
@@ -560,6 +572,9 @@ the read-back of 0.20 marks such a key `table_failed`: a `switch` on it is
   keys) and the core deterministic writer; kinds, the type checks of Reading
   step 8, the seven transforms, groups over arrays, residue, and writing with
   the gaps of ruling 23.
+- `src/gt_cdr.erl`   — the `cdr` wire (Version 0.61): the encapsulation header and
+  byte order, alignment under XCDR 1 and 2, strings, `seq` and `array:<n>` groups
+  with their DHEADERs, kinds by `when <n>`, trailing padding and `p`.
 - `src/gt_engine.erl`— engine instance and load checks, kind selection, decode /
   encode / complete / convert on every wire, groups and lists, residue,
   typemap, value tables, transforms.

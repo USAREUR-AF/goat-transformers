@@ -3,6 +3,8 @@
 //! under `cdr 1` and on 4 under `cdr 2`, strings, sequences and arrays with
 //! and without a DHEADER, trailing padding and the option byte `p`, input in
 //! the other byte order, kinds by `when <n>`, and the load checks.
+// The packs and decodes of this test need the `cdr` wire (engine-spec 0.24, ruling 30 of 0.61).
+#![cfg(feature = "cdr")]
 
 use goat_transformers::{Engine, Entity, Value};
 use std::path::Path;
@@ -532,6 +534,21 @@ fn load_checks() {
         ("const signed", format!("{}const int8 -1\n", ok), "bad-directive"),
         ("const string", format!("{}const string 1\n", ok), "bad-directive"),
         ("a field with no type", format!("{}field probe.y\n", base), "bad-directive"),
+        // ruling 13: `range` and the other options of 0.56 are not `via` or `with`
+        ("range", format!("{}field probe.y uint32 int range 0 10\n", base), "bad-directive"),
+        // `<places>` is an argument of the scales of `bits` only (0.55)
+        ("places", format!("{}field probe.a int16 uscale:0.5:0:2\n", base), "bad-directive"),
+        // ruling 29: a default transform with parameters, after the file
+        ("int:3", format!("{}field probe.n int16 int:3\n", base), "bad-directive"),
+        ("float:1, a later line", format!("{}field probe.a float32 float:1\nbogus\n", base), "unknown-directive"),
+        // ruling 32: every option name as the third token begins the options
+        ("range as the third token, a later line", format!("{}field probe.n int16 range 0 10\nbogus\n", base), "unknown-directive"),
+        ("null as the third token", format!("{}field probe.n int16 null\n", base), "bad-directive"),
+        ("unlisted as the third token", format!("{}field probe.n int16 unlisted\n", base), "bad-directive"),
+        // `wrap` is not an option: an unknown transform name, as the line is read
+        ("wrap as the third token", format!("{}field probe.n int16 wrap\nbogus\n", base), "unknown-transform"),
+        // ruling 31: a gate block is a block of `bits` only
+        ("a gate block", format!("{}if 0:0:1 1\n  field probe.n int16\nend\n", base), "bad-directive"),
     ] {
         assert_eq!(load_kind(&text), kind, "{}", what);
     }

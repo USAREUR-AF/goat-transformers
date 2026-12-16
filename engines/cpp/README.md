@@ -51,15 +51,15 @@ of one minor version is accepted by a request for that minor version only.
 | `GT_BUILD_CLI` | the same | the `goat-xf` tool |
 | `GT_INSTALL` | the same | the install and package rules |
 | `GT_SANITIZE` | `OFF` | the sanitizer build, below |
-| `GT_WIRES` | empty: all eight wires | the wires of the build, below |
+| `GT_WIRES` | empty: all nine wires | the wires of the build, below |
 
 ## Wires of a build
 
 `-DGT_WIRES=<wire>[,<wire>...]` builds the engine with the codecs of only the
 wires named (`spec/engine-spec.md`, Version 0.24), from `xml`, `geojson`,
-`json`, `bits`, `protobuf`, `text`, `tlv` and `cbor` (0.28 ruling 38); `;`
-separates them as well as `,`. A build that does not set it, or sets it
-empty, has all eight. A name
+`json`, `bits`, `protobuf`, `text`, `tlv`, `cbor` (0.28 ruling 38) and `cdr`
+(0.61 ruling 30); `;` separates them as well as `,`. A build that does not set
+it, or sets it empty, has all nine. A name
 that is not a wire stops the configuration.
 
 ```sh
@@ -67,10 +67,10 @@ cmake -S . -B build-xml -DCMAKE_BUILD_TYPE=Release -DGT_WIRES=xml,json,geojson
 cmake --build build-xml -j
 ```
 
-The set becomes the compile definitions `GT_WIRE_XML` to `GT_WIRE_CBOR`, each
+The set becomes the compile definitions `GT_WIRE_XML` to `GT_WIRE_CDR`, each
 `1` or `0`, on the library alone (`src/wires.hpp`; a compiler run without them
 has every wire). The codec of a wire that is `0` is not compiled: its source
-file is left out (`xml.cpp`; `protobuf.cpp`; `text.cpp`; `tlv.cpp`; `cbor.cpp`; the JSON
+file is left out (`xml.cpp`; `protobuf.cpp`; `text.cpp`; `tlv.cpp`; `cbor.cpp`; `cdr.cpp`; the JSON
 reader `json.cpp` and `jsonwire.cpp` when neither `json` nor `geojson` is in
 the set) or its part of a shared file is (`codecs.cpp`: the xml, geojson and
 bits codecs; `jsonwire.cpp`: the json codec; `sequential.cpp`: the decoder
@@ -78,7 +78,7 @@ and encoder of the sequential layout). The sequential layout, six-bit armor
 and `encoding uper` belong to `bits`; `geojson` uses the items of a JSON array
 from `jsonwire.cpp` and nothing of the json codec. The pack reader is the
 same in every build, so a pack on a wire of the set loads, converts and fails
-exactly as with all eight.
+exactly as with all nine.
 
 A pack whose `wire` is a wire the build lacks is refused at its `wire` line
 (line check 6 of 0.11) with `unknown-wire`, and the message names the wire
@@ -92,9 +92,9 @@ A `wire` value that is no wire at all stays `unknown-wire: ... wire 'foo'`.
 `goat_transformers::built_wires()` returns the wires of the build, and
 `wire_built(Wire)` tells whether it has one.
 
-In a build with fewer than eight wires, ctest has only `vectors`, and
+In a build with fewer than nine wires, ctest has only `vectors`, and
 `goat_transformers_vectors` is the reduced-build check below; the other
-tests load every pack of the repository and need all eight.
+tests load every pack of the repository and need all nine.
 
 ### Reduced-build check
 
@@ -110,9 +110,9 @@ there: it loads every model module and the packs on those wires; runs every
 conversion, load and capability vector whose formats, and whose pack texts,
 are all on them (a vector whose format is no pack directory, which pins
 `unknown-format`, runs too); and loads every pack on `bits`, `protobuf`,
-`text`, `tlv` and `cbor`, each of which must be `unknown-wire` with the wire named and
+`text`, `tlv`, `cbor` and `cdr` (`packs/conformance-cdr` among them), each of which must be `unknown-wire` with the wire named and
 the build's lack said, at least one per wire. Then it builds the library and
-`goat-xf` with all eight wires in `engines/cpp/build-wires-full` and prints
+`goat-xf` with all nine wires in `engines/cpp/build-wires-full` and prints
 the sizes of both. It exits non-zero on any failure. `GT_JOBS` sets the
 parallel jobs (4).
 
@@ -135,7 +135,7 @@ sh engines/cpp/tests/single-wire.sh
 ```
 
 It builds the library and `goat-xf` with each wire alone, and with every wire
-but it, and fails on a warning the build with all eight wires does not have.
+but it, and fails on a warning the build with all nine wires does not have.
 With the wire alone it also runs `goat_transformers_vectors`, and fails when no
 conversion vector between two formats of the wire ran. `GOAT_WIRES="cbor tlv"`
 checks fewer wires; `GT_JOBS` sets the parallel jobs (4).
@@ -251,7 +251,7 @@ when every vector has run. A vector whose output differs, or whose conversion
 fails, ends the run with exit status 1, nothing on standard output and the
 reason on standard error. `--packs <dir>` and `--models <dir>` name other
 directories; the set's paths are read from the current directory. Build it
-with `-DCMAKE_BUILD_TYPE=Release` and all eight wires: the set covers every
+with `-DCMAKE_BUILD_TYPE=Release` and all nine wires: the set covers every
 wire, so a build with fewer fails at the load, and the numbers of a build
 without optimisation say little. The numbers are measurements of one machine at one
 time, and no check fails on them (ruling 2d).
@@ -327,8 +327,8 @@ After the subcommand the arguments are pairs of an option name and its value;
 taken by `licences` alone, is the one option without a value.
 
 - `convert` reads standard input to its end and writes the result with
-  nothing added (lower-case hex text for the `bits`, `protobuf` and `tlv`
-  wires, and no line feed after any result). The `--set` options are the
+  nothing added (lower-case hex text for the `bits`, `protobuf`, `tlv`,
+  `cbor` and `cdr` wires, and no line feed after any result). The `--set` options are the
   context, checked in the order given.
 - `list-formats` writes `format<TAB>version<TAB>wire`, one line per pack, in
   byte order of format name.

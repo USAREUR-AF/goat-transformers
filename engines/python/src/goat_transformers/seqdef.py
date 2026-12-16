@@ -1079,6 +1079,8 @@ def parse_seq_pack_text(text, *, source="pack.def"):
                     ch.index[i] = alt
                 fr.nodes = alt.body
                 fr.presences = {}  # each `alt` is a block of its own for presence names (ruling 21 of 0.19)
+            elif kw == "cdr" or kw == "representation":  # ruling 10 of 0.61
+                text_dirs.append((lineno, bad("%r is a directive of the cdr wire" % kw, lineno, kw)))
             elif kw == "word_bytes":
                 deferred.append((lineno, bad("'word_bytes' is not used in a sequential pack", lineno, "word_bytes")))
             elif kw == "root":
