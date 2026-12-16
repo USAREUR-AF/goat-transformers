@@ -8446,6 +8446,12 @@ first source and producer.
     has none of its own). A failing inner entry, the 17th among them, is
     reported then, before the failure of any outer line after the `inner`
     line.
+19. **Order of the checks after the file.** For ruling 1, every name of
+    Model additions that `core` lacks is `undeclared-key` before any name of
+    the wrong type is `key-type-mismatch`, each in the order of Model
+    additions. A second `extensions` line in one scope is `bad-directive`
+    found after the file is read, before ruling 2. The load kinds of 0.62 run
+    before the `at` checks of 0.33 (ruling 10 of 0.33).
 
 ## Not in 0.62
 
