@@ -239,6 +239,8 @@ func (d *decodeState) jsonScope(lay *layout, v *jval, geo bool) error {
 			if err := d.jsonGroup(ln.g, jsonLookup(v, ln.g.loc.path), geo); err != nil {
 				return err
 			}
+		case ln.xs != nil:
+			d.extRaw = jsonExtRaws(jsonLookup(v, ln.xs.path))
 		}
 	}
 	return nil
@@ -442,6 +444,14 @@ func encodeJSONScope(p *Pack, lay *layout, rec *Item, root *jnode, geo bool) err
 			}
 			continue
 		}
+		if c := ln.xs; c != nil {
+			// The entries take the member's position; they are written
+			// after every other line (0.62 ruling 17).
+			if len(rec.Lists[ExtList]) > 0 {
+				root.at(c.path)
+			}
+			continue
+		}
 		if w := ln.w; w != nil {
 			// `present` does not map the member (0.5 ruling 27): only the
 			// objects above it take their position from this line, and a
@@ -480,5 +490,81 @@ func encodeJSONScope(p *Pack, lay *layout, rec *Item, root *jnode, geo bool) err
 			n.raw, n.set, n.weak, n.null = raw, true, false, false
 		}
 	}
+	return nil
+}
+
+// jsonExtRaws reads the items of an `extensions` container (0.62): absent and
+// null give none; a container that is not an array is the error of item 1.
+// The container is not residue, so every value in it is marked read.
+func jsonExtRaws(v *jval) []extRaw {
+	if v == nil || v.k == jNull {
+		return nil
+	}
+	markRead(v)
+	if v.k != jArr {
+		return []extRaw{{invalid: "the container is not an array"}}
+	}
+	raws := make([]extRaw, len(v.vals))
+	for i, e := range v.vals {
+		if e.k != jObj {
+			raws[i].invalid = "an item is not an object"
+			continue
+		}
+		for j, name := range e.keys {
+			m := extMember{name: name, jt: 'o'}
+			switch mv := e.vals[j]; mv.k {
+			case jStr:
+				m.text, m.jt = mv.s, 's'
+			case jNum:
+				m.text, m.jt = mv.s, 'n'
+			}
+			raws[i].members = append(raws[i].members, m)
+		}
+	}
+	return raws
+}
+
+func markRead(v *jval) {
+	v.mapped = true
+	for _, c := range v.vals {
+		markRead(c)
+	}
+}
+
+// encodeJSONExt writes the entries of rec at the container's member, which
+// the scope created at the line's position.
+func encodeJSONExt(p *Pack, lay *layout, rec *Item, root *jnode) error {
+	c := lay.ext
+	if c == nil || len(rec.Lists[ExtList]) == 0 {
+		return nil
+	}
+	items, err := p.extEncode(c, rec.Lists[ExtList], true)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	b.WriteByte('[')
+	for i, ms := range items {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('{')
+		for j, m := range ms {
+			if j > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(jsonQuote(m.name))
+			b.WriteByte(':')
+			if m.jt == 'n' {
+				b.WriteString(m.text)
+			} else {
+				b.WriteString(jsonQuote(m.text))
+			}
+		}
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+	n := root.at(c.path)
+	n.raw, n.set, n.weak, n.null = b.String(), true, false, false
 	return nil
 }

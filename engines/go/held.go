@@ -45,6 +45,8 @@ func (e *Engine) checkHeld(p *Pack, ent *Entity) error {
 	walk = func(lines []line) {
 		for _, ln := range lines {
 			switch {
+			case ln.xs != nil, ln.f != nil && ln.f.ext != nil:
+				keys = append(keys, ExtList+"[]")
 			case ln.f != nil:
 				keys = append(keys, ln.f.Key)
 			case ln.g != nil:

@@ -14,6 +14,9 @@ type xnode struct {
 	attrs    []xattr
 	text     strings.Builder
 	children []*xnode
+	// stray holds, for each run of character data that is not whitespace,
+	// the number of child elements before it (0.62 ruling 15).
+	stray []int
 }
 
 // find walks a path of child element names from n, taking the first sibling
@@ -127,6 +130,10 @@ func (d *decodeState) xmlScope(lay *layout, node *xnode) error {
 			if text := n.text.String(); text != "" && !f.sentinelText(text) {
 				d.field(f, text)
 			}
+		case ln.xs != nil:
+			if c := node.find(ln.xs.path); c != nil {
+				d.extRaw = xmlExtRaws(c)
+			}
 		case ln.g != nil:
 			g := ln.g
 			names := g.loc.path
@@ -204,6 +211,22 @@ func encodeXML(p *Pack, lay *layout, ent *Entity, rec *Item) ([]byte, error) {
 	if err := encodeXMLScope(p, lay, rec, root, written); err != nil {
 		return nil, err
 	}
+	// The entries, checked after every other line (0.62 ruling 17), in
+	// the container the scope created at the line's position.
+	if c := lay.ext; c != nil && len(rec.Lists[ExtList]) > 0 {
+		items, err := p.extEncode(c, rec.Lists[ExtList], false)
+		if err != nil {
+			return nil, err
+		}
+		n := root.find(c.path)
+		for _, ms := range items {
+			e := &xnode{name: "entry"}
+			for _, m := range ms {
+				e.attrs = append(e.attrs, xattr{m.name, m.text})
+			}
+			n.children = append(n.children, e)
+		}
+	}
 	for _, r := range residueFor(p, ent, written) {
 		l, err := parseLocator(WireXML, r.Locator, true)
 		if err != nil {
@@ -264,6 +287,15 @@ func encodeXMLScope(p *Pack, lay *layout, rec *Item, root *xnode, written map[st
 				parent.children = append(parent.children, n)
 				if err := encodeXMLScope(p, g.body, it, n, map[string]bool{}); err != nil {
 					return err
+				}
+			}
+			continue
+		}
+		if c := ln.xs; c != nil {
+			if len(rec.Lists[ExtList]) > 0 {
+				n := root
+				for _, seg := range c.path {
+					n = n.child(seg)
 				}
 			}
 			continue
@@ -389,4 +421,36 @@ func escText(b *strings.Builder, s string) error {
 		}
 	}
 	return nil
+}
+
+// xmlExtRaws reads the items of an `extensions` container (0.62): every
+// child element is an item, an `entry` with only attributes is valid, and
+// text other than whitespace is the error of the item it precedes, or of
+// item 1 when it follows the last (ruling 15).
+func xmlExtRaws(c *xnode) []extRaw {
+	raws := make([]extRaw, len(c.children))
+	for i, ch := range c.children {
+		r := &raws[i]
+		switch {
+		case ch.name != "entry":
+			r.invalid = "the container holds <" + ch.name + ">, not <entry>"
+		case len(ch.children) > 0 || ch.text.Len() > 0:
+			r.invalid = "an entry holds an element or text"
+		}
+		for _, a := range ch.attrs {
+			r.members = append(r.members, extMember{name: a.name, text: a.value})
+		}
+	}
+	for _, at := range c.stray {
+		const msg = "the container holds text"
+		switch {
+		case at < len(raws):
+			raws[at].invalid = msg
+		case len(raws) == 0:
+			raws = append(raws, extRaw{invalid: msg})
+		default:
+			raws[0].invalid = msg
+		}
+	}
+	return raws
 }
