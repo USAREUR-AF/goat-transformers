@@ -51,6 +51,11 @@ public final class Pack {
         Part part;
         /** {@code unlisted} (engine-spec 0.64): on decode a text without a table entry leaves the line absent. */
         boolean unlisted;
+        /**
+         * engine-spec 0.62: the {@code extend} line this field reads for, or null for a {@code field} line. Its
+         * {@link #key} is then a name no model key can have; decode leaves the value there for {@link Ext#finishDecode}.
+         */
+        Ext.Extend ext;
         /** The value table named by {@code via}, or null. */
         public final String via;
         /** bits: the field's bytes are reversed before the transform reads them and after it writes them. */
@@ -322,6 +327,14 @@ public final class Pack {
         Object info;
         /** engine-spec 0.64: the part groups by locator; set once the scope's lines are checked. */
         Map<String, Part.Group> parts = Collections.emptyMap();
+        /**
+         * engine-spec 0.62: the locator of the scope's {@code extensions} line, or null; the line is not among
+         * {@link #lines}: it stands before {@code lines.get(extIndex)} ({@code extIndex == lines.size()}: after them).
+         */
+        String extLocator;
+        int extIndex = -1;
+        /** The codec's parsed form of {@link #extLocator}. */
+        Object extLoc;
 
         Scope(List<Line> lines, Map<String, String> defaults) {
             this.lines = Collections.unmodifiableList(lines);
@@ -541,6 +554,9 @@ public final class Pack {
         boolean element;
         /** {@code const <locator> part:<sep>:<n> <text>} (engine-spec 0.64): the second argument. */
         String partName;
+        /** engine-spec 0.62: an {@code extend} line (a field line with this set), or an {@code extensions} line. */
+        Ext.Extend extend;
+        boolean extensions;
 
         LineSpec(String key, String locator, String arg, List<String> opts, boolean isConst, int line) {
             this.key = key;
@@ -587,6 +603,11 @@ public final class Pack {
     int bitOrder;
     /** True when the pack has at least one {@code kind} line. */
     public final boolean hasKinds;
+    /** engine-spec 0.62: the {@code extend} lines (fields with {@code ext} set), in file order. */
+    List<Field> extendFields = List.of();
+    boolean hasExtend;
+    /** engine-spec 0.62: the pack has an {@code extensions} line. */
+    boolean hasExtensions;
     /** {@code when} lines before the first {@code kind}. */
     public final List<When> commonWhens;
     /** The kinds in pack order. A pack with no {@code kind} line has one implicit kind with a null name. */
@@ -746,14 +767,19 @@ public final class Pack {
         }
         Set<Line> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Kind k : kinds) {
-            for (Line l : k.lines) if (seen.add(l)) modelKeys(l, "", out);   // common lines are shared by the kinds
+            for (int i = 0; i < k.lines.size(); i++) {
+                if (i == k.scope.extIndex) out.add(Ext.LIST + "[]");   // engine-spec 0.62: an extensions line at its place
+                Line l = k.lines.get(i);
+                if (seen.add(l)) modelKeys(l, "", out);   // common lines are shared by the kinds
+            }
+            if (k.scope.extIndex == k.lines.size()) out.add(Ext.LIST + "[]");
         }
         return new ArrayList<>(out);
     }
 
     private static void modelKeys(Line l, String prefix, Set<String> out) {
         if (l instanceof Field) {
-            out.add(prefix + ((Field) l).key);
+            out.add(((Field) l).ext != null ? Ext.LIST + "[]" : prefix + ((Field) l).key);   // engine-spec 0.62, Capability
         } else if (l instanceof Group) {
             Group g = (Group) l;
             out.add(prefix + g.list + "[]");
@@ -795,7 +821,8 @@ public final class Pack {
             "inner",   // engine-spec 0.34
             "framing",   // engine-spec 0.92
             "charset",   // engine-spec 0.46
-            "cdr", "representation");   // engine-spec 0.61
+            "cdr", "representation",   // engine-spec 0.61
+            "extend", "extensions");   // engine-spec 0.62
 
     /** The directives that take exactly one argument (ruling 5e of 0.11). */
     private static final Set<String> ONE_ARGUMENT = Set.of("format", "version", "distribution", "source", "uses", "wire",
@@ -811,7 +838,8 @@ public final class Pack {
     private static final Set<String> AFTER_WIRE = Set.of("root", "field", "when", "const", "group", "end", "word_bytes",
             "bit_order", "layout", "also", "pad", "align", "presence", "if", "opt", "chain", "fx", "length",
             "inner",   // engine-spec 0.34
-            "framing");   // engine-spec 0.92
+            "framing",   // engine-spec 0.92
+            "extend", "extensions");   // ruling 6 of 0.62
 
     /** Every transform of the specification, by the text before its first {@code :}. */
     private static final Set<String> TRANSFORMS = Set.of("string", "float", "int", "iso8601_ms", "iso8601_short", "iso8601_s", "iso8601_si", "bool", "uint", "twos",
@@ -853,6 +881,8 @@ public final class Pack {
             // 0.13 adds `checksum sum16 <tag>`, the tlv form, beside the one-argument form of 5e; 0.27 `checksum crc32 <tag>`
             case "checksum": ok = n == 1 || (n == 2 && (args.get(0).equals("sum16") || args.get(0).equals("crc32"))); break;
             case "inner": ok = n == 1 || n == 2; break;   // 0.34: a format name, then perhaps `partial` or `run` (0.92)
+            case "extend": ok = n >= 3 && n <= 6; break;   // engine-spec 0.62: <key> <locator> <type> [unit <u>] [<transform>]
+            case "extensions": ok = n == 1; break;
             default: ok = !ONE_ARGUMENT.contains(kw) || n == 1;
         }
         if (!ok) throw bad(format, null, where + ": " + kw + " has the wrong number of arguments (" + n + ")");
@@ -1142,8 +1172,36 @@ public final class Pack {
         optionSyntax(args, from, format, type, where);
     }
 
+    /**
+     * The line checks of an {@code extend} line (engine-spec 0.62), in the order of ruling 5b of 0.11 after the count:
+     * the transform (the default one when none is named), the locator form, then the key and type words and the unit.
+     * Returns {key, locator, type, unit or null, transform}.
+     */
+    private static String[] lineCheckExtend(List<String> args, Wire wire, boolean seq, boolean inGroup, String format, String where) {
+        int n = args.size();
+        String key = args.get(0), loc = args.get(1), type = args.get(2), unit = null, transform = null, shape = null;
+        int i = 3;
+        if (i < n && args.get(i).equals("unit")) {
+            if (i + 1 >= n) shape = "unit has no argument";
+            else unit = args.get(i + 1);
+            i += 2;
+        }
+        if (i < n) transform = args.get(i++);
+        if (i < n) shape = "extend takes <ext_key> <locator> <text|int|float> [unit <unit>] [<transform>]";
+        String t = transform != null ? transform : type.equals("int") ? "int" : type.equals("float") ? "float" : "string";
+        if (seq) checkTransformName(t, format, loc, where);   // the line is refused after the file
+        else lineCheckField(List.of(key, loc, t), wire, inGroup, format, where);
+        if (!Ext.validKey(key)) {
+            throw badDirective(format, loc, where + ": extend: ext_key \"" + key + "\" is not [a-z][a-z0-9_]* of at most 48 bytes");
+        }
+        if (!Ext.validType(type)) throw badDirective(format, loc, where + ": extend: the type word is text, int or float, got \"" + type + "\"");
+        if (shape != null) throw badDirective(format, loc, where + ": " + shape);
+        if (unit != null && Ext.bytes(unit) > Ext.MAX_UNIT) throw badDirective(format, loc, where + ": extend: the unit is over 32 bytes");
+        return new String[]{key, loc, type, unit, t};
+    }
+
     /** The only lines allowed inside a gate block (engine-spec 0.17, Load errors). */
-    private static final Set<String> IN_GATE = Set.of("field", "const", "default", "if", "end");
+    private static final Set<String> IN_GATE = Set.of("field", "const", "default", "if", "end", "extend");   // extend: ruling 7 of 0.62
 
     /** What {@link #resolve} needs to know about the pack, and what it collects. */
     private static final class Ctx {
@@ -1262,6 +1320,8 @@ public final class Pack {
         List<CodeSeq.Dir> charsetDirs = new ArrayList<>();   // engine-spec 0.46, checked once the file is read
         boolean messageKindSeen = false;   // ruling 16 of 0.46: an item kind does not count
         int firstElement = 0;   // the line of the first element line, 0 when there is none
+        String[] extendArgs = null;   // engine-spec 0.62: the parts of the extend line being read
+        boolean hasExtend = false, hasExtensions = false;
         for (int i = 0; i < lines.length; i++) {
             int ln = i + 1;
             String where = source + ":" + ln;
@@ -1311,6 +1371,15 @@ public final class Pack {
                 lineCheckSeqLocator(args.get(0), format, where);
             } else if (kw.equals("group") && seq == null) {
                 lineCheckGroupLocator(wire, args.get(1), !open.isEmpty(), format, where);
+            } else if (kw.equals("extend")) {
+                extendArgs = lineCheckExtend(args, wire, seq != null, !open.isEmpty(), format, where);
+            } else if (kw.equals("extensions")) {
+                // ruling 12 of 0.62: the wire before the locator form
+                if (wire != Wire.XML && wire != Wire.JSON) {
+                    throw new GtException(GtException.Code.EXTENSION_WIRE, format, args.get(0),
+                            where + ": extensions is for the xml and json wires only");
+                }
+                lineCheckGroupLocator(wire, args.get(0), !open.isEmpty(), format, where);
             }
             try {
             if (AFTER_WIRE.contains(kw)) {
@@ -1615,6 +1684,27 @@ public final class Pack {
                     if (open.isEmpty()) throw badDirective(format, null, where + ": end with no open group or if block");
                     open.pop();
                     break;
+                case "extend": {
+                    // engine-spec 0.62: where a field line of the entity may stand, but not in a group or a sequential layout
+                    if (seq != null) throw badDirective(format, null, where + ": extend is not a line of a pack with layout sequential");
+                    for (LineSpec o : open) {
+                        if (!o.gate) throw badDirective(format, null, where + ": extend is not allowed inside a group");
+                    }
+                    String[] x = extendArgs;
+                    LineSpec ls = new LineSpec("extend " + x[0], x[1], x[4], new ArrayList<>(), false, ln);
+                    ls.extend = new Ext.Extend(x[0], x[2], x[3], cur == common ? null : cur.name);
+                    body.lines.add(ls);
+                    hasExtend = true;
+                    break;
+                }
+                case "extensions": {
+                    if (!open.isEmpty()) throw badDirective(format, null, where + ": extensions is not allowed inside a group");
+                    LineSpec ls = new LineSpec(null, args.get(0), null, null, false, ln);
+                    ls.extensions = true;
+                    body.lines.add(ls);
+                    hasExtensions = true;
+                    break;
+                }
                 case "typemap":
                     arity(kw, args, 2, where, format);
                     n2c.putIfAbsent(args.get(0), args.get(1));
@@ -1641,6 +1731,26 @@ public final class Pack {
             LineSpec g = open.peek();
             throw badDirective(format, g.locator, source + ":" + g.line + ": " + (g.gate ? "if " + g.locator : "group " + g.key) + " has no end");
         }
+        // engine-spec 0.62, ruling 19: a second extensions line in one scope (common lines plus one kind), then ruling 2
+        if (hasExtensions) {
+            LineSpec commonExt = null;
+            for (LineSpec s : common.lines) {
+                if (!s.extensions) continue;
+                if (commonExt != null) throw badDirective(format, s.locator, source + ":" + s.line + ": a second extensions line in one scope");
+                commonExt = s;
+            }
+            for (KindSpec ks : kindSpecs) {
+                LineSpec seen = commonExt;
+                for (LineSpec s : ks.lines) {
+                    if (!s.extensions) continue;
+                    if (seen != null) throw badDirective(format, s.locator, source + ":" + s.line + ": a second extensions line in one scope");
+                    seen = s;
+                }
+            }
+        }
+        if (hasExtend && hasExtensions) {
+            throw badDirective(format, null, source + ": a pack has extend lines or an extensions line, not both (ruling 2 of 0.62)");
+        }
         // Checks that need the whole file run here, before missing-distribution (ruling 25 of 0.5).
         if (fixedUperLine != 0) {
             throw badDirective(format, null, source + ":" + fixedUperLine + ": ext, choice and alt are lines of a pack with encoding uper (wire bits, layout sequential)");
@@ -1662,7 +1772,7 @@ public final class Pack {
         boolean hasKinds = seqRoot != null ? seqRoot.hasKinds : !kindSpecs.isEmpty();
         if (!hasKinds) {
             for (LineSpec s : common.lines) {
-                if (s.key == null && !s.isConst && !s.gate && !s.element) {
+                if (s.key == null && !s.isConst && !s.gate && !s.element && !s.extensions) {
                     throw badDirective(format, s.locator, source + ":" + s.line + ": when line in a pack with no kind line");
                 }
             }
@@ -1782,7 +1892,14 @@ public final class Pack {
             ctx.bodies.addAll(seq.scopes);
         } else if (wire != null) {
             Set<String> commonLists = new HashSet<>();
+            LineSpec commonExt = null;
+            int commonExtIndex = -1;
             for (LineSpec s : common.lines) {
+                if (s.extensions) {
+                    commonExt = s;
+                    commonExtIndex = commonLines.size();
+                    continue;
+                }
                 Line l = resolve(s, ctx, false);
                 commonLines.add(l);
                 if (l instanceof When && !((When) l).isConst) commonWhens.add((When) l);
@@ -1793,13 +1910,24 @@ public final class Pack {
                 if (wire == Wire.TLV) TlvLayout.checkScope(commonLines, format, source);
                 kinds.add(new Kind(null, new ArrayList<>(), commonLines, new ArrayList<>(), root, common.defaults));
                 kinds.get(0).scope.parts = Part.groups(commonLines, format, source);
+                if (commonExt != null) {
+                    kinds.get(0).scope.extLocator = commonExt.locator;
+                    kinds.get(0).scope.extIndex = commonExtIndex;
+                }
             }
             for (KindSpec ks : kindSpecs) {
                 List<Line> all = new ArrayList<>(commonLines.size() + ks.lines.size());
                 all.addAll(commonLines);
                 List<When> whens = new ArrayList<>();
                 Set<String> lists = null;
+                LineSpec ext = commonExt;
+                int extIndex = commonExtIndex;
                 for (LineSpec s : ks.lines) {
+                    if (s.extensions) {
+                        ext = s;
+                        extIndex = all.size();
+                        continue;
+                    }
                     Line l = resolve(s, ctx, false);
                     all.add(l);
                     if (l instanceof When && !((When) l).isConst) whens.add((When) l);
@@ -1814,6 +1942,10 @@ public final class Pack {
                 defaults.putAll(ks.defaults);
                 Kind kind = new Kind(ks.name, ks.requires, all, whens, ks.root != null ? ks.root : root, defaults);
                 kind.scope.parts = Part.groups(all, format, source);
+                if (ext != null) {
+                    kind.scope.extLocator = ext.locator;
+                    kind.scope.extIndex = extIndex;
+                }
                 kinds.add(kind);
             }
             if (wire == Wire.CBOR) CborLayout.checkPack(kinds, format, source);
@@ -1856,6 +1988,13 @@ public final class Pack {
                 commonWhens, kinds, ctx.fields, ctx.typed, ctx.bodies, keyRefs, tables, kindRoots, n2c, c2n,
                 seqRoot, seq == null ? 0 : seq.presences);
         pack.armorSixbit = armorSixbit;
+        pack.hasExtend = hasExtend;
+        pack.hasExtensions = hasExtensions;
+        if (hasExtend) {
+            List<Field> ext = new ArrayList<>();
+            for (Field f : ctx.fields) if (f.ext != null) ext.add(f);
+            pack.extendFields = ext;
+        }
         // engine-spec 0.33, ruling 10: the `at` form, then the fixed window; raised after the module checks
         pack.lateAt = lateAt != null ? lateAt : seq == null ? null : seq.atError != null ? seq.atError : seq.windowError;
         pack.bitOrder = "msb".equals(bitOrder) ? BitsLayout.MSB : "msb-lsb".equals(bitOrder) ? BitsLayout.MSB_LSB : BitsLayout.LSB;
@@ -2302,6 +2441,12 @@ public final class Pack {
      * locator. {@code inGroup}: the line is in a group body, so its locator is relative to one item.
      */
     private static Line resolve(LineSpec s, Ctx ctx, boolean inGroup) {
+        Line l = resolveLine(s, ctx, inGroup);
+        if (s.extend != null) ((Field) l).ext = s.extend;
+        return l;
+    }
+
+    private static Line resolveLine(LineSpec s, Ctx ctx, boolean inGroup) {
         Wire wire = ctx.wire;
         String format = ctx.format;
         Map<String, List<String[]>> tables = ctx.tables;

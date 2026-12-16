@@ -266,7 +266,9 @@ abstract class JsonTree<W> extends Codec<W> {
      */
     Object encodeScope(Map<String, Object> top, Pack.Scope scope, Entity e) {
         Object itself = null;
-        for (Pack.Line l : scope.lines) {
+        for (int li = 0; li < scope.lines.size(); li++) {
+            Pack.Line l = scope.lines.get(li);
+            if (li == scope.extIndex) writeContainer(top, scope, e);   // at the position of the extensions line
             String[] path = (String[]) l.loc;
             Part.Group pg = scope.parts.get(l.locator);
             if (pg != null) {
@@ -332,6 +334,7 @@ abstract class JsonTree<W> extends Codec<W> {
             else if (f.writesSentinel() && !over && !f.suppressed(e)) obj.put(last, new Placed(f.absent.firstJson()));
             else if (have == null) obj.put(last, RESERVED);   // the member's place, should a later line write it
         }
+        if (scope.extIndex == scope.lines.size()) writeContainer(top, scope, e);
         placeNulls(top, scope, e);
         return itself instanceof Placed ? ((Placed) itself).v : itself;
     }
@@ -366,6 +369,41 @@ abstract class JsonTree<W> extends Codec<W> {
         for (Object c : ((Map<?, ?>) v).values()) if (!nothing(c)) return false;
         return true;
     }
+
+    /**
+     * Write the entity's entries as an array at the {@code extensions} member (engine-spec 0.62, Encode); none
+     * writes nothing. Members in the order key, type, value, unit, source, producer.
+     */
+    static void writeContainer(Map<String, Object> top, Pack.Scope scope, Entity e) {
+        List<Entity> entries = e.list(Ext.LIST);
+        if (entries == null || entries.isEmpty()) return;
+        String[] path = scope.extLocator.split("\\.", -1);
+        Map<String, Object> obj = parent(top, path);
+        if (obj == null) return;
+        List<Object> arr = new ArrayList<>(entries.size());
+        for (Entity en : entries) {
+            LinkedHashMap<String, Object> item = new LinkedHashMap<>();
+            item.put("key", jsonText(en.get("ext_key")));
+            item.put("type", jsonText(en.get("ext_type")));
+            Object type = en.get("ext_type");
+            Object v = type instanceof String ? en.get(Ext.valueKey((String) type)) : null;
+            Object jv;
+            try {
+                jv = "int".equals(type) && v instanceof Long ? new Json.Num(Transform.INT.encode(v))
+                        : "float".equals(type) && v instanceof Double ? encodeValue(Transform.FLOAT, v) : jsonText(v);
+            } catch (IllegalArgumentException ex) {
+                jv = jsonText(v);   // refused by the check of the entries after every line is written
+            }
+            item.put("value", jv);
+            if (en.get("ext_unit") != null) item.put("unit", jsonText(en.get("ext_unit")));
+            item.put("source", jsonText(en.get("ext_source")));
+            item.put("producer", jsonText(en.get("ext_producer")));
+            arr.add(item);
+        }
+        obj.put(path[path.length - 1], arr);
+    }
+
+    private static String jsonText(Object v) { return v == null ? "" : v.toString(); }
 
     /** The JSON value one field writes, or null when the entity lacks the key and the scope has no default. */
     Object encodeOne(Pack.Field f, Entity e, Pack.Scope scope) {

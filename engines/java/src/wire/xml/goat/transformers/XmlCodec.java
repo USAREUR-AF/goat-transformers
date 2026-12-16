@@ -21,6 +21,7 @@ final class XmlCodec extends Codec<Xml.Element> {
         super(pack);
         for (Pack.Kind k : pack.kinds) {
             prepare(k.scope);
+            if (k.scope.extLocator != null) k.scope.extLoc = Arrays.asList(k.scope.extLocator.split("/", -1));
             k.scope.info = elementPlan(k.scope);
             byRoot.computeIfAbsent(k.root, r -> new ArrayList<>()).add(k);
         }
@@ -127,6 +128,11 @@ final class XmlCodec extends Codec<Xml.Element> {
         Failures fails = new Failures(pack.format);
         Set<String> mapped = new HashSet<>();
         decodeScope(root, kind.scope, e, fails, mapped);
+        if (kind.scope.extLoc != null) {
+            @SuppressWarnings("unchecked")
+            Xml.Element c = find(root, (List<String>) kind.scope.extLoc);
+            if (c != null) e.extItems = containerItems(c);
+        }
         // Residue: unmapped attributes on the root element. Unmapped child elements are not carried.
         for (Map.Entry<String, String> a : root.attrs.entrySet()) {
             String loc = "@" + a.getKey();
@@ -170,7 +176,8 @@ final class XmlCodec extends Codec<Xml.Element> {
                 if (mapped != null && !((Pack.When) l).present) mapped.add(l.locator);
                 continue;
             }
-            if (mapped != null) mapped.add(l.locator);
+            // an extend line does not map its locator for residue (engine-spec 0.62)
+            if (mapped != null && ((Pack.Field) l).ext == null) mapped.add(l.locator);
             if (settled((Pack.Field) l, e)) continue;   // an earlier line already gave the key its value
             String raw = raw(el, (Loc) l.loc);
             if (raw == null) continue;
@@ -179,6 +186,54 @@ final class XmlCodec extends Codec<Xml.Element> {
             decodeField((Pack.Field) l, raw, e, fails);
         }
     }
+
+    /**
+     * The items of an {@code extensions} container (engine-spec 0.62): one per child element, each the entry or its
+     * error. Text that is not whitespace is the error of the item it precedes, or after the last item, of entry 1.
+     */
+    private List<Object> containerItems(Xml.Element c) {
+        List<Object> out = new ArrayList<>();
+        int n = c.children.size();
+        boolean trailing = c.textAt.contains(n);
+        for (int i = 0; i < n; i++) {
+            if (i == 0 && trailing) {
+                out.add(Ext.invalid(pack.format, "entry 1: text after the last item of the container"));
+            } else if (c.textAt.contains(i)) {
+                out.add(Ext.invalid(pack.format, "entry " + (i + 1) + ": text in the container before the item"));
+            } else {
+                out.add(containerItem(c.children.get(i), i + 1));
+            }
+        }
+        if (n == 0 && trailing) out.add(Ext.invalid(pack.format, "entry 1: text in the container"));
+        return out;
+    }
+
+    private Object containerItem(Xml.Element el, int n) {
+        if (!el.name.equals("entry")) return Ext.invalid(pack.format, "entry " + n + ": <" + el.name + "> is not an entry element");
+        if (!el.children.isEmpty()) return Ext.invalid(pack.format, "entry " + n + ": the entry holds an element");
+        if (el.text.length() > 0) return Ext.invalid(pack.format, "entry " + n + ": the entry holds text");
+        return Ext.fromTexts(el.attrs, n, pack.format);
+    }
+
+    /** Write the entity's entries into the container (engine-spec 0.62, Encode); none writes nothing. */
+    @SuppressWarnings("unchecked")
+    private static void writeContainer(Xml.Element root, Pack.Scope scope, Entity e) {
+        List<Entity> entries = e.list(Ext.LIST);
+        if (entries == null || entries.isEmpty()) return;
+        Xml.Element c = ensure(root, (List<String>) scope.extLoc);
+        for (Entity en : entries) {
+            Xml.Element item = new Xml.Element("entry");
+            item.attrs.put("key", text(en.get("ext_key")));
+            item.attrs.put("type", text(en.get("ext_type")));
+            item.attrs.put("value", Ext.valueText(en));
+            if (en.get("ext_unit") != null) item.attrs.put("unit", text(en.get("ext_unit")));
+            item.attrs.put("source", text(en.get("ext_source")));
+            item.attrs.put("producer", text(en.get("ext_producer")));
+            c.children.add(item);
+        }
+    }
+
+    private static String text(Object v) { return v == null ? "" : v.toString(); }
 
     private static Xml.Element find(Xml.Element root, List<String> path) {
         Xml.Element cur = root;
@@ -221,6 +276,7 @@ final class XmlCodec extends Codec<Xml.Element> {
         for (int i = 0; i < scope.lines.size(); i++) {
             Pack.Line l = scope.lines.get(i);
             Loc loc = (Loc) l.loc;
+            if (i == scope.extIndex) writeContainer(root, scope, e);   // at the position of the extensions line
             if (plan != null && plan.containsKey(i)) {
                 for (List<String> p : plan.get(i)) ensure(root, p);   // written even when nothing inside it is
             }
@@ -289,6 +345,7 @@ final class XmlCodec extends Codec<Xml.Element> {
             put(root, loc, s);
             written.add(l.locator);
         }
+        if (scope.extIndex == scope.lines.size()) writeContainer(root, scope, e);
         placeAttributes(root, scope);
     }
 
@@ -301,6 +358,7 @@ final class XmlCodec extends Codec<Xml.Element> {
         Map<Xml.Element, List<String>> order = null;
         for (Pack.Line l : scope.lines) {
             if (!(l instanceof Pack.Field) && !(l instanceof Part.Const) && !(l instanceof Pack.When && !((Pack.When) l).present)) continue;
+            if (l instanceof Pack.Field && ((Pack.Field) l).ext != null) continue;   // an extend line writes nothing (0.62)
             Loc loc = (Loc) l.loc;
             if (loc.attr == null) continue;
             Xml.Element el = find(root, loc.path);

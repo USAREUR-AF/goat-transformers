@@ -21,6 +21,12 @@ public final class Entity {
     /** Per format: the locators whose residue text is JSON to write back as it is, not as a string. */
     private Map<String, Set<String>> rawResidue;
 
+    /**
+     * engine-spec 0.62: the items of an {@code extensions} container a codec read, each an entry or the error of the
+     * item, in wire order; null when the decode read no container. {@link Ext#finishDecode} takes them.
+     */
+    List<Object> extItems;
+
     private String kindFormat;
     private String kindName;
 

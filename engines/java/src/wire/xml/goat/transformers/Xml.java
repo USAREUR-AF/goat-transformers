@@ -13,6 +13,11 @@ public final class Xml {
         public final LinkedHashMap<String, String> attrs = new LinkedHashMap<>();
         public final List<Element> children = new ArrayList<>();
         public final StringBuilder text = new StringBuilder();
+        /**
+         * For each run of character data that is not whitespace only, the number of child elements before it
+         * (engine-spec 0.62, ruling 15: text between the items of an {@code extensions} container).
+         */
+        public final List<Integer> textAt = new ArrayList<>();
 
         public Element(String name) { this.name = name; }
 
@@ -153,6 +158,7 @@ public final class Xml {
                     int start = pos + 9;
                     skipPast("]]>", "CDATA section");
                     e.text.append(s, start, pos - 3);
+                    if (!blank(s.substring(start, pos - 3))) e.textAt.add(e.children.size());
                 } else if (at("<?")) {
                     skipPast("?>", "processing instruction");
                 } else if (s.charAt(pos) == '<') {
@@ -162,9 +168,19 @@ public final class Xml {
                     int end = s.indexOf('<', pos);
                     if (end < 0) end = s.length();
                     pos = end;
-                    e.text.append(decodeEntities(s.substring(start, end), start));
+                    String t = decodeEntities(s.substring(start, end), start);
+                    e.text.append(t);
+                    if (!blank(t)) e.textAt.add(e.children.size());
                 }
             }
+        }
+
+        static boolean blank(String t) {
+            for (int i = 0; i < t.length(); i++) {
+                char c = t.charAt(i);
+                if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return false;
+            }
+            return true;
         }
 
         String decodeEntities(String t, int at) {
