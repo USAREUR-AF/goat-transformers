@@ -18,8 +18,7 @@ bytes (`ubx-cfg`'s pack.md, The message).
 A kind with fields outside its groups states their bytes as the least payload
 it accepts (`length 16 bytes min <m>`, engine-spec 0.60). A shorter payload is
 `malformed-wire`, the empty payload of a POLL frame that shares the kind's class
-and id among them; without `min` such a payload decoded with those fields absent
-and encoded back to a longer frame.
+and id among them.
 
 A text that runs to the end of the payload is a list of byte values, not one text
 key: the pack language has no text field whose length is what remains of its extent.
