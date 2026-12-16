@@ -32,7 +32,9 @@
 %% 'transform-decode', 'transform-encode', and for a caller-supplied key
 %% 'undeclared-key', 'key-type-mismatch'; 'unknown-format'; and where decode
 %% or encode reaches an `inner` line (0.34) 'bad-directive',
-%% 'distribution-violation'; 'message-count' (0.92).
+%% 'distribution-violation'; 'message-count' (0.92); 'extension-invalid',
+%% 'extension-too-large' for an entry (0.62), and 'extension-read' for a
+%% context key that names an ext_ key.
 -module(gt_engine).
 -include("gt_wires.hrl").
 -export([new/0, set_max_distribution/2, load_model/2, load_pack/2, load_dir/2,
@@ -72,6 +74,8 @@
 -define(ITEMS, {gt_engine, items}).
 -define(OVER, {gt_engine, over}).
 -define(FAILED, {gt_engine, failed}).
+%% the group of an `extensions` line (gt_pack, 0.62)
+-define(EXT_LIST, <<"!extensions">>).
 %% Version 0.34: an error raised at an `inner` line that no earlier field
 %% failure replaces (a failed check, malformed-wire of the inner decode),
 %% and whether the field failure held came from an inner decode
@@ -113,7 +117,10 @@ set_max_items(Engine, N) when is_integer(N), N >= 0 -> Engine#{max_items => N}.
 %% from the two packs alone -> {Grade, Carried, Dropped}.
 capability(Engine, From, To) ->
     FromKeys = model_keys(Engine, From),
-    ToKeys = maps:from_list([{K, true} || K <- model_keys(Engine, To)]),
+    %% only a pack with an `extensions` line carries the entries (0.62)
+    ToExt = maps:get(ext_container, pack(Engine, To), false),
+    ToKeys = maps:from_list([{K, true} || K <- model_keys(Engine, To),
+                                          ToExt orelse K =/= <<"extensions[]">>]),
     {Carried, Dropped} = lists:partition(fun(K) -> maps:is_key(K, ToKeys) end, FromKeys),
     Grade = if Carried =:= [] -> none;
                Dropped =:= [] -> full;
@@ -246,7 +253,12 @@ decode_inner(Inner, Hex) ->
         _ -> put(?FAILED, Saved)
     end,
     case Result of
-        {ok, Entity, undefined} -> Entity;
+        %% the inner entries are made when the inner decode finishes, and a
+        %% failing one is reported then (ruling 18 of 0.62)
+        {ok, Entity, undefined} ->
+            try ext_decode(Inner, Hex, Entity)
+            catch error:{convert_error, K4, M4} -> pass({convert_error, K4, M4})
+            end;
         {ok, Entity, InnerMsg} ->
             record_failure_msg(InnerMsg),
             put(?INNER_FAILED, true),
@@ -692,9 +704,16 @@ load_pack(#{modules := Modules, packs := Packs} = Engine, Text) ->
     %% `requires` and `default` keys, which are checked like mapped keys.
     %% Each check runs over every name before the next check starts.
     UsedSet = maps:from_list([{U, true} || U <- Used]),
-    Named = [{Key, split_key(Key), How} || {Key, How} <- gt_pack:named(P)],
+    %% the model a pack with `extend` or `extensions` needs (ruling 1 of 0.62)
+    ext_model_check(Name, P, maps:get(<<"core">>, Modules)),
+    %% the key of an `extend` line is {ext, Type}: it names no model key
+    Named = [{Key, case gt_pack:ext_marker_of(Key) of
+                       false -> split_key(Key);
+                       {T, _} -> {ext, T}
+                   end, How} || {Key, How} <- gt_pack:named(P)],
     lists:foreach(
-      fun({Key, {Mod, _}, _}) ->
+      fun({_Key, {ext, _}, _}) -> ok;
+         ({Key, {Mod, _}, _}) ->
               case maps:is_key(Mod, UsedSet) of
                   true -> ok;
                   false -> gt_pack:load_error('module-not-used',
@@ -703,7 +722,8 @@ load_pack(#{modules := Modules, packs := Packs} = Engine, Text) ->
               end
       end, Named),
     Typed = lists:map(
-              fun({Key, {Mod, KeyName}, How}) ->
+              fun({Key, {ext, T}, How}) -> {Key, ext_type(T), How};
+                 ({Key, {Mod, KeyName}, How}) ->
                       case gt_model:key_type(maps:get(Mod, Modules), KeyName) of
                           {ok, Type} -> {Key, Type, How};
                           error -> gt_pack:load_error('undeclared-key',
@@ -782,6 +802,9 @@ load_pack(#{modules := Modules, packs := Packs} = Engine, Text) ->
     %% the `requires =` and `case` values, in line order: each line's types,
     %% then its duplicates (0.20, ruling 19)
     value_checks(maps:get(vchecks, P, []), KeyTypes, Mismatch),
+    %% the load kinds of 0.62, after key-type-mismatch and before the `at`
+    %% checks (ruling 19)
+    ext_load_checks(Name, P, maps:get(<<"core">>, Modules), Named),
     %% the `at` errors of 0.33 come last among the module checks (rulings
     %% 10, 14 and 25): the form in file order, then the fixed-window check
     case maps:get(at_errs, P, []) of
@@ -814,6 +837,359 @@ load_pack(#{modules := Modules, packs := Packs} = Engine, Text) ->
         false -> ok
     end,
     Engine#{packs := maps:put(Name, P1, Packs)}.
+
+%% ---- Version 0.62: extension entries, the checks of a load ----
+%% The list and the eight keys `core` must declare, in the order of Model
+%% additions.
+ext_model() ->
+    [{<<"extensions">>, list}, {<<"ext_key">>, string}, {<<"ext_type">>, string},
+     {<<"ext_text">>, string}, {<<"ext_int">>, int}, {<<"ext_float">>, float},
+     {<<"ext_unit">>, string}, {<<"ext_source">>, string}, {<<"ext_producer">>, string}].
+
+ext_type(<<"text">>) -> string;
+ext_type(<<"int">>) -> int;
+ext_type(<<"float">>) -> float.
+
+%% Is a name of `core` one of the eight ext_ keys?
+is_ext_key(Name) -> lists:keymember(Name, 1, tl(ext_model())).
+
+%% Ruling 1 (and 19): every missing name is undeclared-key before any name
+%% of the wrong type is key-type-mismatch.
+ext_model_check(Name, P, Core) ->
+    case maps:get(extends, P, []) =/= [] orelse maps:get(ext_container, P, false) of
+        false -> ok;
+        true ->
+            [gt_pack:load_error('undeclared-key',
+                                "pack ~s has extension lines and core does not declare ~s", [Name, K])
+             || {K, _} <- ext_model(), gt_model:key_type(Core, K) =:= error],
+            [gt_pack:load_error('key-type-mismatch',
+                                "pack ~s has extension lines and core declares ~s as ~s, not ~s",
+                                [Name, K, Got, T])
+             || {K, T} <- ext_model(), {ok, Got} <- [gt_model:key_type(Core, K)], Got =/= T],
+            ok
+    end.
+
+%% The load kinds of 0.62 in the order of its table, each over every line
+%% before the next starts.
+ext_load_checks(Name, P, Core, Named) ->
+    Extends = maps:get(extends, P, []),
+    [gt_pack:load_error('extension-shadows-key',
+                        "pack ~s: extend ~s names a key or list of core; map it with field",
+                        [Name, K])
+     || {_, K, _, _, _} <- Extends, gt_model:key_type(Core, K) =/= error],
+    case length(Extends) > 16 of
+        true -> gt_pack:load_error('extension-limit', "pack ~s has ~p extend lines, more than 16",
+                                   [Name, length(Extends)]);
+        false -> ok
+    end,
+    Kinds = [maps:get(name, K) || K <- maps:get(kinds, P)],
+    Longest = lists:max([0 | [byte_size(K) || K <- Kinds]]),
+    Format = maps:get(name, P),
+    Producer = ext_producer(P),
+    [gt_pack:load_error('extension-limit', "pack ~s: the ext_source of extend ~s is over 128 bytes",
+                        [Name, K])
+     || {Scope, K, _, _, LocS} <- Extends,
+        begin
+            KindLen = case {Scope, Kinds} of
+                          {common, []} -> none;
+                          {common, _} -> Longest;
+                          _ -> byte_size(Scope)
+                      end,
+            Len = byte_size(Format) + 1 + byte_size(LocS) +
+                case KindLen of none -> 0; _ -> KindLen + 1 end,
+            Len > 128
+        end],
+    case Extends =/= [] andalso byte_size(Producer) > 64 of
+        true -> gt_pack:load_error('extension-limit', "pack ~s: the ext_producer ~s is over 64 bytes",
+                                   [Name, Producer]);
+        false -> ok
+    end,
+    Common = [K || {common, K, _, _, _} <- Extends],
+    Dup = fun(Keys) -> length(lists:usort(Keys)) =/= length(Keys) end,
+    case Dup(Common) orelse lists:any(fun(Kind) -> Dup(Common ++ [K || {S, K, _, _, _} <- Extends, S =:= Kind]) end,
+                                      Kinds) of
+        true -> gt_pack:load_error('duplicate-extension', "pack ~s names one ext_key twice in a scope",
+                                   [Name]);
+        false -> ok
+    end,
+    [gt_pack:load_error('extension-read', "pack ~s: a line names ~s; only extend and extensions touch the list",
+                        [Name, Key])
+     || {Key, {<<"core">>, KName}, _} <- Named,
+        KName =:= <<"extensions">> orelse is_ext_key(KName)],
+    ok.
+
+ext_producer(P) -> <<(maps:get(name, P))/binary, "@", (maps:get(version, P))/binary>>.
+
+%% ---- Version 0.62: the entries of a decode ----
+%% The container of an `extensions` line as the wire holds it: on xml the
+%% element at the path (the group's path ends in `entry`), on json the
+%% member -> absent | {ok, Value}.
+ext_container(xml, Ctx, Loc) -> ?XML(navigate(Ctx, lists:droplast(Loc)));
+ext_container(json, Ctx, Loc) -> ?JSON(member(json, Ctx, Loc));
+ext_container(_Wire, _Ctx, _Loc) -> absent.
+
+%% The entries: the container's items in wire order, then one per `extend`
+%% line that gave a value, common lines before the kind's. The first failure
+%% in that order is the error of the decode; the 17th entry is
+%% extension-too-large. The markers of the `extend` lines and the container
+%% leave the entity; `extensions` is set only when there are entries.
+ext_decode(Pack, Bytes, #{model := Model, lists := Lists} = Entity) ->
+    Cont = maps:get(?EXT_LIST, Lists, none),
+    Extends = maps:get(extends, Pack, []),
+    case Cont =:= none andalso Extends =:= [] of
+        true -> Entity;
+        false ->
+            Fail = fun(N, {Kind, Why}) ->
+                           conv_error(Kind, Pack, "entry ~p: ~s", [N, Why])
+                   end,
+            Items = case Cont of
+                        none -> [];
+                        {raw, Wire, Raw, Loc} -> ext_items(Wire, Raw, {Bytes, Loc}, Fail)
+                    end,
+            Kind = case maps:get(kind, Entity, undefined) of
+                       {_, K} -> K;
+                       _ -> undefined
+                   end,
+            Format = maps:get(name, Pack),
+            Producer = ext_producer(Pack),
+            Lines = [{Key, TypeW, Unit, LocS, V}
+                     || {_, Key, TypeW, Unit, LocS} <- [E || {common, _, _, _, _} = E <- Extends] ++
+                            [E || {S, _, _, _, _} = E <- Extends, S =/= common, S =:= Kind],
+                        {ok, V} <- [maps:find(gt_pack:ext_marker(TypeW, Key), Model)]],
+            {Entries, _} =
+                lists:foldl(
+                  fun({Key, TypeW, Unit, LocS, V}, {Acc, N}) ->
+                          N > 16 andalso Fail(N, {'extension-too-large', "more than 16 entries"}),
+                          Source = case Kind of
+                                       undefined -> <<Format/binary, "/", LocS/binary>>;
+                                       _ -> <<Format/binary, "/", Kind/binary, "/", LocS/binary>>
+                                   end,
+                          U = case Unit of none -> absent; _ -> Unit end,
+                          case ext_entry(Key, TypeW, V, U, Source, Producer) of
+                              {ok, Item} -> {[Item | Acc], N + 1};
+                              Bad -> Fail(N, Bad)
+                          end
+                  end, {lists:reverse(Items), length(Items) + 1}, Lines),
+            Model1 = maps:filter(fun(K, _) -> gt_pack:ext_marker_of(K) =:= false end, Model),
+            Lists1 = case lists:reverse(Entries) of
+                         [] -> maps:remove(?EXT_LIST, Lists);
+                         Es -> (maps:remove(?EXT_LIST, Lists))#{<<"extensions">> => Es}
+                     end,
+            Entity#{model := Model1, lists := Lists1}
+    end.
+
+%% The items of a container, each checked as strictly as an `extend` line.
+ext_items(_Wire, absent, _Doc, _Fail) -> [];
+ext_items(xml, {ok, {element, _, _, Children, Text}}, {Bytes, Loc}, Fail) ->
+    %% text that is not whitespace is the error of the item it precedes, or
+    %% of entry 1 when it follows the last (ruling 15)
+    TextAt = case Text of
+                 undefined -> none;
+                 _ ->
+                     case lists:all(fun(C) -> lists:member(C, " \t\r\n") end, binary_to_list(Text)) of
+                         true -> none;
+                         false ->
+                             case gt_xml:text_position(Bytes, lists:droplast(Loc)) of
+                                 P when is_integer(P), P < length(Children) -> P + 1;
+                                 _ -> 1
+                             end
+                     end
+             end,
+    TextAt =/= none andalso Children =:= [] andalso
+        Fail(1, {'extension-invalid', "text directly in the container"}),
+    {Items, _} = lists:mapfoldl(
+                   fun(E, N) ->
+                           N > 16 andalso Fail(N, {'extension-too-large', "more than 16 entries"}),
+                           N =:= TextAt andalso Fail(N, {'extension-invalid', "text directly in the container"}),
+                           case ext_xml_item(E) of
+                               {ok, Item} -> {Item, N + 1};
+                               Bad -> Fail(N, Bad)
+                           end
+                   end, 1, Children),
+    Items;
+ext_items(json, {ok, {array, Els}}, _Doc, Fail) ->
+    {Items, _} = lists:mapfoldl(
+                   fun(E, N) ->
+                           N > 16 andalso Fail(N, {'extension-too-large', "more than 16 entries"}),
+                           case ext_json_item(E) of
+                               {ok, Item} -> {Item, N + 1};
+                               Bad -> Fail(N, Bad)
+                           end
+                   end, 1, Els),
+    Items;
+ext_items(json, {ok, _}, _Doc, Fail) ->
+    Fail(1, {'extension-invalid', "the container is not an array"}).
+
+%% One `entry` element: the six attributes, no element, no text.
+ext_xml_item({element, <<"entry">>, Attrs, [], undefined}) ->
+    Names = [<<"key">>, <<"type">>, <<"value">>, <<"unit">>, <<"source">>, <<"producer">>],
+    Get = fun(N) -> case lists:keyfind(N, 1, Attrs) of {_, V} -> V; false -> absent end end,
+    Required = [N || N <- Names, N =/= <<"unit">>],
+    case [N || {N, _} <- Attrs, not lists:member(N, Names)] of
+        [Extra | _] -> {'extension-invalid', io_lib:format("the attribute ~s is not one of the six", [Extra])};
+        [] ->
+            case [N || N <- Required, Get(N) =:= absent] of
+                [Missing | _] -> {'extension-invalid', io_lib:format("the attribute ~s is missing", [Missing])};
+                [] ->
+                    TypeW = Get(<<"type">>),
+                    Raw = Get(<<"value">>),
+                    Value = try
+                                case TypeW of
+                                    <<"text">> -> {ok, Raw};
+                                    <<"int">> -> {ok, _} = gt_num:int_text(Raw);
+                                    <<"float">> -> {ok, _} = gt_num:num_text(Raw);
+                                    _ -> bad_type
+                                end
+                            catch _:_ -> bad_value
+                            end,
+                    case Value of
+                        {ok, V} -> ext_entry(Get(<<"key">>), TypeW, V, Get(<<"unit">>),
+                                             Get(<<"source">>), Get(<<"producer">>));
+                        bad_type -> {'extension-invalid', "the type is not text, int or float"};
+                        bad_value -> {'extension-invalid', "the value does not parse as its type"}
+                    end
+            end
+    end;
+ext_xml_item({element, <<"entry">>, _, _, _}) ->
+    {'extension-invalid', "an entry holds an element or text"};
+ext_xml_item({element, Name, _, _, _}) ->
+    {'extension-invalid', io_lib:format("the container holds the element ~s, not entry", [Name])}.
+
+%% One array element: an object of the six members, each of its JSON type.
+ext_json_item({object, Ms}) ->
+    Names = [<<"key">>, <<"type">>, <<"value">>, <<"unit">>, <<"source">>, <<"producer">>],
+    Get = fun(N) -> case lists:keyfind(N, 1, Ms) of {_, V} -> V; false -> absent end end,
+    Required = [N || N <- Names, N =/= <<"unit">>],
+    Strings = [<<"key">>, <<"type">>, <<"source">>, <<"producer">>],
+    case [N || {N, _} <- Ms, not lists:member(N, Names)] of
+        [Extra | _] -> {'extension-invalid', io_lib:format("the member ~s is not one of the six", [Extra])};
+        [] ->
+            case [N || N <- Required, Get(N) =:= absent] of
+                [Missing | _] -> {'extension-invalid', io_lib:format("the member ~s is missing", [Missing])};
+                [] ->
+                    NotString = [N || N <- Strings, not is_binary(Get(N))] ++
+                        [<<"unit">> || not (Get(<<"unit">>) =:= absent orelse is_binary(Get(<<"unit">>)))],
+                    case NotString of
+                        [N | _] -> {'extension-invalid', io_lib:format("the member ~s is not a string", [N])};
+                        [] ->
+                            TypeW = Get(<<"type">>),
+                            Raw = Get(<<"value">>),
+                            IsNum = (not is_binary(Raw)) andalso gt_json:is_num(Raw),
+                            Value = case TypeW of
+                                        <<"text">> when is_binary(Raw) -> {ok, Raw};
+                                        <<"int">> when IsNum -> gt_json:num_int(Raw);
+                                        <<"float">> when IsNum -> gt_json:num_float(Raw);
+                                        <<"text">> -> error;
+                                        <<"int">> -> error;
+                                        <<"float">> -> error;
+                                        _ -> bad_type
+                                    end,
+                            case Value of
+                                {ok, V} -> ext_entry(Get(<<"key">>), TypeW, V, Get(<<"unit">>),
+                                                     Get(<<"source">>), Get(<<"producer">>));
+                                bad_type -> {'extension-invalid', "the type is not text, int or float"};
+                                _ -> {'extension-invalid', "the value is not of its type"}
+                            end
+                    end
+            end
+    end;
+ext_json_item(_) -> {'extension-invalid', "an item is not an object"}.
+
+%% The rules every entry follows, from a container item, an `extend` line or
+%% an entity to encode -> {ok, Item} | {Kind, Why}. extension-invalid is
+%% found before extension-too-large (ruling 8). Unit is absent or a binary.
+ext_entry(Key, TypeW, Value, Unit, Source, Producer) ->
+    Invalid = [Why || {true, Why} <-
+                          [{not (is_binary(Key) andalso gt_pack:ext_key_ok(Key)),
+                            "the key is not [a-z][a-z0-9_]* of at most 48 bytes"},
+                           {not lists:member(TypeW, [<<"text">>, <<"int">>, <<"float">>]),
+                            "the type is not text, int or float"},
+                           {Unit =:= <<>>, "the unit is empty"},
+                           {Source =:= <<>>, "the source is empty"},
+                           {Producer =:= <<>>, "the producer is empty"}]],
+    TooLarge = [Why || {true, Why} <-
+                           [{Unit =/= absent andalso byte_size(Unit) > 32, "the unit is over 32 bytes"},
+                            {byte_size(Source) > 128, "the source is over 128 bytes"},
+                            {byte_size(Producer) > 64, "the producer is over 64 bytes"},
+                            {TypeW =:= <<"text">> andalso byte_size(Value) > 256,
+                             "the text value is over 256 bytes"}]],
+    case {Invalid, TooLarge} of
+        {[Why | _], _} -> {'extension-invalid', Why};
+        {[], [Why | _]} -> {'extension-too-large', Why};
+        {[], []} ->
+            VKey = case TypeW of
+                       <<"text">> -> <<"ext_text">>;
+                       <<"int">> -> <<"ext_int">>;
+                       <<"float">> -> <<"ext_float">>
+                   end,
+            M0 = #{<<"ext_key">> => Key, <<"ext_type">> => TypeW, VKey => Value,
+                   <<"ext_source">> => Source, <<"ext_producer">> => Producer},
+            M = case Unit of
+                    absent -> M0;
+                    _ -> M0#{<<"ext_unit">> => Unit}
+                end,
+            {ok, #{model => M, lists => #{}}}
+    end.
+
+%% ---- Version 0.62: the entries of an encode ----
+%% The entity's `extensions` become the items of the `extensions` line's
+%% group, checked by the rules of Decode; a pack without that line writes
+%% none. -> {Entity, none | {Kind, Why}}
+ext_encode(Pack, Entity) ->
+    Lists = maps:get(lists, Entity, #{}),
+    Entries = maps:get(<<"extensions">>, Lists, []),
+    Lists0 = maps:remove(<<"extensions">>, Lists),
+    case maps:get(ext_container, Pack, false) andalso Entries =/= [] of
+        false when Entries =:= [] -> {Entity, none};
+        false -> {Entity#{lists => Lists0}, none};
+        true ->
+            try
+                {Items, _} = lists:mapfoldl(fun(E, N) -> {ext_encode_item(E, N), N + 1} end, 1, Entries),
+                {Entity#{lists => Lists0#{?EXT_LIST => Items}}, none}
+            catch
+                throw:{ext_bad, N, Kind, Why} ->
+                    {Entity#{lists => Lists0},
+                     {Kind, lists:flatten(io_lib:format("entry ~p: ~s", [N, Why]))}}
+            end
+    end.
+
+ext_encode_item(_E, N) when N > 16 -> throw({ext_bad, N, 'extension-too-large', "more than 16 entries"});
+ext_encode_item(E, N) ->
+    M = maps:get(model, E, #{}),
+    Bad = fun(Why) -> throw({ext_bad, N, 'extension-invalid', Why}) end,
+    Eight = [<<"ext_key">>, <<"ext_type">>, <<"ext_text">>, <<"ext_int">>, <<"ext_float">>,
+             <<"ext_unit">>, <<"ext_source">>, <<"ext_producer">>],
+    [Bad(io_lib:format("the entry holds ~s, not one of the eight keys", [K]))
+     || K <- maps:keys(M), not lists:member(K, Eight)],
+    maps:get(lists, E, #{}) =:= #{} orelse Bad("the entry holds a list"),
+    [Bad(io_lib:format("the entry has no ~s", [K]))
+     || K <- [<<"ext_key">>, <<"ext_type">>, <<"ext_source">>, <<"ext_producer">>], not maps:is_key(K, M)],
+    TypeW = maps:get(<<"ext_type">>, M),
+    Values = [{T, K} || {T, K} <- [{<<"text">>, <<"ext_text">>}, {<<"int">>, <<"ext_int">>},
+                                   {<<"float">>, <<"ext_float">>}], maps:is_key(K, M)],
+    VKey = case Values of
+               [{TypeW, K}] -> K;
+               _ -> Bad("ext_type does not name the one value key it holds")
+           end,
+    Value = maps:get(VKey, M),
+    Unit = maps:get(<<"ext_unit">>, M, absent),
+    case ext_entry(maps:get(<<"ext_key">>, M), TypeW, Value, Unit,
+                   maps:get(<<"ext_source">>, M), maps:get(<<"ext_producer">>, M)) of
+        {ok, _} ->
+            VItem = case TypeW of
+                        <<"text">> -> <<"!vt">>;
+                        <<"int">> -> <<"!vi">>;
+                        <<"float">> -> <<"!vf">>
+                    end,
+            IM0 = #{<<"!k">> => maps:get(<<"ext_key">>, M), <<"!t">> => TypeW, VItem => Value,
+                    <<"!s">> => maps:get(<<"ext_source">>, M), <<"!p">> => maps:get(<<"ext_producer">>, M)},
+            IM = case Unit of
+                     absent -> IM0;
+                     _ -> IM0#{<<"!u">> => Unit}
+                 end,
+            #{model => IM, lists => #{}};
+        {Kind, Why} -> throw({ext_bad, N, Kind, Why})
+    end.
 
 %% `range <min> <max>` (0.56) read as its key's type: an `int` key takes
 %% integer text (2a), a `float` key number text (2b); <min> < <max>.
@@ -1510,6 +1886,11 @@ context(#{modules := Modules}, Pairs) when is_list(Pairs) ->
                             "context key ~s is declared by no loaded module", [Key]);
              _ -> ok
          end,
+         %% only extend and extensions touch the entries (0.62)
+         case Mod =:= <<"core">> andalso is_ext_key(Name) of
+             true -> conv_error('extension-read', "context key ~s is a key of the entries", [Key]);
+             false -> ok
+         end,
          try {Key, context_value(Type, Val)}
          catch _:_ ->
              conv_error('key-type-mismatch',
@@ -1643,7 +2024,9 @@ decode_checked(Pack, Bytes) ->
     try decode_wire(Pack, Bytes) of
         Entity ->
             case get(?FAILED) of
-                undefined -> Entity;
+                %% the entries are made after every other line is read
+                %% (0.62, The entries of one decode)
+                undefined -> ext_decode(Pack, Bytes, Entity);
                 Msg -> erlang:error({convert_error, 'transform-decode', Msg})
             end
     catch
@@ -1828,6 +2211,10 @@ scope_read(Wire, Ctx, Lines, Pack) ->
                                   end
                           end
                   end;
+             %% the container of an `extensions` line is read whole when
+             %% the decode ends (ext_decode/3)
+             ({group, ?EXT_LIST, Loc, _Spec, _Body, _LocT}, {M, Ls, F, C, E}) ->
+                  {M, Ls#{?EXT_LIST => {raw, Wire, ext_container(Wire, Ctx, Loc), Loc}}, F, C, E};
              ({group, List, Loc, Spec, Body, _LocT}, {M, Ls, F, C, E}) ->
                   {GPack, Discard} = group_pack(List, Pack),
                   case decode_group(Wire, Ctx, Loc, Spec, Body, GPack, C) of
@@ -2254,6 +2641,12 @@ line_loc({element, Path, _}) -> {element, Path}.
 %% map its member (ruling 27 of 0.5).
 mapped_locs(Lines) ->
     lists:foldl(fun({wh, _, present, _}, Acc) -> Acc;
+                   %% an `extend` line maps nothing for residue (0.62)
+                   ({field, Key, _, _, _, _} = L, Acc) ->
+                        case gt_pack:ext_marker_of(Key) of
+                            false -> Acc#{line_loc(L) => true};
+                            _ -> Acc
+                        end;
                    (L, Acc) -> Acc#{line_loc(L) => true}
                 end, #{}, Lines).
 -endif.
@@ -2497,9 +2890,18 @@ path_text(Path) -> iolist_to_binary(lists:join(<<".">>, Path)).
 %% group's body.
 json_unread_check(Json, Lines) ->
     Fields = maps:from_list([{Loc, true} || {field, _, Loc, _, _, _} <- Lines]),
-    Groups = maps:from_list([{Loc, BLs} || {group, _, Loc, _, #{lines := BLs}, _} <- Lines]),
+    Groups = maps:from_list([{Loc, case List of
+                                        ?EXT_LIST -> container;
+                                        _ -> BLs
+                                    end} || {group, List, Loc, _, #{lines := BLs}, _} <- Lines]),
     unread_value(Json, [], Fields, Groups).
 
+%% the container of an `extensions` line is not residue: its items are
+%% checked by ext_decode/3 (ruling 16 of 0.62)
+unread_value(V, Path, Fields, Groups) when is_map_key(Path, Groups) andalso
+                                            map_get(Path, Groups) =:= container ->
+    _ = {V, Fields},
+    ok;
 unread_value({object, Ms}, Path, Fields, Groups) ->
     lists:foreach(fun({Name, V}) -> unread_value(V, Path ++ [Name], Fields, Groups) end, Ms);
 unread_value({array, Vs}, Path, _Fields, Groups) ->
@@ -2522,16 +2924,27 @@ unread_value(V, Path, Fields, _Groups) ->
 %% ===================================================================
 encode(Engine, Format, Entity) -> encode(pack(Engine, Format), Entity).
 
-encode(#{wire := bits, layout := sequential} = Pack, Entity) ->
+%% The entries of an entity are written by an `extensions` line only; an
+%% entry that breaks a rule of Decode is reported after every other line
+%% has been written (ruling 17 of 0.62), and nothing is written then.
+encode(Pack, Entity0) ->
+    {Entity, ExtErr} = ext_encode(Pack, Entity0),
+    Out = encode_pack(Pack, Entity),
+    case ExtErr of
+        none -> Out;
+        {Kind, Msg} -> conv_error(Kind, Pack, "~s", [Msg])
+    end.
+
+encode_pack(#{wire := bits, layout := sequential} = Pack, Entity) ->
     {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
     ?BITS(gt_seq:encode(Pack, Lines, Defaults, Entity));
-encode(#{wire := cdr} = Pack, Entity) ->
+encode_pack(#{wire := cdr} = Pack, Entity) ->
     {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
     ?CDR(gt_cdr:encode(Pack, Lines, Defaults, Entity));
-encode(#{wire := bits} = Pack, Entity) ->
+encode_pack(#{wire := bits} = Pack, Entity) ->
     {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
     ?BITS(encode_bits(Pack, Lines, {maps:get(model, Entity), maps:get(lists, Entity, #{}), Defaults}));
-encode(#{wire := Wire} = Pack, Entity) ->
+encode_pack(#{wire := Wire} = Pack, Entity) ->
     {Lines, Defaults, Root, Plan} = select_encode(Pack, Entity),
     range_scope(Pack, Lines, maps:get(model, Entity), maps:get(lists, Entity, #{}), Defaults),
     Residue = case maps:get(src, Entity, undefined) =:= maps:get(name, Pack) of
