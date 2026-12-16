@@ -6,7 +6,7 @@ from dataclasses import dataclass, field as dc_field
 
 from .errors import (
     BadDirective, BadLocator, DuplicateKind, MissingDistribution, MissingFormat, MissingRoot, MissingSource,
-    MissingVersion, MissingWire, UnknownDirective, UnknownTransform, UnknownWire, UnterminatedQuote,
+    MissingVersion, MissingWire, UnknownDirective, UnknownTransform, UnknownWire, UnterminatedQuote, ExtensionWire,
 )
 from .transforms import (
     read_number_text,
@@ -57,12 +57,14 @@ PACK_DIRECTIVES = frozenset((
     "inner",  # sequential layouts (0.34): a message of another pack
     "charset",  # 0.46
     "cdr", "representation",  # the `cdr` wire (0.61, ruling 10); they may stand before `wire`
+    "extend", "extensions",  # 0.62
 ))
 # The lines that stand after the `wire` line (5b): before it, `missing-wire`.
 NEEDS_WIRE = frozenset((
     "root", "field", "when", "const", "group", "end", "word_bytes", "bit_order", "layout", "also", "pad", "align",
     "presence", "if", "opt", "chain", "fx", "length", "inner",
     "framing",  # 0.92, ruling 16
+    "extend", "extensions",  # 0.62, ruling 6
 ))
 # The number of arguments of each directive: (at least, at most or None). 5e
 # names the directives of exactly one argument.
@@ -95,6 +97,8 @@ ARG_COUNTS = dict({kw: (1, 1) for kw in _ONE_ARG}, **{
     "framing": (1, 1),  # 0.92: `framing self`; the word is checked after the file
     # 0.46: `charset <name> <characters> [<width>]`
     "charset": (2, 3),
+    # 0.62: `extend <ext_key> <locator> <type> [unit <u>] [<transform>]`, `extensions <locator>`
+    "extend": (3, 6), "extensions": (1, 1),
 })
 HEADER_ONCE = ("format", "version", "wire", "distribution")  # a second one is `bad-directive` (5b step 5)
 _SINGLE = ("word_bytes", "bit_order", "layout")
@@ -141,6 +145,7 @@ class Field:
     implicit: bool = False  # `implicit` (0.56): a protobuf scalar at its proto3 default is left out
     range: tuple = None     # `range <min> <max> [wrap]` (0.56): (min text, max text, wrap)
     rng: tuple = None       # set by Engine.add: (min, max, wrap) read as the key's type
+    ext: object = None      # 0.62: the ExtLine of an `extend` line, None for a `field` line
 
     is_field = True
     is_const = False
@@ -329,6 +334,7 @@ class Group:
     is_field = False
     is_const = False
     is_group = True
+    is_ext = False  # 0.62: an `extensions` container (ExtContainer)
     present = False
     gate = None
 
@@ -475,6 +481,8 @@ class Plan:
             for ln in self.lines:
                 if not ln.is_field and ln.present:
                     continue
+                if ln.is_field and ln.ext is not None:
+                    continue  # 0.62: an `extend` line does not map its locator
                 if ln.locator not in mapped:
                     mapped.add(ln.locator)
                     order.append(ln.locator)
@@ -527,6 +535,8 @@ class Pack:
     gates: list = dc_field(default_factory=list)     # the common gate blocks, at any depth, in line order (0.17)
     uper: bool = False         # bits, sequential: `encoding uper` (0.19)
     value_checks: list = dc_field(default_factory=list)  # ValueCheck, in line order (0.20)
+    extends: list = dc_field(default_factory=list)  # 0.62: (Field of an `extend` line, its Kind or None), line order
+    ext_container: bool = False  # 0.62: the pack has an `extensions` line
     _plans: dict = dc_field(default_factory=dict, repr=False)
     _mapped: frozenset = dc_field(default=None, repr=False)
     _kind_index: dict = dc_field(default_factory=dict, repr=False)
@@ -602,7 +612,9 @@ class Pack:
         def walk(lines, prefix):
             for ln in lines:
                 if ln.is_field:
-                    add(prefix + ln.key)
+                    add(prefix + ln.key if ln.ext is None else "extensions[]")  # 0.62
+                elif ln.is_group and ln.is_ext:
+                    add("extensions[]")
                 elif ln.is_group:
                     add(prefix + ln.list + "[]")
                     walk(ln.lines, prefix + ln.list + "[].")
@@ -1568,6 +1580,105 @@ def _open_group(proto, lineno, stack, common_lists, kind_lists, fmt, where, defe
     return g
 
 
+# 0.62: extension entries. The eight keys of an entry, in the order of
+# "Model additions", with their types; the value key of each `ext_type`.
+EXT_LIST = "extensions"
+EXT_KEYS = (("ext_key", "string"), ("ext_type", "string"), ("ext_text", "string"), ("ext_int", "int"),
+            ("ext_float", "float"), ("ext_unit", "string"), ("ext_source", "string"), ("ext_producer", "string"))
+EXT_KEY_NAMES = frozenset(k for k, _ in EXT_KEYS)
+EXT_VALUE_KEY = {"text": "ext_text", "int": "ext_int", "float": "ext_float"}
+EXT_DEFAULT_TRANSFORM = {"text": "string", "int": "int", "float": "float"}
+EXT_KEY_RE = re.compile(r"[a-z][a-z0-9_]*\Z")
+EXT_MAX = 16  # entries of one entity
+
+
+class ExtLine:
+    """What an `extend` line adds to its Field: the entry's key, type and unit."""
+
+    __slots__ = ("ext_key", "ext_type", "unit", "lineno")
+
+    def __init__(self, ext_key, ext_type, unit, lineno):
+        self.ext_key = ext_key
+        self.ext_type = ext_type
+        self.unit = unit
+        self.lineno = lineno
+
+
+class ExtContainer(Group):
+    """`extensions <locator>` (0.62): a group of the list `extensions` whose
+    item lines the engine lays out. `cpath` is the container's own path (on
+    `xml` the element holding the `entry` items, on `json` the array member)."""
+
+    __slots__ = ("cpath",)
+
+    is_ext = True
+
+
+def _resolve_extend(wire, name, args, source, lineno, deferred):
+    """-> Field for one `extend` line (its `ext` set), or None when a check
+    made after the file failed. The line checks in the order of 0.62: the
+    argument count, the transform, the locator form, the key and type words."""
+    where = "%s:%d" % (source, lineno)
+    ext_key, locator, tword = args[0], args[1], args[2]
+    rest = list(args[3:])
+    unit = None
+    unit_bad = False
+    if rest and rest[0] == "unit":
+        if len(rest) < 2:
+            unit_bad = True
+            rest = []
+        else:
+            unit = rest[1]
+            rest = rest[2:]
+    if len(rest) > 1:
+        raise _LineBad(
+            "an 'extend' line is: extend <ext_key> <locator> <text|int|float> [unit <unit>] [<transform>], at %s"
+            % where, format=name, locator=locator,
+        )
+    tname = rest[0] if rest else EXT_DEFAULT_TRANSFORM.get(tword)
+    later = []
+    f = _resolve_field(wire, name, "\x00ext:%d" % lineno, locator, tname or "string", [], source, lineno, later)
+    if not EXT_KEY_RE.match(ext_key) or len(ext_key.encode("utf-8")) > 48:
+        raise _LineBad("ext_key %r is not [a-z][a-z0-9_]* of at most 48 bytes, at %s" % (ext_key, where),
+                       format=name, locator=locator)
+    if tword not in EXT_VALUE_KEY:
+        raise _LineBad("the type of an 'extend' line is text, int or float, got %r at %s" % (tword, where),
+                       format=name, locator=locator)
+    if unit_bad:
+        raise _LineBad("'unit' without its argument, at %s" % where, format=name, locator=locator)
+    if unit is not None and len(unit.encode("utf-8")) > 32:
+        raise _LineBad("a unit is at most 32 bytes, at %s" % where, format=name, locator=locator)
+    deferred.extend(later)
+    if f is None:
+        return None
+    f.ext = ExtLine(ext_key, tword, unit, lineno)
+    return f
+
+
+def _resolve_container(wire, name, locator, source, lineno, deferred):
+    """-> ExtContainer for one `extensions` line on `xml` or `json`: the
+    locator is a group locator of the wire (0.7)."""
+    g = _resolve_group(wire, name, EXT_LIST, locator, [], source, lineno, False, deferred)
+    if wire == "xml":
+        c = ExtContainer(EXT_LIST, locator + "/entry", tuple(g.loc) + ("entry",), lineno)
+        item = [("ext_key", "@key", "string"), ("ext_type", "@type", "string"), ("ext_text", "@value", "string"),
+                ("ext_int", "@value", "int"), ("ext_float", "@value", "float"), ("ext_unit", "@unit", "string"),
+                ("ext_source", "@source", "string"), ("ext_producer", "@producer", "string")]
+        table = TRANSFORMS
+        parse = parse_xml_locator
+    else:
+        c = ExtContainer(EXT_LIST, locator, tuple(g.loc), lineno)
+        item = [("ext_key", "key", "string"), ("ext_type", "type", "string"), ("ext_text", "value", "string"),
+                ("ext_int", "value", "int"), ("ext_float", "value", "float"), ("ext_unit", "unit", "string"),
+                ("ext_source", "source", "string"), ("ext_producer", "producer", "string")]
+        table = JSON_TRANSFORMS
+        parse = parse_json_locator
+    c.cpath = tuple(g.loc)
+    c.broken = g.broken
+    c.lines = [Field(k, loc, table[t], parse(loc), lineno) for k, loc, t in item]
+    return c
+
+
 def _resolve_part_const(wire, name, args, source, lineno, deferred, in_group):
     """-> PartConst for one `const` line of three arguments (0.64), or None.
     The parameters of `part` are a line check on every wire (rulings 11 and
@@ -2148,6 +2259,9 @@ def parse_pack_text(text, *, source="pack.def"):
     armor = []           # bits (0.14): the `armor` lines, checked after the file (`check_armor`)
     encoding = []        # 0.19: the `encoding` lines, checked after the file (`check_encoding`)
     charsets = []        # 0.46: the `charset` lines, checked after the file (`check_charsets`)
+    extends = []         # 0.62: (Field of an `extend` line, its Kind or None), in line order
+    containers = []      # 0.62: the line numbers of the `extensions` lines
+    ext_scopes = set()   # 0.62: id() of the Kind (or of None) holding an `extensions` line
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line:
@@ -2189,6 +2303,11 @@ def parse_pack_text(text, *, source="pack.def"):
         where = "%s:%d" % (source, lineno)
         if kw == "wire":
             wire = args[0]
+        if kw == "extensions" and wire not in ("xml", "json"):  # 0.62 ruling 12: a line check
+            raise ExtensionWire(
+                "'extensions' is a line of the xml and json wires, not %s, at %s" % (wire, where), format=fmt,
+                locator=args[0],
+            )
         if kw in ("tag", "key") or (kw == "checksum" and len(args) == 2) or (kw == "length" and wire == "tlv"):
             # a line of the tlv wire (0.13): its form, its place and its wire
             # are checked after the file is read
@@ -2219,7 +2338,7 @@ def parse_pack_text(text, *, source="pack.def"):
                     "%r is a line of a sequential pack ('layout sequential' on the bits wire), at %s" % (kw, where),
                     format=fmt,
                 ))
-            if gstack and kw not in _GATE_LINES:
+            if gstack and kw not in _GATE_LINES and kw != "extend":  # 0.62 ruling 7: `extend` too
                 # 0.17: only `field`, `const`, `default`, a nested `if` and `end` inside a gate block
                 raise _Deferred(BadDirective("%r inside an 'if' block, at %s" % (kw, where), format=fmt))
             if stack and kw not in _GROUP_LINES:
@@ -2348,6 +2467,25 @@ def parse_pack_text(text, *, source="pack.def"):
                     key_refs.append((f.with_key, None))
                 if f.via is not None:
                     via_fields.append(f)
+            elif kw == "extend":  # 0.62
+                f = _resolve_extend(wire, fmt, args, source, lineno, deferred)
+                if f is None:
+                    continue
+                if gstack:
+                    f.gate = gstack[-1]
+                (current.lines if current is not None else common).append(f)
+                key_refs.append((EXT_VALUE_KEY[f.ext.ext_type], f))
+                extends.append((f, current))
+            elif kw == "extensions":  # 0.62; its wire was checked as the line was read
+                c = _resolve_container(wire, fmt, args[0], source, lineno, deferred)
+                scope = id(current)
+                if scope in ext_scopes or (current is not None and id(None) in ext_scopes):
+                    deferred.append((lineno, BadDirective(
+                        "a second 'extensions' line in one scope, at %s" % where, format=fmt, locator=args[0]
+                    )))
+                ext_scopes.add(scope)
+                containers.append(lineno)
+                (current.lines if current is not None else common).append(c)
             elif kw == "element":  # 0.18; its wire is checked after the file
                 try:
                     loc = parse_xml_locator(args[0], allow_presence=True)
@@ -2497,6 +2635,11 @@ def parse_pack_text(text, *, source="pack.def"):
                 "'via' names table %r, which has no 'map' line, at %s:%d" % (f.via, source, f.lineno),
                 format=name, locator=f.locator,
             )))
+    if extends and containers:  # 0.62 ruling 2
+        deferred.append((max(extends[0][0].lineno, containers[0]), BadDirective(
+            "a pack has 'extend' lines or an 'extensions' line, not both, at %s:%d"
+            % (source, max(extends[0][0].lineno, containers[0])), format=name,
+        )))
     if deferred:
         raise min(deferred, key=lambda d: d[0])[1]
     if wire == "xml" and not root and not (kinds and all(k.root for k in kinds)):
@@ -2520,6 +2663,7 @@ def parse_pack_text(text, *, source="pack.def"):
         delimiter=delimiter, start=text_values.get("start"), checksum=text_values.get("checksum", "none"),
         armor=armor_value,
         gates=common_gates, value_checks=value_checks, late_errors=late_errors,
+        extends=extends, ext_container=bool(containers),
     )
     if wire == "tlv":
         pack.tlv_tag = tlv.get("tag", ("ber-oid",))[0]

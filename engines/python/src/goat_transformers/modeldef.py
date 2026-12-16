@@ -6,9 +6,9 @@ from dataclasses import dataclass, field as dc_field
 from . import derive16
 from .errors import (
     BadDirective, DistributionRefused, DistributionViolation, DuplicateKey, DuplicateModule, MissingDistribution,
-    MissingModule, MissingSource, MissingVersion, UnknownDirective, UnknownModule, UnterminatedQuote,
+    MissingModule, MissingSource, MissingVersion, UnknownDirective, UnknownModule, UnterminatedQuote, ExtensionRead,
 )
-from .packdef import CORE, DISTRIBUTIONS, split_key, tokenize
+from .packdef import CORE, DISTRIBUTIONS, EXT_KEY_NAMES as _EXT_KEY_NAMES, split_key, tokenize
 from .transforms import parse_factor, parse_sep, read_typed
 
 KEY_TYPES = ("string", "float", "int")
@@ -315,8 +315,11 @@ def _check_derives(module, lines, models, source):
         decl = owner.keys.get(k) if owner is not None else None
         if decl is None:  # a list is not a scalar key (ruling 18 of 0.7)
             raise BadDirective("derive names undeclared key %s at %s" % (key, where))
+        if owner is not None and owner.name == CORE and k in _EXT_KEY_NAMES:  # 0.62
+            ext_read.append(ExtensionRead("a derive line names %s, an entry key, at %s" % (key, where)))
         return decl.type
 
+    ext_read = []
     for lineno, args in lines:
         where = "%s:%d" % (source, lineno)
         target, function, arg_keys = args[0], args[1], tuple(args[2:])
@@ -328,6 +331,8 @@ def _check_derives(module, lines, models, source):
             raise BadDirective("derive %s %s at %s: %s" % (target, function, where, e))
         module.derives.append(Derive(target, function, arg_keys, fn, lineno, partial=function == "any",
                                       positional=function.startswith("tokens:")))
+    if ext_read:  # 0.62: after the other checks of the derive lines
+        raise ext_read[0]
 
 
 def scan_uses(text):

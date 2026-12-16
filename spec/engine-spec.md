@@ -8411,8 +8411,8 @@ first source and producer.
     context key, that names the list `extensions` is `key-type-mismatch`,
     and a `derive` line that names it is `bad-directive` (ruling 18 of 0.7):
     those checks run before the load kinds of 0.62. `extension-read` is the
-    error of a line that names an `ext_` key, and of a `group` line that
-    names `extensions`.
+    error of a line that names an `ext_` key, and of a `group` or `requires`
+    line that names `extensions`.
 14. **Bounds of an `extend` entry.** On decode an entry an `extend` line gives
     is checked against the bounds of Decode as a container item is: a text
     value over 256 bytes is `extension-too-large`. Its key, unit, source and
@@ -8427,7 +8427,8 @@ first source and producer.
     directly in the container is `extension-invalid`, reported as the error of
     the item it precedes, or, when it follows the last item, as the error of
     entry 1, found before entry 1's own members are checked.
-    An empty `source` or `producer` attribute is `extension-invalid`.
+    An empty `source` or `producer` attribute is `extension-invalid`, as is
+    any text inside an `entry`, whitespace only included.
 16. **Container items on `json`.** A container that is present and neither an
     array nor `null` is `extension-invalid`, reported as the error of entry 1.
     A `unit` member that is `null` is a member of the wrong JSON type
