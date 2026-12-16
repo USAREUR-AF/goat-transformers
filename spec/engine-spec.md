@@ -8346,6 +8346,9 @@ first source and producer.
   every entry they refuse; an engine tests them in its own suite;
 - `conformance-ext-plain`: a pack without `extensions`, the target that drops
   the entries;
+- `conformance-ext-inner`: a sequential pack whose `inner` line carries a
+  `conformance-ext-bits` message; its entries join the outer entity
+  (ruling 18);
 - `conformance-ext-bits`: `extend` on a fixed layout with a named transform;
   conversion to `conformance-ext-xml` carries the entries, to a pack without
   `extensions` drops them;
