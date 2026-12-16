@@ -7801,3 +7801,88 @@ mapped keys, right after the `key-type-mismatch` check of the same line.
 
 Stated, not yet pinned by a vector: a submessage holding only fields that
 `implicit` leaves out, without a `when … present`.
+
+# Version 0.60: a minimum length for a `length` block
+
+Status: Draft. A `length` block of a sequential layout (Version 0.8) may state
+the least extent it accepts. A message that states a shorter extent is refused
+on decode. Without it, 0.8 reads the lines that start at or after the end of
+the extent as absent (its ruling 7) and encode writes every line, so a
+same-format conversion of a short message returns a longer one. No model
+change.
+
+```
+length <len> [bytes|bits] [plus <n>] min <m>
+  …
+end
+```
+
+## Decode
+
+The length field is read as in 0.8. The extent it states, its value less `n`
+in the block's units, is compared with `m` before any line of the block is
+read: an extent below `m` is `malformed-wire`. An extent of `m` or more is read
+as 0.8 states.
+
+## Encode
+
+The block is written as in 0.8. A written block shorter than `m` units is
+`transform-encode`, checked before the length field is filled in.
+
+## Example
+
+A u-blox UBX message of variable length has fixed fields, then a list that
+runs to the end of the payload: MGA-DBD has 12 bytes of fixed fields before
+its data. A pack selects its kind by class and id and reads the payload in a
+`length 16 bytes` block. Without `min`, the empty payload of the MGA-DBD poll
+request (`b56213800000`) and a payload of 8 bytes decode with the fixed fields
+that start at or past the end absent, and encode writes all 12 bytes. With
+
+```
+length  16  bytes  min  12
+```
+
+both frames are `malformed-wire`, and a 12-byte payload with an empty list
+decodes and encodes back to the same 12 bytes.
+
+## Load errors
+
+`bad-directive`: `min` with no `<m>`; an `<m>` that is not an unsigned decimal
+integer (0.11 ruling 2); an `<m>` above the largest extent the field can state,
+`2^len − 1 − n`; `min` with `whole`. `min` on a `length @<name>` line is
+already `bad-directive` (0.83 Load errors).
+
+## Rulings for 0.60
+
+1. **Amends 0.8 ruling 8:** the words after `length <len>` are, in any order
+   and each at most once, `bytes` or `bits`, `plus <n>`, `whole` and `min <m>`.
+   A second `min` is `bad-directive`.
+2. **The extent compared is the one the field states**, whatever the input
+   holds after it. An extent of at least `m` that runs past the end of the
+   input or of the enclosing extent is as 0.8 states.
+3. **A nested `length` at the end of its enclosing extent** reads as absent
+   (0.8 ruling 21): its field is not read and `min` is not checked.
+4. **`min` and kind selection.** `min` takes no part in selection: a kind is
+   selected by its `when` lines as before, and a short extent in a selected
+   kind is `malformed-wire`, not `no-kind`.
+5. **On encode, a block counted in bytes** is compared with `m` after its
+   padding to a whole byte (0.8).
+6. **`inner`** (0.34, 0.92): `min` is checked on the stated extent before the
+   inner pack reads the block.
+
+## Vectors
+
+Designed, not built; they come with the engines:
+
+- a pack whose kind has `length 16 bytes min 12` around 12 bytes of fields
+  and a `rest` group: the payloads of 0 and 8 bytes are `malformed-wire` on
+  decode; 12 bytes with no items, and 12 bytes followed by one item, round-trip;
+- an entity whose items make a block shorter than `m` (a pack whose `min`
+  exceeds its fixed fields) is `transform-encode`;
+- load vectors for each `bad-directive` above.
+
+Stated, not yet pinned by a vector: `min` with `plus <n>` (the extent
+compared is the field's value less `n`); a block counted in `bits`; a block
+counted in bytes whose lines end inside a byte (ruling 5); a stated extent of
+at least `m` that runs past the end of the input (ruling 2); a nested `length`
+at the end of its enclosing extent (ruling 3); `min` with `inner` (ruling 6).
