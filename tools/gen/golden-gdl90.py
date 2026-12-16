@@ -123,14 +123,17 @@ def fetch(cache):
                 data = r.read()
             with open(local, "wb") as fh:
                 fh.write(data)
-        if hashlib.sha256(open(local, "rb").read()).hexdigest() != sha:
+        with open(local, "rb") as fh:
+            actual = hashlib.sha256(fh.read()).hexdigest()
+        if actual != sha:
             raise SystemExit("golden-gdl90: %s at %s is not SHA-256 %s" % (path, COMMIT[:7], sha))
     return base
 
 
 def test_frames(base):
     """{test name: frame body (between the flags)} from the decoder tests."""
-    src = open(os.path.join(base, "gdl90", "tests", "test_decoder.py"), encoding="utf-8").read()
+    with open(os.path.join(base, "gdl90", "tests", "test_decoder.py"), encoding="utf-8") as fh:
+        src = fh.read()
     out = {}
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.FunctionDef) and node.name in TESTS:
@@ -250,8 +253,11 @@ def main(argv=None):
     vecs = build(fetch(args.cache))
     have = {n for n in os.listdir(OUT) if n.startswith("golden-") and n.endswith(".json")}
     if args.check:
+        def written(n):
+            with open(os.path.join(OUT, n), encoding="utf-8") as fh:
+                return fh.read()
         bad = sorted(n for n in set(vecs) | have
-                     if n not in vecs or n not in have or open(os.path.join(OUT, n), encoding="utf-8").read() != text(vecs[n]))
+                     if n not in vecs or n not in have or written(n) != text(vecs[n]))
         if bad:
             print("golden-gdl90: %d vector(s) differ from what the reference writes: %s" % (len(bad), ", ".join(bad[:10])),
                   file=sys.stderr)
