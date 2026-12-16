@@ -1,0 +1,16 @@
+{
+  "name": "canonical-member-order-and-numbers",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"producer\":\"p@1\",\"source\":\"s/1\",\"value\":2.0,\"type\":\"float\",\"key\":\"a\"},{\"key\":\"b\",\"type\":\"float\",\"value\":1e2,\"unit\":\"m\",\"source\":\"s/2\",\"producer\":\"p@1\"},{\"key\":\"c\",\"type\":\"float\",\"value\":2.50,\"source\":\"s/3\",\"producer\":\"p@1\"},{\"key\":\"d\",\"type\":\"int\",\"value\":-7,\"source\":\"s/4\",\"producer\":\"p@1\"}]}}",
+  "expect": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"float\",\"value\":2,\"source\":\"s/1\",\"producer\":\"p@1\"},{\"key\":\"b\",\"type\":\"float\",\"value\":100,\"unit\":\"m\",\"source\":\"s/2\",\"producer\":\"p@1\"},{\"key\":\"c\",\"type\":\"float\",\"value\":2.5,\"source\":\"s/3\",\"producer\":\"p@1\"},{\"key\":\"d\",\"type\":\"int\",\"value\":-7,\"source\":\"s/4\",\"producer\":\"p@1\"}]}}",
+  "model": {
+    "extensions[0].ext_float": "2",
+    "extensions[1].ext_float": "100",
+    "extensions[1].ext_unit": "m",
+    "extensions[2].ext_float": "2.5",
+    "extensions[3].ext_int": "-7"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, Encode: members in table order; ruling 3: numbers in the json wire's canonical output (0.5; ruling 2f of 0.11: 2, 100, 2.5)"
+}

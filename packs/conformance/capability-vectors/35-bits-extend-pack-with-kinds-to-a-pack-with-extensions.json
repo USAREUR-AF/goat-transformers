@@ -1,0 +1,13 @@
+{
+  "name": "35-bits-extend-pack-with-kinds-to-a-pack-with-extensions",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-json-carry",
+  "grade": "full",
+  "carried": [
+    "lat",
+    "lon",
+    "hae",
+    "extensions[]"
+  ],
+  "dropped": []
+}

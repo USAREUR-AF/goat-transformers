@@ -17,6 +17,7 @@ Cursor on Target event XML, the `<event>` document with a `<point>` and
 | `detail/remarks` text | `track.status_text` | the track's status flags as comma-separated tokens (`test-data`, `simulated`, `tentative`, `coasting`, `final-update`), derived when the entity has none (`tokens`, spec 0.18), as the open-billie translator writes it; a sender's free-text remarks decode as they are |
 | `@time`, `@stale` as written | `time_text`, `stale_text` | the sender's text, unparsed, for a target that keeps it (`geo-track-v1`). Encode writes `time_ms` and `stale_ms` first, so the text is written only when the instant is absent |
 | `detail/uid/@Droid` | `display_name` | the name the sender shows for the entity |
+| `detail/goat_extensions` | `extensions` | the typed entries of values the model has no key for (spec 0.62, ADR 0007): one `entry` element per entry, attributes `key`, `type`, `value`, `unit`, `source`, `producer`; written as the last child of `detail`, and not at all when the entity has no entries |
 
 `<detail>` is written on every encode, empty when nothing inside it is (`element detail`, spec 0.18).
 

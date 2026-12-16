@@ -1,0 +1,9 @@
+{
+  "name": "seventeenth-item-is-too-large-whatever-it-holds",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"k01\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"k02\" type=\"int\" value=\"2\" source=\"s/2\" producer=\"p@1\"/><entry key=\"k03\" type=\"int\" value=\"3\" source=\"s/3\" producer=\"p@1\"/><entry key=\"k04\" type=\"int\" value=\"4\" source=\"s/4\" producer=\"p@1\"/><entry key=\"k05\" type=\"int\" value=\"5\" source=\"s/5\" producer=\"p@1\"/><entry key=\"k06\" type=\"int\" value=\"6\" source=\"s/6\" producer=\"p@1\"/><entry key=\"k07\" type=\"int\" value=\"7\" source=\"s/7\" producer=\"p@1\"/><entry key=\"k08\" type=\"int\" value=\"8\" source=\"s/8\" producer=\"p@1\"/><entry key=\"k09\" type=\"int\" value=\"9\" source=\"s/9\" producer=\"p@1\"/><entry key=\"k10\" type=\"int\" value=\"10\" source=\"s/10\" producer=\"p@1\"/><entry key=\"k11\" type=\"int\" value=\"11\" source=\"s/11\" producer=\"p@1\"/><entry key=\"k12\" type=\"int\" value=\"12\" source=\"s/12\" producer=\"p@1\"/><entry key=\"k13\" type=\"int\" value=\"13\" source=\"s/13\" producer=\"p@1\"/><entry key=\"k14\" type=\"int\" value=\"14\" source=\"s/14\" producer=\"p@1\"/><entry key=\"k15\" type=\"int\" value=\"15\" source=\"s/15\" producer=\"p@1\"/><entry key=\"k16\" type=\"int\" value=\"16\" source=\"s/16\" producer=\"p@1\"/><entry key=\"k17\" type=\"bool\" value=\"x\" source=\"s/17\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect_error": "extension-too-large",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 8: the count of 16 is checked before the item's own members, so a 17th item with a bad type is extension-too-large"
+}

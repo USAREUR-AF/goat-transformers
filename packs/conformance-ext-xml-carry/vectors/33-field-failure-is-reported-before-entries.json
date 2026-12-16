@@ -1,0 +1,9 @@
+{
+  "name": "field-failure-is-reported-before-entries",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"x\" lon=\"-85.5\"/><detail><ext><entry key=\"c\" type=\"bool\" value=\"1\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect_error": "transform-decode",
+  "source": "synthetic",
+  "reference": "spec 0.62, The entries of one decode: entries are checked after every field has been read; a decode that fails for another reason reports that failure"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "container-is-an-object",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":{}}}",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: on json the container is not an array"
+}

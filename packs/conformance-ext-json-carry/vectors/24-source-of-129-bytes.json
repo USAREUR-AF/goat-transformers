@@ -1,0 +1,9 @@
+{
+  "name": "source-of-129-bytes",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"int\",\"value\":1,\"source\":\"s/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"producer\":\"p@1\"}]}}",
+  "expect_error": "extension-too-large",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: `source` over 128 bytes"
+}

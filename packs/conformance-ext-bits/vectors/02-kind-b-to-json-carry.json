@@ -1,0 +1,29 @@
+{
+  "name": "kind-b-to-json-carry",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-json-carry",
+  "input": "02122dee40cd09bc4041423132fdf3007d",
+  "expect": "{\"pos\":{\"lat\":30.5,\"lon\":-85.5,\"hae\":12.5},\"meta\":{\"ext\":[{\"key\":\"hae_raw\",\"type\":\"int\",\"value\":125,\"source\":\"conformance-ext-bits/b/0:120:16\",\"producer\":\"conformance-ext-bits@0.62.0\"},{\"key\":\"label\",\"type\":\"text\",\"value\":\"AB12\",\"source\":\"conformance-ext-bits/b/0:72:32\",\"producer\":\"conformance-ext-bits@0.62.0\"},{\"key\":\"temp\",\"type\":\"float\",\"value\":-5.25,\"unit\":\"degC\",\"source\":\"conformance-ext-bits/b/0:104:16\",\"producer\":\"conformance-ext-bits@0.62.0\"}]}}",
+  "model": {
+    "@kind": "b",
+    "extensions.#": "3",
+    "extensions[0].ext_key": "hae_raw",
+    "extensions[0].ext_type": "int",
+    "extensions[0].ext_int": "125",
+    "extensions[0].ext_source": "conformance-ext-bits/b/0:120:16",
+    "extensions[0].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_key": "label",
+    "extensions[1].ext_type": "text",
+    "extensions[1].ext_text": "AB12",
+    "extensions[1].ext_source": "conformance-ext-bits/b/0:72:32",
+    "extensions[1].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[2].ext_key": "temp",
+    "extensions[2].ext_type": "float",
+    "extensions[2].ext_float": "-5.25",
+    "extensions[2].ext_source": "conformance-ext-bits/b/0:104:16",
+    "extensions[2].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[2].ext_unit": "degC"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend` in a kind: entries in line order; one ext_key in two kinds; label bytes 41 42 31 32 through ascii are AB12, temp 0xfdf3 = -525 through sscale:1/100 is -5.25"
+}

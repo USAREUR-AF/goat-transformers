@@ -1,0 +1,9 @@
+{
+  "name": "ext-02-entry-with-a-bad-type",
+  "from": "cot-xml",
+  "to": "cot-xml",
+  "input": "<event version=\"2.0\" uid=\"J-01334\" type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00Z\" start=\"2021-02-27T20:00:00Z\" how=\"m-g\"><point lat=\"30.0090027\" lon=\"-85.9578182\" hae=\"-42.6\" ce=\"45.3\" le=\"99.5\"/><detail><contact callsign=\"GATOR\"/><goat_extensions><entry key=\"operator_lat\" type=\"double\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"operator_lon\" type=\"float\" value=\"-85.5\" unit=\"deg\" source=\"remote-id/system/0:48:32\" producer=\"remote-id@1.0.0\"/></goat_extensions></detail></event>",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: an item whose `type` is not text, int or float fails the decode with extension-invalid"
+}

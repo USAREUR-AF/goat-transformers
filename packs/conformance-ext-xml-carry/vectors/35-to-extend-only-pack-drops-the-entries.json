@@ -1,0 +1,12 @@
+{
+  "name": "to-extend-only-pack-drops-the-entries",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/></msg>",
+  "model": {
+    "extensions.#": "2"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, Capability: `extend` does not make a pack a target for the list; convert to a pack whose only touch of the list is `extend` drops the entries"
+}

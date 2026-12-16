@@ -1,0 +1,20 @@
+# Conformance probe pack for `extensions` (spec 0.62) on the `xml` wire.
+# Public. No kinds. The container is the element `detail/ext`; each child
+# element `entry` is one entry, its attributes `key`, `type`, `value`, `unit`,
+# `source` and `producer`, written in that order. `how` is written in
+# `detail/note` after the container, so `detail` is shared by the two lines
+# (ruling 4 of 0.62) and `ext` comes before `note` (the position of a `group`
+# line, 0.7). With no entries nothing is written: no `ext`, and no `detail`
+# when `how` is absent too.
+format  conformance-ext-xml-carry
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    xml
+root    msg
+field   uid    @id       string
+field   lat    pos/@lat  float
+field   lon    pos/@lon  float
+field   hae    pos/@hae  float
+extensions  detail/ext
+field   how    detail/note/#text  string

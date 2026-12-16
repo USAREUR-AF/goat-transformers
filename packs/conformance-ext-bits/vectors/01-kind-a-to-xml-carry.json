@@ -1,0 +1,32 @@
+{
+  "name": "kind-a-to-xml-carry",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-xml-carry",
+  "input": "01122dee40cd09bc4008662a000000007d",
+  "expect": "<msg><pos lat=\"30.5\" lon=\"-85.5\" hae=\"12.5\"/><detail><ext><entry key=\"hae_raw\" type=\"int\" value=\"125\" source=\"conformance-ext-bits/a/0:120:16\" producer=\"conformance-ext-bits@0.62.0\"/><entry key=\"temp\" type=\"float\" value=\"21.5\" unit=\"degC\" source=\"conformance-ext-bits/a/0:72:16\" producer=\"conformance-ext-bits@0.62.0\"/><entry key=\"level\" type=\"int\" value=\"42\" source=\"conformance-ext-bits/a/0:88:8\" producer=\"conformance-ext-bits@0.62.0\"/></ext></detail></msg>",
+  "model": {
+    "@kind": "a",
+    "lat": "30.5",
+    "lon": "-85.5",
+    "hae": "12.5",
+    "extensions.#": "3",
+    "extensions[0].ext_key": "hae_raw",
+    "extensions[0].ext_type": "int",
+    "extensions[0].ext_int": "125",
+    "extensions[0].ext_source": "conformance-ext-bits/a/0:120:16",
+    "extensions[0].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_key": "temp",
+    "extensions[1].ext_type": "float",
+    "extensions[1].ext_float": "21.5",
+    "extensions[1].ext_source": "conformance-ext-bits/a/0:72:16",
+    "extensions[1].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_unit": "degC",
+    "extensions[2].ext_key": "level",
+    "extensions[2].ext_type": "int",
+    "extensions[2].ext_int": "42",
+    "extensions[2].ext_source": "conformance-ext-bits/a/0:88:8",
+    "extensions[2].ext_producer": "conformance-ext-bits@0.62.0"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend` on a fixed layout with a named transform; ext_source `<format>/<kind>/<locator>` in a pack with kinds, the common line hae_raw naming the selected kind (ruling 11) and coming first (The entries of one decode: common lines before the kind's); temp 0x0866 = 2150 through sscale:1/100 is 21.5, level 0x2a = 42; lat 0x122dee40 = 305000000 and lon 0xcd09bc40 = -855000000 through sscale:1/10000000, hae 0x007d = 125 through sscale:1/10 (ruling 1 of 0.5: v * num / den)"
+}

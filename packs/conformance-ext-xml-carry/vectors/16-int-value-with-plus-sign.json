@@ -1,0 +1,9 @@
+{
+  "name": "int-value-with-plus-sign",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"a\" type=\"int\" value=\"+5\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: `value` does not parse as int (ruling 2a of 0.11: no `+`); the second item fails, the first is valid"
+}

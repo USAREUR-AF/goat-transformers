@@ -1,0 +1,9 @@
+{
+  "name": "key-is-a-number",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":1,\"type\":\"int\",\"value\":1,\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: a member has the wrong JSON type"
+}

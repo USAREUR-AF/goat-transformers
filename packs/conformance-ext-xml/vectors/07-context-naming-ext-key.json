@@ -1,0 +1,12 @@
+{
+  "name": "context-naming-ext-key",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"u2\"><pos lat=\"1.5\" lon=\"2.5\"/></msg>",
+  "expect_error": "extension-read",
+  "context": {
+    "ext_key": "x"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, No line reads an entry: convert with context that names an ext_ key is extension-read, checked where 0.6 checks a context key"
+}

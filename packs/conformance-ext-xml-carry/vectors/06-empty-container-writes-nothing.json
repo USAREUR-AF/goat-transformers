@@ -1,0 +1,12 @@
+{
+  "name": "empty-container-writes-nothing",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext/></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/></msg>",
+  "model": {
+    "extensions.#": "absent"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: a container with no items gives no entries and the list is absent; Encode: an entity with no extensions writes nothing, no empty container; ruling 20 of 0.7: no container elements on the way"
+}

@@ -1,0 +1,18 @@
+# Conformance probe pack for `extensions` (spec 0.62) on the `json` wire.
+# Public. No kinds. The container is the member `meta.ext`, an array; each
+# element is one entry, an object with the members `key`, `type`, `value`,
+# `unit`, `source` and `producer`, written in that order. `value` is a string
+# for `text` and a number for `int` and `float`. `how` is the member
+# `meta.how`, after the container in the object `meta`. With no entries no
+# array is written, and `meta` is not written when it would be empty.
+format  conformance-ext-json-carry
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    json
+field   uid    id       string
+field   lat    pos.lat  float
+field   lon    pos.lon  float
+field   hae    pos.hae  float
+extensions  meta.ext
+field   how    meta.how  string

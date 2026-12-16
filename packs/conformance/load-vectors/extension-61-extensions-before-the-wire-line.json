@@ -1,0 +1,9 @@
+{
+  "name": "extension-61-extensions-before-the-wire-line",
+  "models": [
+    "module core\nversion 0.4.0\ndistribution public\nsource \"probe\"\nkey uid string -\nkey type string -\nkey lat float deg\nkey lon float deg\nkey hae float m\nkey callsign string -\nkey how string -\nkey time_ms int ms\nlist extensions \"entries\"\nkey ext_key string -\nkey ext_type string -\nkey ext_text string -\nkey ext_int int -\nkey ext_float float -\nkey ext_unit string -\nkey ext_source string -\nkey ext_producer string -\n",
+    "module probe\nversion 0.1.0\ndistribution public\nsource \"probe\"\nkey n int -\nkey x int -\nkey label string -\nkey operator_lat float deg\nlist items \"a list\"\n"
+  ],
+  "pack": "format probe\nversion 0.62.0\ndistribution public\nsource \"probe\"\nuses probe\nextensions detail/ext\nwire xml\nroot msg\nfield uid @id string\n",
+  "expect_error": "missing-wire"
+}
