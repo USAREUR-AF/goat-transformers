@@ -8349,6 +8349,32 @@ first source and producer.
   `bad-directive` of the line, `extend` in a group and in a sequential layout,
   `extensions` on `bits`, and context naming `ext_key`.
 
+## Rulings for 0.62
+
+1. **The model must have the list.** A pack with an `extend` or `extensions`
+   line loads only when `core` declares the list `extensions` and the eight
+   keys of Model additions with their types: `undeclared-key` for one that is
+   missing, `key-type-mismatch` for one of another type. A load vector states
+   them in its `core` module.
+2. **One pack does not both write and carry entries.** A pack with an
+   `extend` line and an `extensions` line is `bad-directive`, checked after
+   the file is read. Otherwise a same-format round trip would write the
+   `extend` entries into the container, and decoding that output would give
+   each entry twice.
+3. **Values on the wire.** On `xml` an `int` value is written as the `int`
+   transform writes it and a `float` as the `float` transform writes it
+   (shortest round-trip decimal); on `json` both are numbers in the wire's
+   canonical output (Version 0.5). A text value is written as is, escaped as
+   the wire escapes text.
+4. **Where the container is written.** On `xml` the path's elements are
+   created as a `group` line's are (0.7, Encode), and an element on the path
+   that the pack writes for another line is shared, not written twice. On
+   `json` the member path is created as a `group` line's is.
+5. **`ext_type` decides the value key.** On decode from a container, an item
+   with `type` `int` gives `ext_int`, and so on; the other two value keys are
+   absent. On encode, an entry whose `ext_type` names a value key that is
+   absent, or that also holds another value key, is `extension-invalid`.
+
 ## Not in 0.62
 
 `extend` in a sequential layout, and an `extensions` container on a wire
