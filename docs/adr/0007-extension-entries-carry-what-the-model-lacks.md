@@ -17,7 +17,7 @@ output that writes the value).
 `model/core.def`: key `ext_source` added, `string`, `-`.
 `model/core.def`: key `ext_producer` added, `string`, `-`.
 `model/core.def`: version 0.3.0 → 0.4.0.
-`spec/engine-spec.md`: the pack directive `extend` and its load checks.
+`spec/engine-spec.md`: the pack directives `extend` and `extensions`, their load checks and the error kinds `extension-shadows-key`, `extension-limit`, `duplicate-extension`, `extension-too-large`, `extension-read` and `extension-wire`.
 `docs/extension-register.md`: new; one row per extension key.
 No key is renamed or retyped.
 
@@ -33,8 +33,9 @@ Residue).
 
 Example: the `remote-id` pack decodes the operator's position from the ASTM
 F3411 System message into `rid.operator_lat` and `rid.operator_lon`
-(packs/remote-id/pack.def, lines 100-101). No other pack maps a `rid` key, so a
-Remote ID track converted to CoT arrives without the operator's position. A
+(packs/remote-id/pack.def, lines 100-101). No other pack maps either key, and
+no output pack writes them, so a Remote ID track converted to CoT arrives
+without the operator's position. A
 unit that must show it on a counter-UAS display can wait for `core` or `track`
 keys, which under ADR 0006 decision 8 come with the output that writes them,
 or go without.
@@ -67,21 +68,32 @@ list must stay a short, visible path, never a second model.
      equal to a declared model key (`extension-shadows-key`: when the model has
      the key, the pack maps it with `field`);
    - more than 16 `extend` lines in one pack (`extension-limit`);
-   - the same `ext_key` twice in one kind (`duplicate-key`).
+   - the same `ext_key` twice in one kind (`duplicate-extension`).
 
 4. **Entries are size-bounded.** An entity holds at most 16 entries, and an
-   `ext_text` value at most 256 bytes of UTF-8. A decoded text value longer
-   than that fails the decode with `extension-too-large`: the pack is wrong,
-   and a vector or a shadow run shows it on the first message, where a cut
-   value would pass unseen.
+   `ext_text` value at most 256 bytes of UTF-8. A decode that would give an
+   entity a 17th entry, from `extend` lines and an `extensions` container
+   together (decision 5), or a text value longer than 256 bytes, fails with
+   `extension-too-large`: the pack is wrong, and a vector or a shadow run
+   shows it on the first message, where a cut value or a dropped entry would
+   pass unseen.
 
-5. **No core consumer reads an entry.** Inside the library no `derive`,
-   `requires`, `when`, `via` or typemap line names an `ext_` key, and no
-   `field` line maps one; the load check is `extension-read`. An output writes
-   the list whole, as name and value pairs, only where its format has a
-   generic name/value container; the first is `cot-xml`, under
-   `detail`. Every other output drops the list, and the capability report and
-   the loss report (spec 0.30) name it. Outside the library, goat-processors
+5. **No core consumer reads an entry; a container carries the list whole.**
+   Inside the library no `field`, `derive`, `requires`, `when`, `via` or
+   typemap line names an `ext_` key or the `extensions` list; the load check
+   is `extension-read`. The one directive that touches the list is
+   `extensions <locator>`, in a pack whose format has a generic name/value
+   container. On encode the engine writes every entry at the locator, one
+   item per entry with its key, type, value, unit, source and producer; on
+   decode it reads the items back into the list unchanged, so an entry keeps
+   its first source and producer across hops. The engine, not the pack,
+   lays out the items, by wire: on `xml` one element `entry` per entry with
+   the attributes `key`, `type`, `value`, `unit`, `source` and `producer`; on
+   `json` one object per entry with those members. On any other wire the
+   directive is refused at load (`extension-wire`). `extension-read` exempts
+   only this directive. The first pack to carry it is `cot-xml`, as
+   `extensions detail/goat_extensions`. Every other output drops the list,
+   and the capability report and the loss report (spec 0.30) name it. Outside the library, goat-processors
    and the open-billie translator pass entries through and decide nothing on
    them.
 
@@ -111,7 +123,7 @@ list must stay a short, visible path, never a second model.
 | This decision | Written |
 | `core.extensions` and its item keys | Designed, not built |
 | `extend` directive and load checks, in the spec and the seven engines | Designed, not built |
-| CoT output of the list | Designed, not built |
+| `extensions` directive and the `cot-xml` container | Designed, not built |
 | `docs/extension-register.md` and its CI check | Designed, not built |
 | `goat_transformers_extension_entries_total` in the open-billie translator | Designed, not built |
 
