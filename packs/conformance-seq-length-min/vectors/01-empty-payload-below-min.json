@@ -1,0 +1,9 @@
+{
+  "name": "empty-payload-below-min",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "010000",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: the stated extent is compared with m before any line of the block is read; an extent below m is malformed-wire. Kind a, stated length 0, min 12 (the 0.60 Example: the empty MGA-DBD poll payload). Without min 0.8 ruling 7 would read x, y, z as absent."
+}

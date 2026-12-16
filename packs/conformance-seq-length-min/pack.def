@@ -1,0 +1,33 @@
+# Conformance probe pack for a minimum length (spec 0.60), most significant
+# bit first. Public. The shape of a u-blox UBX message of variable length:
+#
+#   byte 0      the kind: 1 selects kind a, 2 selects kind b
+#   kind a      a 16-bit length in bytes, at least 12 (`min 12`): x, y and z
+#               in 32 bits each, then a group of one byte per item that runs to
+#               the end of the extent
+#   kind b      one byte, n
+format       conformance-seq-length-min
+version      0.60.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+uses         probe
+wire         bits
+layout       sequential
+bit_order    msb
+
+kind  a
+when  8  1
+requires  probe.x
+length  16  bytes  min  12
+  field  probe.x  32  uint
+  field  probe.y  32  uint
+  field  probe.z  32  uint
+  group  probe.nums  rest
+    field  probe.val  8  uint
+  end
+end
+
+kind  b
+when  8  2
+requires  probe.n
+field  probe.n  8  uint

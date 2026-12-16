@@ -1,0 +1,9 @@
+{
+  "name": "block-2-bits-below-min",
+  "from": "conformance-seq-length-min-units",
+  "to": "conformance-seq-length-min-units",
+  "input": "0103112212a002ab90",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: block 2 is counted in bits; stated 4 bits is below min 5: malformed-wire. Layout: n | length 8 bytes plus 1 min 2 (x, y) | length 6 bits min 5 (z) | align 8 | length 8 bytes min 2 (c1 8 bits, w 4 bits)."
+}

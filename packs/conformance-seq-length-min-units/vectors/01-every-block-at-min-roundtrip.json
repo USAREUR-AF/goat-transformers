@@ -1,0 +1,17 @@
+{
+  "name": "every-block-at-min-roundtrip",
+  "from": "conformance-seq-length-min-units",
+  "to": "conformance-seq-length-min-units",
+  "input": "0103112216a002ab90",
+  "expect": "0103112216a002ab90",
+  "model": {
+    "probe.n": "1",
+    "probe.x": "17",
+    "probe.y": "34",
+    "probe.z": "21",
+    "probe.c1": "171",
+    "probe.w": "9"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: each stated extent equals its min (block 1: field 3 less plus 1 = 2 bytes; block 2: 5 bits; block 3: 2 bytes); Encode: block 1 is 2 bytes (field 03), block 2 is 5 bits (field 000101), align writes 5 zero bits, block 3 is 12 bits padded to 2 bytes (ruling 5) (field 02). Layout: n | length 8 bytes plus 1 min 2 (x, y) | length 6 bits min 5 (z) | align 8 | length 8 bytes min 2 (c1 8 bits, w 4 bits)."
+}

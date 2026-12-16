@@ -7804,7 +7804,7 @@ Stated, not yet pinned by a vector: a submessage holding only fields that
 
 # Version 0.60: a minimum length for a `length` block
 
-Status: Draft. A `length` block of a sequential layout (Version 0.8) may state
+Status: Written. A `length` block of a sequential layout (Version 0.8) may state
 the least extent it accepts. A message that states a shorter extent is refused
 on decode. Without it, 0.8 reads the lines that start at or after the end of
 the extent as absent (its ruling 7) and encode writes every line, so a
@@ -7872,17 +7872,20 @@ already `bad-directive` (0.83 Load errors).
 
 ## Vectors
 
-Designed, not built; they come with the engines:
+- `conformance-seq-length-min`: a kind with `length 16 bytes min 12` around
+  12 bytes of fields and a `rest` group; payloads of 0, 4, 8 and 11 bytes are
+  `malformed-wire` with the kind selected (ruling 4), a stated extent below
+  `m` with more input after it is `malformed-wire` (ruling 2), 12 bytes with
+  no items and with one and three items round-trip, and a block shorter than
+  `m` on encode to `conformance-seq-length-min-enc` is `transform-encode`;
+- `conformance-seq-length-min-units`: `min` with `plus 1`, a block counted in
+  `bits`, and a block in bytes whose 12 bits reach `min 2` after padding
+  (ruling 5);
+- `ubx-mga-var`: the empty payload of the MGA-DBD poll request and an 8-byte
+  payload are `malformed-wire`; 12 bytes with no data round-trip;
+- load vectors 9600 to 9617: the words in any order (ruling 1), `min 0`, the
+  largest `m`, with and without `plus`, and each `bad-directive` above.
 
-- a pack whose kind has `length 16 bytes min 12` around 12 bytes of fields
-  and a `rest` group: the payloads of 0 and 8 bytes are `malformed-wire` on
-  decode; 12 bytes with no items, and 12 bytes followed by one item, round-trip;
-- an entity whose items make a block shorter than `m` (a pack whose `min`
-  exceeds its fixed fields) is `transform-encode`;
-- load vectors for each `bad-directive` above.
-
-Stated, not yet pinned by a vector: `min` with `plus <n>` (the extent
-compared is the field's value less `n`); a block counted in `bits`; a block
-counted in bytes whose lines end inside a byte (ruling 5); a stated extent of
-at least `m` that runs past the end of the input (ruling 2); a nested `length`
-at the end of its enclosing extent (ruling 3); `min` with `inner` (ruling 6).
+Stated, not yet pinned by a vector: a nested `length` at the end of its
+enclosing extent (ruling 3); `min` with `inner` (ruling 6); on encode, a block
+with `plus` compared in its own units, not by the value of its field.
