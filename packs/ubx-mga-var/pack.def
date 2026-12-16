@@ -18,7 +18,7 @@ when  8  19
 kind  mga_dbd
 when  8  128
 requires  ubxmga.mga_dbd_reserved1_01
-length  16  bytes
+length  16  bytes  min  12
   field  ubxmga.mga_dbd_reserved1_01  64  uint
   field  ubxmga.mga_dbd_reserved1_02  32  uint
   group  ubxmga.mga_dbd_data  rest

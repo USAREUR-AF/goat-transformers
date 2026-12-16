@@ -54,7 +54,7 @@ end
 kind  rxm_spartn_key
 when  8  54
 requires  ubxrxm.rxm_spartn_key_version
-length  16  bytes
+length  16  bytes  min  4
   field  ubxrxm.rxm_spartn_key_version  8  uint
   count  n_numkeys  8
   field  ubxrxm.rxm_spartn_key_reserved0  16  uint

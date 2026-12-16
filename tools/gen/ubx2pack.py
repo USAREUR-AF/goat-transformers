@@ -1063,6 +1063,13 @@ def var_body(lines, ind):
     return o
 
 
+def fixed_bytes(lines):
+    """The bytes of a kind's payload that are there whatever its groups hold:
+    its lines outside groups. A group of no items adds none."""
+    bits = sum(l[2] if l[0] in ("field", "count") else l[1] for l in lines if l[0] != "group")
+    return (bits + 7) // 8
+
+
 def var_pack_text(cp, sha, tag):
     """The sequential pack of the class's definitions of variable length."""
     o = ["# UBX frames of the message class %s (0x%02X) whose payload length is not fixed," % (cp.cname, cp.cls),
@@ -1085,7 +1092,8 @@ def var_pack_text(cp, sha, tag):
         o += ["", "kind  %s" % k.name, "when  8  %d" % k.ident[1]]
         if k.requires:
             o.append("requires  %s" % " ".join(k.requires))
-        o.append("length  16  bytes")
+        m = fixed_bytes(k.lines)
+        o.append("length  16  bytes  min  %d" % m if m else "length  16  bytes")      # spec 0.60
         o += var_body(k.lines, "  ")
         o.append("end")
     return "\n".join(o) + "\n"
@@ -1172,6 +1180,11 @@ def var_pack_md(cp, sha, tag, nvec):
          "characters 0xB5 0x62, the class, the id, the payload length (u16, little-endian)",
          "and the payload, in both directions; a framer adds and checks the two checksum",
          "bytes (`%s`'s pack.md, The message)." % ref, "",
+         ] + ([
+         "A kind with fields outside its groups states their bytes as the least payload",
+         "it accepts (`length 16 bytes min <m>`, engine-spec 0.60). A shorter payload is",
+         "`malformed-wire`, the empty payload of a POLL frame that shares the kind's class",
+         "and id among them.", ""] if any(fixed_bytes(k.lines) for k in cp.var_kinds) else []) + [
          "A text that runs to the end of the payload is a list of byte values, not one text",
          "key: the pack language has no text field whose length is what remains of its extent.", "",
          "A message whose GET, SET and POLL definitions share a class and id has one kind",

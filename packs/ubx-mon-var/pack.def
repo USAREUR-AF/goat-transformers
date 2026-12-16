@@ -18,7 +18,7 @@ when  8  10
 kind  mon_pt2
 when  8  43
 requires  ubxmon.mon_pt2_version
-length  16  bytes
+length  16  bytes  min  24
   field  ubxmon.mon_pt2_version  8  uint
   field  ubxmon.mon_pt2_testmode  8  uint
   count  n_numrfchn  8
@@ -61,7 +61,7 @@ end
 kind  mon_spt
 when  8  47
 requires  ubxmon.mon_spt_version
-length  16  bytes
+length  16  bytes  min  4
   field  ubxmon.mon_spt_version  8  uint
   count  n_numsensor  8
   count  n_numres  8
@@ -84,7 +84,7 @@ end
 kind  mon_ver
 when  8  4
 requires  ubxmon.mon_ver_swversion
-length  16  bytes
+length  16  bytes  min  40
   field  ubxmon.mon_ver_swversion  240  ascii
   field  ubxmon.mon_ver_hwversion  80  ascii
   group  ubxmon.mon_ver_ext  rest

@@ -1,0 +1,9 @@
+{
+  "name": "ubx-mga-var-mga-dbd-poll-is-malformed",
+  "from": "ubx-mga-var",
+  "to": "ubx-mga-var",
+  "input": "b56213800000",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "pyubx2 ubxtypes_poll.py defines MGA-DBD (class 0x13, id 0x80) with an empty payload; kind mga_dbd states min 12 (spec 0.60), so a payload of 0 bytes is malformed-wire"
+}
