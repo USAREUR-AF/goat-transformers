@@ -777,6 +777,60 @@ def build_loads():
            "the file, so bogus wins")
     lv(47, "third-token-absent", HEAD + WIRE + 'field probe.n int16 absent 0\n', BAD,
        ref="0.61 rulings 26 and 13: absent with its value begins the options and is refused on cdr")
+    # ruling 29 (the pack's format line is `probe` in these two)
+    HP = 'format probe\nversion 0.61.0\ndistribution public\nsource "probe"\nuses probe\n'
+    lv(48, "const-value-that-does-not-fit", HP + WIRE + 'field probe.n int16\nconst uint8 256\n', BAD,
+       ref="0.61 ruling 29: 256 does not fit uint8")
+    lv(49, "default-transform-with-parameters", HP + WIRE + 'field probe.n int16\nfield probe.x int16 int:3\n', BAD,
+       ref="0.61 ruling 29: the default transform written with parameters")
+    # ruling 31
+    lv(50, "range-option", HEAD + WIRE + 'field probe.n int16 int range 0 10\n', BAD, ref="0.61 ruling 31")
+    lv(51, "range-wrap-option-then-bogus", HEAD + WIRE + 'field probe.n int16 int range 0 10 wrap\nbogus\n', UD,
+       ref="0.61 ruling 31: after the file, so bogus wins")
+    lv(52, "null-option", HEAD + WIRE + 'field probe.n int16 int null\n', BAD, ref="0.61 ruling 31")
+    lv(53, "implicit-option-then-bogus", HEAD + WIRE + 'field probe.n int16 int implicit\nbogus\n', UD,
+       ref="0.61 ruling 31: after the file, so bogus wins")
+    lv(54, "unlisted-option", HEAD + WIRE + 'map t 1 2\nfield probe.n int16 int via t unlisted\n', BAD,
+       ref="0.61 ruling 31")
+    lv(55, "places-on-uscale", HEAD + WIRE + 'field probe.a uint16 uscale:0.5:0:1\n', BAD, ref="0.61 ruling 31")
+    lv(56, "places-on-sscale-then-bogus", HEAD + WIRE + 'field probe.a int16 sscale:0.5:0:1\nbogus\n', UD,
+       ref="0.61 rulings 31 and 33: after the file, so bogus wins")
+    lv(57, "part-transform-then-bogus", HEAD + WIRE + 'field uid string part:-:0\nbogus\n', UD,
+       ref="0.61 rulings 4 and 31: a known transform, refused after the file, so bogus wins")
+    lv(58, "const-part-line", HEAD + WIRE + 'field probe.n int16\nconst probe.label part:-:0 x\n', BAD,
+       ref="0.61 rulings 27 and 31")
+    lv(59, "gate-block", HEAD + WIRE + 'field probe.x uint8\nif 0:0:1 1\n  field probe.n int16\nend\n', BAD,
+       ref="0.61 ruling 31; 0.17: a gate on a wire other than bits")
+    lv(60, "gate-block-then-bogus",
+       HEAD + WIRE + 'field probe.x uint8\nif 0:0:1 1\n  field probe.n int16\nend\nbogus\n', UD,
+       ref="0.61 ruling 31; ruling 13 of 0.17: after the file, so bogus wins")
+    # ruling 32
+    lv(61, "third-token-range-then-bogus", HEAD + WIRE + 'field probe.n int16 range 0 10\nbogus\n', UD,
+       ref="0.61 rulings 32 and 31: range begins the options and is refused after the file")
+    lv(62, "third-token-null", HEAD + WIRE + 'field probe.n int16 null\n', BAD, ref="0.61 rulings 32 and 31")
+    lv(63, "third-token-implicit-then-bogus", HEAD + WIRE + 'field probe.n int16 implicit\nbogus\n', UD,
+       ref="0.61 rulings 32 and 31")
+    lv(64, "third-token-unlisted", HEAD + WIRE + 'field probe.n int16 unlisted\n', BAD,
+       ref="0.61 rulings 32 and 31")
+    lv(65, "third-token-wrap-then-bogus", HEAD + WIRE + 'field probe.n int16 wrap\nbogus\n', UT,
+       ref="0.61 ruling 32: wrap is an unknown transform name, a line check, before bogus")
+    # ruling 33
+    lv(66, "bool-with-parameter-then-bogus", HEAD + WIRE + 'field probe.x bool bool:1\nbogus\n', UD,
+       ref="0.61 rulings 33 and 29: after the file, so bogus wins")
+    lv(67, "uscale-parameter-that-does-not-parse", HEAD + WIRE + 'field probe.a uint16 uscale:x\n', BAD,
+       ref="0.61 ruling 33")
+    lv(68, "uscale-parameter-that-does-not-parse-then-bogus",
+       HEAD + WIRE + 'field probe.a uint16 uscale:x\nbogus\n', UD, ref="0.61 ruling 33: after the file, so bogus wins")
+    lv(69, "default-transform-with-parameters-then-bogus",
+       HEAD + WIRE + 'field probe.x int16 int:3\nbogus\n', UD, ref="0.61 rulings 33 and 29")
+    # ruling 34
+    SEQ = 'wire bits\nlayout sequential\n'
+    lv(70, "cdr-line-in-a-sequential-bits-pack", HEAD + SEQ + 'cdr 1\nfield probe.qty 8 uint\n', BAD,
+       ref="0.61 rulings 10 and 34")
+    lv(71, "cdr-line-in-a-sequential-bits-pack-then-bogus", HEAD + SEQ + 'cdr 1\nfield probe.qty 8 uint\nbogus\n', UD,
+       ref="0.61 ruling 34: after the file in every layout, so bogus wins")
+    lv(72, "representation-line-in-a-sequential-bits-pack-then-bogus",
+       HEAD + SEQ + 'representation 0000\nfield probe.qty 8 uint\nbogus\n', UD, ref="0.61 ruling 34")
     return L
 
 

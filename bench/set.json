@@ -17,6 +17,7 @@
     "packs/adsb/vectors/01-identification-tc1-roundtrip.json",
     "packs/nmea0183/vectors/40-rmc-to-geojson.json",
     "packs/dhcpv6-options/vectors/01-solicit-options-round-trip.json",
-    "packs/dtn-bpv7/vectors/01-ipn-round-trip.json"
+    "packs/dtn-bpv7/vectors/01-ipn-round-trip.json",
+    "packs/conformance-cdr/vectors/01-roundtrip-every-type.json"
   ]
 }

@@ -1,7 +1,7 @@
 # Benchmark
 
 Each engine runs the same benchmark (engine-spec, Version 0.25, ruling 2):
-the 16 conversion vectors of `bench/set.json`, one or more on every wire, each
+the 17 conversion vectors of `bench/set.json`, one or more on every wire, each
 converted once and checked against its `expect`, then converted 2000 times.
 The run prints the time of one conversion per vector, and the time the engine
 took to load the set's packs. No number fails a check (ruling 2d).

@@ -8080,3 +8080,35 @@ does not equal the bytes the collection takes is `malformed-wire`.
     not fit its type (`const uint8 256`), and a type's default transform
     written with parameters (`int16 int:3`), are `bad-directive` after the
     file.
+30. **`cdr` and Versions 0.24 and 0.25.** `cdr` is a wire of ruling 1a of
+    0.24: a build may leave it out, a build that names no set has all nine
+    wires (the seven 0.24 lists, `cbor` and `cdr`), and a pack on `cdr` in a
+    build without it is `unknown-wire` with the message 1c states. An engine
+    names the switch for `cdr` the way it names the others, in its README.
+    The reduced-build check of 0.24 also loads a pack on `cdr` and expects
+    that error. The benchmark set of 0.25 (ruling 2a, every wire) holds a
+    `cdr` vector, `packs/conformance-cdr/vectors/01-roundtrip-every-type.json`.
+31. **Options and blocks of other versions.** Ruling 13 also refuses the
+    field options of 0.56 (`range`, with or without `wrap`, `null` and
+    `implicit`) and of 0.64 (`unlisted`): each is `bad-directive` after the
+    file. So are a `<places>` argument on `uscale` or `sscale` (0.55), a
+    `part:` transform (ruling 4) and a `const` line whose second token is
+    not a type (ruling 27), and a gate block `if … end`, which 0.17 allows
+    on `bits` only.
+32. **The third token, completed.** Ruling 26's list holds every field
+    option name, so `range`, `null`, `implicit` and `unlisted` as the third
+    token also begin the options, and ruling 31 refuses them after the
+    file. `wrap` is not a field option (it follows the two numbers of
+    `range`): as the third token it is an unknown transform name,
+    `unknown-transform` as the line is read (ruling 4).
+33. **When transform parameters are checked.** On `cdr`, as on `tlv` and
+    `cbor` (ruling 8 of 0.13, ruling 25 of 0.28), a known transform and its
+    parameters are checked after the file, not by the line check of 0.11
+    (ruling 5b, step 7): parameters that do not parse (`bool:1`,
+    `uscale:x`), a parameter on a type's default (ruling 29) and a
+    `<places>` argument are found after the file, so a later line that the
+    line check refuses wins. An unknown transform name stays a line check.
+34. **Ruling 10 in every layout.** `cdr` or `representation` in a pack on
+    another wire is accepted as the line is read and refused after the
+    file, whatever the pack's layout: a `bits` pack with `layout
+    sequential` included.

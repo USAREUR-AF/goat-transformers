@@ -703,10 +703,11 @@ class InnerRunTest(Refusals):
 
 # And the cdr vectors of 0.61 whose expected error is one gtcheck does not
 # name yet: a later `bogus` line giving `unknown-directive` before the
-# after-file checks (rulings 10, 14, 22, 23, 24, 26 against 0.11's order),
-# `unknown-transform` (ruling 4, 0.11) and `missing-format` (0.11).
+# after-file checks (rulings 10, 14, 22, 23, 24, 26, 31 to 34 against 0.11's
+# order), `unknown-transform` (rulings 4 and 32, 0.11) and `missing-format` (0.11).
 V011_TLV |= {"wire-cdr-%02d" % n for n in (3, 6, 8, 12, 14, 18, 25, 29, 32, 35, 36, 39, 43, 46)}
 V011_TLV |= {"wire-cdr-16", "wire-cdr-04"}
+V011_TLV |= {"wire-cdr-%02d" % n for n in (51, 53, 56, 57, 60, 61, 63, 65, 66, 68, 69, 71, 72)}
 
 
 class TlvWireTest(Refusals):
