@@ -4,5 +4,6 @@
   "to": "ubx-cfg-var",
   "input": "b5620634030002d3",
   "expect_error": "malformed-wire",
-  "reference": "a cfg_rinv frame whose payload length states 3 bytes and which holds 2: the length extent ends beyond the input (engine-spec 0.8)"
+  "source": "synthetic: the input of vectors/rt-0634-cfg_rinv.json, written by tools/gen/ubx2pack.py from sample values, without its last byte",
+  "reference": "a frame of cfg_rinv whose payload length states 3 bytes and which holds 2: the length extent ends beyond the input (engine-spec 0.83, ruling 17)"
 }

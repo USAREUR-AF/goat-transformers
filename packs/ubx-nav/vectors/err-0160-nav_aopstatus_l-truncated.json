@@ -4,5 +4,6 @@
   "to": "ubx-nav",
   "input": "b56201601400ec468d1fc39a71481fea2241f63da714cd912b",
   "expect_error": "malformed-wire",
-  "reference": "a nav_aopstatus_l frame whose payload length states 20 bytes and which holds 19: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-0160-nav_aopstatus_l.json, written by tools/gen/ubx2pack.py from sample values, cut after 19 payload bytes",
+  "reference": "a frame of nav_aopstatus_l whose payload length states 20 bytes and which holds 19: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

@@ -1156,16 +1156,20 @@ def var_vector_files(cp):
             ("to", cp.var_format), ("input", data), ("expect", data), ("model", model)])))
         if not any(n.startswith("err-") for n, _ in files) and payload:
             # the first kind's frame cut by its last payload byte: the payload's
-            # `length 16 bytes` extent ends beyond the input (engine-spec 0.8)
+            # `length 16 bytes` extent ends beyond the input (engine-spec 0.83, ruling 17)
+            rt = "rt-%02x%02x-%s.json" % (k.ident[0], k.ident[1], k.name)
             files.append(("err-%02x%02x-%s-truncated.json" % (k.ident[0], k.ident[1], k.name), vector_text([
                 ("name", "%s-%s-truncated-is-malformed" % (cp.var_format, k.name)), ("from", cp.var_format),
                 ("to", cp.var_format), ("input", data[:-2]), ("expect_error", "malformed-wire"),
-                ("reference", "a %s frame whose payload length states %d bytes and which holds %d: the "
-                              "length extent ends beyond the input (engine-spec 0.8)" % (k.name, len(payload), len(payload) - 1))])))
+                ("source", "synthetic: the input of vectors/%s, written by tools/gen/ubx2pack.py from sample "
+                           "values, without its last byte" % rt),
+                ("reference", "a frame of %s whose payload length states %d bytes and which holds %d: the "
+                              "length extent ends beyond the input (engine-spec 0.83, ruling 17)"
+                              % (k.name, len(payload), len(payload) - 1))])))
     return files
 
 
-def var_pack_md(cp, sha, tag, nvec):
+def var_pack_md(cp, sha, tag, nvec, has_err):
     # a class with no definition of fixed length has no fixed pack: its
     # not-built rows go here, and the shared sections are read in ubx-nav's
     ref = cp.format if cp.kinds else "ubx-nav"
@@ -1232,9 +1236,12 @@ def var_pack_md(cp, sha, tag, nvec):
         o += ["", "Definitions with no kind:", "", "| Definition | Mode | Identity | Reason |", "|---|---|---|---|"]
         o += ["| %s | %s | %s | %s |" % (d, mode, ident_text(ident), why) for mode, d, ident, why in cp.not_built]
     o += ["", "%d round-trip vectors `rt-*`, written by the generator's serializer from the definitions;" % nvec,
-          "each group holds %d items. One vector `err-*`, the first kind's frame without its last" % VAR_ITEMS,
-          "payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input",
-          "(engine-spec 0.8). Vectors `derived-*`, where present, were derived by hand from",
+          "each group holds %d items." % VAR_ITEMS]
+    if has_err:
+        o[-1] += " One vector `err-*`, the first kind's frame without its last"
+        o += ["payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input",
+              "(engine-spec 0.83, ruling 17)."]
+    o += ["Vectors `derived-*`, where present, were derived by hand from",
           "the definitions, independently of the generator and of every engine; the generator keeps them.", "",
           "Do not edit `pack.def`, `PROVENANCE.md`, the module or the vectors by hand: change the",
           "generator or its inputs and run it again."]
@@ -1379,7 +1386,9 @@ def truncated_vector(cp):
         return [("err-%02x%02x-%s-truncated.json" % (k.cls, k.mid, k.name), vector_text([
             ("name", "%s-%s-truncated-is-malformed" % (cp.format, k.name)), ("from", cp.format),
             ("to", cp.format), ("input", data), ("expect_error", "malformed-wire"),
-            ("reference", "a %s frame whose payload length states %d bytes and which holds %d: its last field "
+            ("source", "synthetic: the input of vectors/rt-%02x%02x-%s.json, written by tools/gen/ubx2pack.py "
+                       "from sample values, cut after %d payload byte%s" % (k.cls, k.mid, k.name, keep, "" if keep == 1 else "s")),
+            ("reference", "a frame of %s whose payload length states %d bytes and which holds %d: its last field "
                           "lies beyond the input (engine-spec 0.5, bits wire)" % (k.name, k.size, keep))]))]
     return []
 
@@ -1947,7 +1956,7 @@ def run(args, out):
         model.add(out.read("model/%s.def" % cp.module), "model/%s.def" % cp.module)
         gtcheck.load_pack(out.read(pdir + "/pack.def"), model, pdir + "/pack.def")
         nrt = sum(1 for n, _ in vecs if n.startswith("rt-"))
-        out.write(pdir + "/pack.md", var_pack_md(cp, sha, tag, nrt))
+        out.write(pdir + "/pack.md", var_pack_md(cp, sha, tag, nrt, any(n.startswith("err-") for n, _ in vecs)))
         out.write(pdir + "/PROVENANCE.md", provenance_md(cp, sha, tag, table).replace(
             "# Provenance: %s" % cp.format, "# Provenance: %s" % cp.var_format))
         nvar += nrt

@@ -34,7 +34,8 @@ a `uscale`/`sscale` with the scale as an exact fraction; the source states no un
 1 round-trip vectors `rt-*`, written by the generator's serializer from the definitions;
 each group holds 2 items. One vector `err-*`, the first kind's frame without its last
 payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input
-(engine-spec 0.8). Vectors `derived-*`, where present, were derived by hand from
+(engine-spec 0.83, ruling 17).
+Vectors `derived-*`, where present, were derived by hand from
 the definitions, independently of the generator and of every engine; the generator keeps them.
 
 Do not edit `pack.def`, `PROVENANCE.md`, the module or the vectors by hand: change the

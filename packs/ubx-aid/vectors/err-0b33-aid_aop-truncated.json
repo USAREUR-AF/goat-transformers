@@ -4,5 +4,6 @@
   "to": "ubx-aid",
   "input": "b5620b334400694017cfee22ce7100000080c5765245000000009ccad61800000080731e5b6c000000004a72df3f0000008021c6631300000000f819e86600000080cf6d6c3a000000",
   "expect_error": "malformed-wire",
-  "reference": "a aid_aop frame whose payload length states 68 bytes and which holds 67: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-0b33-aid_aop.json, written by tools/gen/ubx2pack.py from sample values, cut after 67 payload bytes",
+  "reference": "a frame of aid_aop whose payload length states 68 bytes and which holds 67: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

@@ -4,5 +4,6 @@
   "to": "ubx-nav2",
   "input": "b562292214000aa40d43e1f791d6b84b162a8f9f9a3d66f31e",
   "expect_error": "malformed-wire",
-  "reference": "a nav2_clock frame whose payload length states 20 bytes and which holds 19: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-2922-nav2_clock.json, written by tools/gen/ubx2pack.py from sample values, cut after 19 payload bytes",
+  "reference": "a frame of nav2_clock whose payload length states 20 bytes and which holds 19: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

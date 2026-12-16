@@ -4,5 +4,6 @@
   "to": "ubx-ack",
   "input": "b56205010200bb",
   "expect_error": "malformed-wire",
-  "reference": "a ack_ack frame whose payload length states 2 bytes and which holds 1: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-0501-ack_ack.json, written by tools/gen/ubx2pack.py from sample values, cut after 1 payload byte",
+  "reference": "a frame of ack_ack whose payload length states 2 bytes and which holds 1: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

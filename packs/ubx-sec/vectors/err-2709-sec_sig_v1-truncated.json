@@ -4,5 +4,6 @@
   "to": "ubx-sec",
   "input": "b56227090c00010a91a0018f8c2d0a1488",
   "expect_error": "malformed-wire",
-  "reference": "a sec_sig_v1 frame whose payload length states 12 bytes and which holds 11: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-2709-sec_sig_v1.json, written by tools/gen/ubx2pack.py from sample values, cut after 11 payload bytes",
+  "reference": "a frame of sec_sig_v1 whose payload length states 12 bytes and which holds 11: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }
