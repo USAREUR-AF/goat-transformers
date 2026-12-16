@@ -261,5 +261,20 @@ class Serializer(unittest.TestCase):
         self.assertEqual(gen.exact(0.25, "t"), F(1, 4))
 
 
+class RetiredKeys(unittest.TestCase):
+    def test_a_key_the_run_no_longer_declares_stays_declared(self):
+        class Plan:
+            keys = {"m_a": ("int", "M", "GET", "a")}
+            lists = {"m_grp": "the items"}
+        before = "\n".join(['module  ubxm',
+                             'key  m_a  int  -  "field a of GET M"',
+                             'key  m_n  int  -  "field n of GET M"',
+                             'list  m_grp  "the items"'])
+        line = 'key  m_n  int  -  "field n of GET M%s"' % gen.RETIRED
+        self.assertEqual(gen.retired_keys(Plan, before), [line])
+        self.assertEqual(gen.retired_keys(Plan, line), [line])        # a second run keeps it as it is
+        self.assertEqual(gen.retired_keys(Plan, None), [])
+
+
 if __name__ == "__main__":
     unittest.main()
