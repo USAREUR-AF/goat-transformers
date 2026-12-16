@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-read every vector of spec 0.43 (the `cdr` wire) with a decoder and an
+"""Re-read every vector of spec 0.61 (the `cdr` wire) with a decoder and an
 encoder written here from the spec text, independent of the hand layouts of
 gen.py, and report every vector whose `expect`, `expect_error` or `model`
 this computation does not reproduce.
@@ -11,7 +11,7 @@ What it covers:
   packs/conformance-groups-protobuf/vectors/cdr-*.json;
 - load vectors packs/conformance/load-vectors/wire-cdr-*.json, against a
   load checker that implements only the rules those vectors exercise
-  (ruling 5b of 0.11 ordering, rulings 3, 4, 10, 12, 13 and 14 of 0.43).
+  (ruling 5b of 0.11 ordering, rulings 3, 4, 10, 12, 13 and 14 of 0.61).
 
 The cdr codec reads the pack.def files of the two packs, computes each
 alignment from the Types table (cdr 1 and cdr 2 columns), places a DHEADER by

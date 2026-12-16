@@ -11,5 +11,5 @@
     "probe.x": "200"
   },
   "source": "constructed",
-  "reference": "0.43 The header and ruling 5: representation 0001 writes little-endian; the body is 17 bytes (x is the byte at off 16), so 3 zero bytes follow and the options are 0003"
+  "reference": "0.61 The header and ruling 5: representation 0001 writes little-endian; the body is 17 bytes (x is the byte at off 16), so 3 zero bytes follow and the options are 0003"
 }

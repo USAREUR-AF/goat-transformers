@@ -5,5 +5,5 @@
   "input": "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[10,30]},\"properties\":{},\"id\":\"g1\"}",
   "expect_error": "transform-encode",
   "source": "constructed",
-  "reference": "0.43 Reading and writing step 3, as for conformance-cdr"
+  "reference": "0.61 Reading and writing step 3, as for conformance-cdr"
 }

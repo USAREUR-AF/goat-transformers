@@ -8,5 +8,5 @@
     "probe.x": "300"
   },
   "source": "constructed",
-  "reference": "0.43 ruling 7: uint8 takes 0 to 255"
+  "reference": "0.61 ruling 7: uint8 takes 0 to 255"
 }

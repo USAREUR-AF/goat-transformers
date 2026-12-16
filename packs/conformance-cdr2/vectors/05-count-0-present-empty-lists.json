@@ -13,5 +13,5 @@
     "probe.c1": "-1"
   },
   "source": "constructed",
-  "reference": "0.43 ruling 6: a count of 0 decodes as a present, empty list; written back as a count of 0, after a DHEADER of 4 for items (ruling 9)"
+  "reference": "0.61 ruling 6: a count of 0 decodes as a present, empty list; written back as a count of 0, after a DHEADER of 4 for items (ruling 9)"
 }

@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 Types: the reader skips alignment bytes whatever they hold (ff at off 1, eeee at off 42, dd at off 55, cccc at off 58); the writer adds zero bytes"
+  "reference": "0.61 Types: the reader skips alignment bytes whatever they hold (ff at off 1, eeee at off 42, dd at off 55, cccc at off 58); the writer adds zero bytes"
 }

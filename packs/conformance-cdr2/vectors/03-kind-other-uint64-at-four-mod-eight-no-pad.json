@@ -18,5 +18,5 @@
     "probe.nums[0].probe.val": "7"
   },
   "source": "constructed",
-  "reference": "0.43 Types (uint64 aligns to 4 under cdr 2): gains end at off 68, 4 mod 8, and c2 follows with no pad; the empty items still take a DHEADER of 4 (the count alone, ruling 9)"
+  "reference": "0.61 Types (uint64 aligns to 4 under cdr 2): gains end at off 68, 4 mod 8, and c2 follows with no pad; the empty items still take a DHEADER of 4 (the count alone, ruling 9)"
 }

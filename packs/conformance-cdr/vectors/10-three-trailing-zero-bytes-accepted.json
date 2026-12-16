@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 Reading and writing step 2 and ruling 20: three zero bytes after a body of 88 bytes are accepted; output has no trailing bytes and p = 0"
+  "reference": "0.61 Reading and writing step 2 and ruling 20: three zero bytes after a body of 88 bytes are accepted; output has no trailing bytes and p = 0"
 }

@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 The header and ruling 19: 0007 is 0006 with the byte-order bit set, so it decodes, the DHEADER and counts little-endian too; encode writes 0006 and big-endian"
+  "reference": "0.61 The header and ruling 19: 0007 is 0006 with the byte-order bit set, so it decodes, the DHEADER and counts little-endian too; encode writes 0006 and big-endian"
 }

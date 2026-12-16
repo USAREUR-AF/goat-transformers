@@ -701,7 +701,7 @@ class InnerRunTest(Refusals):
             self.assertEqual(cm.exception.kind, "bad-directive", text)
 
 
-# And the cdr vectors of 0.43 whose expected error is one gtcheck does not
+# And the cdr vectors of 0.61 whose expected error is one gtcheck does not
 # name yet: a later `bogus` line giving `unknown-directive` before the
 # after-file checks (rulings 10, 14, 22, 23, 24, 26 against 0.11's order),
 # `unknown-transform` (ruling 4, 0.11) and `missing-format` (0.11).

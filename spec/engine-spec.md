@@ -7892,7 +7892,7 @@ with `plus` compared in its own units, not by the value of its field.
 
 ---
 
-# Version 0.43: the `cdr` wire
+# Version 0.61: the `cdr` wire
 
 Status: Draft. A `cdr` format is one value of a final IDL struct in the OMG
 CDR encoding, as a DDS writer sends it in the data of an RTPS message: a
@@ -7980,7 +7980,7 @@ does not equal the bytes the collection takes is `malformed-wire`.
    count larger than the bytes left could hold (one byte per element at
    least) is `malformed-wire` before any memory is taken.
 
-## Rulings for 0.43
+## Rulings for 0.61
 
 1. **The identifier values of XCDR2 differ between the published
    documents** (XTypes 1.3 Table 60 and 1.4 Table 57 against RTPS 2.5

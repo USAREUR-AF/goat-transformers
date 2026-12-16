@@ -8,5 +8,5 @@
     "probe.n": "32768"
   },
   "source": "constructed",
-  "reference": "0.43 ruling 7: int16 takes -32768 to 32767; the context value is used, not the default"
+  "reference": "0.61 ruling 7: int16 takes -32768 to 32767; the context value is used, not the default"
 }

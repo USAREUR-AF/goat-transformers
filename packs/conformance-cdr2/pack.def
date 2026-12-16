@@ -1,8 +1,8 @@
-# Conformance probe pack for the `cdr` wire (spec 0.43), XCDR version 2 (a DHEADER before the sequence of structs `items`). Public.
+# Conformance probe pack for the `cdr` wire (spec 0.61), XCDR version 2 (a DHEADER before the sequence of structs `items`). Public.
 # A final struct with every type, a sequence of structs, a sequence of a
 # primitive, a fixed array, a const and kinds chosen by the first member.
 format          conformance-cdr2
-version         0.43.0
+version         0.61.0
 distribution    public
 source          "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
 uses            probe

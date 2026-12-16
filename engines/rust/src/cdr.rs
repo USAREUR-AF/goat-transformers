@@ -1,4 +1,4 @@
-//! The `cdr` wire (engine-spec v0.43): one value of a final IDL struct in
+//! The `cdr` wire (engine-spec v0.61): one value of a final IDL struct in
 //! OMG Common Data Representation, as DDS writes it into an RTPS serialized
 //! payload. A 4-byte encapsulation header, then the members in line order,
 //! each aligned to its type, offsets counted from the byte after the header.
@@ -26,7 +26,7 @@ pub struct CdrConf {
 }
 
 /// The field options of the pack language; on `cdr` only `via` and `with`
-/// are valid (ruling 13 of 0.43), the rest are refused after the file.
+/// are valid (ruling 13 of 0.61), the rest are refused after the file.
 const OPTIONS: [&str; 7] = ["via", "with", "absent", "stop", "swap", "trim", "optional"];
 
 /// Is this token of a `field` line an option name, so that the transform
@@ -70,7 +70,7 @@ pub(crate) struct CdrLines {
     omitted: HashSet<usize>,
     /// field lines with a `stop` option
     stop: HashSet<usize>,
-    /// a `when` inside a group body (ruling 3 of 0.43: after the file)
+    /// a `when` inside a group body (ruling 3 of 0.61: after the file)
     when_in_group: Option<usize>,
 }
 
@@ -183,7 +183,7 @@ impl Ty {
         matches!(self, Ty::F32 | Ty::F64)
     }
 
-    /// The types `uscale` and `sscale` may read (ruling 4 of 0.43).
+    /// The types `uscale` and `sscale` may read (ruling 4 of 0.61).
     fn scalable(self) -> bool {
         matches!(self, Ty::I8 | Ty::U8 | Ty::I16 | Ty::U16 | Ty::I32 | Ty::U32 | Ty::I64 | Ty::U64 | Ty::Octet)
     }
@@ -198,7 +198,7 @@ impl Ty {
         }
     }
 
-    /// The integer range, `lo` to `hi` both included (ruling 7 of 0.43).
+    /// The integer range, `lo` to `hi` both included (ruling 7 of 0.61).
     fn range(self) -> (i128, i128) {
         match self {
             Ty::Bool => (0, 1),
@@ -236,7 +236,7 @@ fn shape(locator: &str) -> Option<Shape> {
 }
 
 /// Does a collection of this group's elements take a DHEADER under `cdr 2`?
-/// Every body but one `field` of a primitive type (ruling 8 of 0.43).
+/// Every body but one `field` of a primitive type (ruling 8 of 0.61).
 fn has_dheader(g: &GroupDef) -> bool {
     let primitive = g.fields.len() == 1
         && g.consts.is_empty()
@@ -265,7 +265,7 @@ impl First {
 }
 
 /// A `field` line: a known type, only `via` and `with`, a transform the
-/// type takes (ruling 4 of 0.43). Sets the default transform when left out.
+/// type takes (ruling 4 of 0.61). Sets the default transform when left out.
 fn check_field(lines: &CdrLines, f: &mut FieldDef, first: &mut First) {
     let ty = match Ty::parse(&f.locator) {
         Some(t) => t,
@@ -336,7 +336,7 @@ fn common_lines(fields: &[FieldDef], consts: &[WhenDef], groups: &[GroupDef]) ->
     out
 }
 
-/// The checks of 0.43 that need the whole file. Sets each field's transform
+/// The checks of 0.61 that need the whole file. Sets each field's transform
 /// and each `when` and `const` value. Returns the directives.
 pub(crate) fn check_pack(
     lines: &CdrLines,
@@ -384,7 +384,7 @@ pub(crate) fn check_pack(
     for g in groups.iter_mut().chain(kinds.iter_mut().flat_map(|k| k.groups.iter_mut())) {
         check_group(lines, g, &mut first);
     }
-    // `when <n> <value>` (rulings 2 and 3 of 0.43)
+    // `when <n> <value>` (rulings 2 and 3 of 0.61)
     let common = common_lines(fields, consts, groups);
     for w in whens.iter_mut().chain(kinds.iter_mut().flat_map(|k| k.whens.iter_mut())) {
         let at = match unsigned_text(&w.locator) {

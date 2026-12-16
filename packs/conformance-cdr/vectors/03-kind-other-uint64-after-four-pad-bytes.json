@@ -17,5 +17,5 @@
     "probe.c2": "9223372036854775807"
   },
   "source": "constructed",
-  "reference": "0.43 ruling 3 (when 1 2 reads probe.x) and Types (uint64 aligns to 8 under cdr 1): gains end at off 60, so 4 pad bytes stand before c2 at off 64; c2 = 2^63-1 is the largest uint64 that decodes"
+  "reference": "0.61 ruling 3 (when 1 2 reads probe.x) and Types (uint64 aligns to 8 under cdr 1): gains end at off 60, so 4 pad bytes stand before c2 at off 64; c2 = 2^63-1 is the largest uint64 that decodes"
 }

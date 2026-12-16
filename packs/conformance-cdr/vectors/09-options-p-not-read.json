@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 ruling 5: decode never reads p; the body ends at off 88, a multiple of 4, so encode writes options 0000"
+  "reference": "0.61 ruling 5: decode never reads p; the body ends at off 88, a multiple of 4, so encode writes options 0000"
 }

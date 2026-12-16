@@ -1,4 +1,4 @@
-//! The `cdr` wire (engine-spec v0.43), with bytes built by hand from the
+//! The `cdr` wire (engine-spec v0.61), with bytes built by hand from the
 //! specification: alignment counted after the 4-byte header, `int64` on 8
 //! under `cdr 1` and on 4 under `cdr 2`, strings, sequences and arrays with
 //! and without a DHEADER, trailing padding and the option byte `p`, input in

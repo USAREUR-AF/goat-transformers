@@ -6,5 +6,5 @@
   "expect_error": "malformed-wire",
   "max_items": 5,
   "source": "constructed",
-  "reference": "0.43 Reading and writing step 4 and ruling 7a of 0.11: the array's two elements count, so the sixth item goes over a limit of 5"
+  "reference": "0.61 Reading and writing step 4 and ruling 7a of 0.11: the array's two elements count, so the sixth item goes over a limit of 5"
 }

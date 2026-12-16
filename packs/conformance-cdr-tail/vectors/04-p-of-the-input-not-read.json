@@ -8,5 +8,5 @@
     "uid": ""
   },
   "source": "constructed",
-  "reference": "0.43 ruling 5: the input states p = 0 with 2 trailing zero bytes; decode never reads p, encode writes 2 (body 14 bytes, the empty uid is length 1 and one NUL)"
+  "reference": "0.61 ruling 5: the input states p = 0 with 2 trailing zero bytes; decode never reads p, encode writes 2 (body 14 bytes, the empty uid is length 1 and one NUL)"
 }

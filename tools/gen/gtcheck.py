@@ -16,7 +16,7 @@ option `stop <code>` and `bit_order msb-lsb`, the load rules of the
 `part:<sep>:<n>`, `unlisted` and `const ... part`, the transforms of 0.55:
 `iso8601_si`, the decimal places of `uscale` and `sscale`, `utf8` on bits, and the
 options of 0.56: `null`, `implicit`, `range` and range sentinels, and the load
-rules of the `cdr` wire of 0.43: `cdr`, `representation`, typed field lines with no
+rules of the `cdr` wire of 0.61: `cdr`, `representation`, typed field lines with no
 locator, `group <list> seq | array:<n>`, `const <type> <value>` and `when <n> <value>`)
 and imports no engine, so a generator
 stays independent of the engines it writes packs for.
@@ -107,7 +107,7 @@ UPER_TRANSFORMS = {"int": {"uint": "int", "twos": "int", "uscale": "float", "ssc
 # name is `bad-directive` on it, after the file is read.
 CBOR_TRANSFORMS = {"uint": "int", "int": "int", "float": "float", "text": "string",
                    "bytes": "string", "bool": "int", "epoch_s": "int"}
-# 0.43 "Types": each `cdr` type, its size in bytes and its default transform;
+# 0.61 "Types": each `cdr` type, its size in bytes and its default transform;
 # ruling 4 adds `uscale` and `sscale` on the integer types of ruling 23
 CDR_TYPES = {"int8": (1, "int"), "uint8": (1, "int"), "char8": (1, "int"), "octet": (1, "int"),
              "bool": (1, "bool"), "int16": (2, "int"), "uint16": (2, "int"), "int32": (4, "int"),
@@ -117,7 +117,7 @@ CDR_TYPES = {"int8": (1, "int"), "uint8": (1, "int"), "char8": (1, "int"), "octe
 CDR_SCALED = ("int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "octet")
 CDR_TRANSFORMS = {"int": "int", "bool": "int", "float": "float", "string": "string",
                   "uscale": "float", "sscale": "float"}
-# 0.43 ruling 26: a third token of these names begins the options
+# 0.61 ruling 26: a third token of these names begins the options
 FIELD_OPTIONS = ("via", "with", "absent", "optional", "swap", "trim", "stop")
 _CDR_ARRAY = re.compile(r"array:([0-9]+)\Z")
 _CDR_REPRESENTATION = re.compile(r"[0-9a-f]{4}\Z")
@@ -139,7 +139,7 @@ TLV_FORMS = {"tag": ("ber-oid", "1", "2", "4"), "length": ("ber", "1", "2", "4")
 ARMORS = ("hex", "sixbit")
 # the encoding of the bits wire (0.19): at most once, before the first `kind`
 ENCODINGS = ("none", "uper")
-# the header of the cdr wire (0.43): once each, before the first `kind`, and
+# the header of the cdr wire (0.61): once each, before the first `kind`, and
 # allowed before `wire` (ruling 10); values checked after the file (ruling 22)
 CDR_HEADER = ("cdr", "representation")
 HEADER = ("format", "version", "distribution", "source", "uses", "wire", "layout",
@@ -787,7 +787,7 @@ class Pack:
         self.sum16 = None                                        # tlv: the checksum tag, an int
         self.cbor_tag = None        # cbor: the `tag <n>` the message is enclosed in, an int (0.28)
         self.cbor_top = "map"       # cbor: the type of the top item, "map" or "array" (0.28)
-        self.cdr = self.representation = None                    # cdr wire, 0.43: 1 or 2, the hex
+        self.cdr = self.representation = None                    # cdr wire, 0.61: 1 or 2, the hex
         self.sources, self.uses = [], ["core"]
         self.tables, self.typemap = {}, []
         self.common, self.kinds = [], []
@@ -855,7 +855,7 @@ class _Loader:
         self.armor_line = None      # (line number, value, after a `kind`), 0.14
         self.encoding_line = None   # (line number, value, after a `kind`), 0.19
         self.framing_line = None    # (line number, value, after a `kind`, `layout sequential` stands before it), 0.92
-        self.cdr_lines = []         # (line number, directive, value, after a `kind`), 0.43
+        self.cdr_lines = []         # (line number, directive, value, after a `kind`), 0.61
         self._header_lines = {}
         self.switches = []          # spec 0.20: `switch` nodes, for the checks of their values
         self.counts = []            # spec 0.21: count lines
@@ -1076,7 +1076,7 @@ class _Loader:
             # 0.92 ruling 16; checked in `lines`, after the file is read
             self.framing_line = (no, value, bool(pack.kinds), pack.wire == "bits" and pack.sequential)
         elif d in CDR_HEADER:
-            # checked in `lines`, after the file is read (0.43 rulings 10 and 22)
+            # checked in `lines`, after the file is read (0.61 rulings 10 and 22)
             self.cdr_lines.append((no, d, value, bool(pack.kinds)))
         elif d in TEXT_HEADER:
             if pack.kinds:
@@ -1310,7 +1310,7 @@ class _Loader:
         pack.encoding = value
 
     def _cdr_header(self):
-        """0.43: `cdr <1|2>` and `representation <hex>` on the cdr wire only,
+        """0.61: `cdr <1|2>` and `representation <hex>` on the cdr wire only,
         each exactly once, before the first `kind` (rulings 10 and 22);
         `representation` is not checked against `cdr`."""
         pack, seen = self.pack, set()
@@ -1932,7 +1932,7 @@ class _Loader:
             self.bad(node, "`range` needs a minimum less than its maximum")
 
     def _cdr_field(self, node):
-        """0.43: `field <key> <type> [<transform>] [options]`, no locator. The
+        """0.61: `field <key> <type> [<transform>] [options]`, no locator. The
         transform is the type's default, named or not (a third token that is
         an option name begins the options, ruling 26), or `uscale`/`sscale` on
         the integer types of ruling 23 (ruling 4); the options are `via` and
@@ -1949,13 +1949,13 @@ class _Loader:
             rest = rest[1:]
             if name in ("uscale", "sscale"):
                 if a[1] not in CDR_SCALED:
-                    self.bad(node, "`%s` on the cdr type `%s` (ruling 23 of 0.43)" % (name, a[1]))
+                    self.bad(node, "`%s` on the cdr type `%s` (ruling 23 of 0.61)" % (name, a[1]))
                 if len(targs) not in (1, 2) or parse_factor(targs[0]) is None or not all(
                         _NUMBER.match(t) for t in targs[1:]):
                     self.bad(node, "`%s` takes a factor (a number or `<num>/<den>`) and an optional offset" % name)
             elif name != default:
                 self.bad(node, "transform `%s` %s" % (name, "on the cdr type `%s`, whose transform is `%s` "
-                                                               "(ruling 4 of 0.43)" % (a[1], default)
+                                                               "(ruling 4 of 0.61)" % (a[1], default)
                                                       if name in KNOWN_TRANSFORMS else "is unknown"))
             elif targs:
                 self.bad(node, "transform `%s` takes no argument" % name)
@@ -1970,7 +1970,7 @@ class _Loader:
                 node.with_ = rest[i + 1]
             else:
                 self.bad(node, "field option `%s` is not valid on the cdr wire, repeated or incomplete "
-                               "(ruling 13 of 0.43)" % opt)
+                               "(ruling 13 of 0.61)" % opt)
             i += 2
         self._via(node, node.via)
         self.key_uses.append((node, node.key, "field"))
@@ -1978,18 +1978,18 @@ class _Loader:
             self.key_uses.append((node.line, node.with_, "requires"))
 
     def _cdr_type(self, node, text):
-        """A type of the 0.43 table; its size in bytes (None for `string`)."""
+        """A type of the 0.61 table; its size in bytes (None for `string`)."""
         if text not in CDR_TYPES:
             self.bad(node, "`%s` is not a cdr type" % text)
         return CDR_TYPES[text][0]
 
     def _cdr_when(self, node, group):
-        """0.43 rulings 2, 3 and 24: `when <n> <value>[,<value>...]`, n the
+        """0.61 rulings 2, 3 and 24: `when <n> <value>[,<value>...]`, n the
         1-based position among the `field`, `group` and `const` lines of the
         common scope (ruling 12); the line named is an integer or `bool`
         field, or a const, and every value fits its size unsigned."""
         if group is not None:
-            self.bad(node, "`when` inside a group (ruling 3 of 0.43)")
+            self.bad(node, "`when` inside a group (ruling 3 of 0.61)")
         n = node.args[0]
         wire_lines = [x for x in self.pack.common if x.d in ("field", "group", "const")]
         if not _UINT.match(n) or not 1 <= int(n) <= len(wire_lines):
@@ -1999,7 +1999,7 @@ class _Loader:
         typed = {"field": target.args[1:2], "const": target.args[:1]}.get(target.d, ["group"])
         ctype = typed[0] if typed else ""
         if ctype not in CDR_TYPES or CDR_TYPES[ctype][1] in ("float", "string"):
-            self.bad(node, "`when %s` names a line of `%s`, not of an integer type or `bool` (ruling 3 of 0.43)"
+            self.bad(node, "`when %s` names a line of `%s`, not of an integer type or `bool` (ruling 3 of 0.61)"
                      % (n, ctype))
         node.loc, node.bits = ctype, 8 * CDR_TYPES[ctype][0]
 
@@ -2205,14 +2205,14 @@ class _Loader:
         if len(a) != 2 and not is_part:
             self.bad(node, "`const` takes a locator and a value")
         if self.pack.wire == "cdr":
-            # 0.43 rulings 12 and 27: `const <type> <value>`, an integer type or
+            # 0.61 rulings 12 and 27: `const <type> <value>`, an integer type or
             # `bool`, an unsigned decimal that fits the type's size
             if len(a) != 2:
                 self.bad(node, "`const` takes a cdr type and a value")
             node.loc, node.value = node.args
             node.size = self._cdr_type(node, node.loc)
             if node.size is None or CDR_TYPES[node.loc][1] == "float":
-                self.bad(node, "`const %s`: a const takes an integer type or `bool` (ruling 27 of 0.43)" % node.loc)
+                self.bad(node, "`const %s`: a const takes an integer type or `bool` (ruling 27 of 0.61)" % node.loc)
             limit = 2 if node.loc == "bool" else 1 << (8 * node.size)
             if not _UINT.match(node.value) or int(node.value) >= limit:
                 self.bad(node, "the `const` value `%s` is not an unsigned decimal below %d" % (node.value, limit))
@@ -2409,14 +2409,14 @@ class _Loader:
         self.key_uses.append((node, node.key, "group"))
         rest = a[1:]
         if pack.wire == "cdr":
-            # 0.43 "Groups" and ruling 14: `seq` or `array:<n>` with n from 1,
+            # 0.61 "Groups" and ruling 14: `seq` or `array:<n>` with n from 1,
             # and at least one wire line in the body
             array = _CDR_ARRAY.match(rest[0])
             if len(rest) != 1 or not (rest[0] == "seq" or (array and int(array.group(1)) >= 1)):
                 self.bad(node, "a cdr group is `group <list> seq` or `group <list> array:<n>` with n from 1")
             node.mode, node.count = ("array", int(array.group(1))) if array else ("seq", None)
             if not any(x.d in ("field", "const", "group") for x in node.body):
-                self.bad(node, "a cdr group with no wire line in its body (ruling 14 of 0.43)")
+                self.bad(node, "a cdr group with no wire line in its body (ruling 14 of 0.61)")
             return
         if pack.wire == "bits" and pack.sequential:
             if rest in (["while"], ["more"], ["fx"], ["rest"], ["last"]):

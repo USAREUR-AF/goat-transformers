@@ -33,7 +33,7 @@
 //!     enclosed in tag 18. And fixed hostile shapes: nesting far beyond the
 //!     depth limit through arrays, maps and tags, counts and lengths of
 //!     2^64-1, indefinite items that never end.
-//! (i) for every pack on the `cdr` wire (engine-spec 0.43): bodies built
+//! (i) for every pack on the `cdr` wire (engine-spec 0.61): bodies built
 //!     from the pieces CDR reads (counts and string lengths of 0, 1, 2^31
 //!     and 2^32-1, DHEADERs that lie, NUL and non-NUL ends, padding of
 //!     random bytes), after a header of each byte order, and every such

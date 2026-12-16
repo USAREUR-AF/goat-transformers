@@ -11,5 +11,5 @@
     "probe.x": "0"
   },
   "source": "constructed",
-  "reference": "0.43 ruling 5: body 15 bytes, p = 1; uint32 ffffffff and int16 7fff read little-endian"
+  "reference": "0.61 ruling 5: body 15 bytes, p = 1; uint32 ffffffff and int16 7fff read little-endian"
 }

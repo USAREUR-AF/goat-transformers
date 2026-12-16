@@ -1726,7 +1726,7 @@ pub enum Wire {
     Tlv,
     /// one CBOR data item, a map or an array (engine-spec v0.28)
     Cbor,
-    /// OMG CDR (XCDR1, XCDR2) of a final struct, as DDS writes it (engine-spec v0.43)
+    /// OMG CDR (XCDR1, XCDR2) of a final struct, as DDS writes it (engine-spec v0.61)
     Cdr,
 }
 
@@ -2145,7 +2145,7 @@ fn resolve_absent(wire: Wire, f: &mut FieldDef, bits_len: Option<u32>) -> Result
     if wire == Wire::Cbor {
         return bad(ln, "`absent` is not valid on the cbor wire");
     }
-    // ruling 13 of 0.43
+    // ruling 13 of 0.61
     if wire == Wire::Cdr {
         return bad(ln, "`absent` is not valid on the cdr wire");
     }
@@ -2717,7 +2717,7 @@ pub struct Pack {
     pub tlv: tlv::TlvConf,
     /// cbor only: the enclosing tag and the type of the top item
     pub cbor: cbor::CborConf,
-    /// cdr only: the XCDR version and the representation identifier (engine-spec v0.43)
+    /// cdr only: the XCDR version and the representation identifier (engine-spec v0.61)
     pub cdr: cdr::CdrConf,
     /// bits only: how the message travels as text (engine-spec v0.14)
     pub armor: armor::Armor,
@@ -2804,7 +2804,7 @@ impl Pack {
         let mut text_lines: [Option<usize>; 3] = [None; 3];
         // tlv wire (engine-spec v0.13): `tag`, `length`, `key`, `checksum sum16`
         let mut tlv_lines = tlv::TlvLines::default();
-        // cdr wire (engine-spec v0.43): `cdr`, `representation`, and what the
+        // cdr wire (engine-spec v0.61): `cdr`, `representation`, and what the
         // field lines leave to the checks after the file
         let mut cdr_lines = cdr::CdrLines::default();
         // a transform that does not parse, while the wire may still be `tlv`
@@ -2834,7 +2834,7 @@ impl Pack {
                 // ruling 18 of 0.7: only these five directives inside a group
                 // (ruling 24 of 0.8: the header directives among the rest),
                 // and gate blocks (engine-spec v0.17)
-                // ruling 3 of 0.43: on cdr a `when` in a group is refused after the file
+                // ruling 3 of 0.61: on cdr a `when` in a group is refused after the file
                 "when" if !open.is_empty() && wire == Some(Wire::Cdr) => cdr_lines.when_in_group(ln),
                 d if !open.is_empty() && !matches!(d, "field" | "const" | "default" | "group" | "if" | "end") => {
                     return bad(ln, format!("`{}` is not allowed inside a group", d));
@@ -3173,7 +3173,7 @@ impl Pack {
                     k.requires.extend(ReqDef::parse(&toks[1..], ln)?);
                 }
                 "field" => {
-                    // cdr (engine-spec v0.43): `field <model-key> <type> [<transform>] [options]`
+                    // cdr (engine-spec v0.61): `field <model-key> <type> [<transform>] [options]`
                     let on_cdr = wire == Some(Wire::Cdr);
                     if toks.len() < if on_cdr { 3 } else { 4 } {
                         return bad(ln, "field needs <model-key> <locator> <transform> [options]");
@@ -3212,7 +3212,7 @@ impl Pack {
                         range: None,
                     };
                     // options after the transform, in any order (engine-spec v0.6);
-                    // on cdr their fit is checked after the file (ruling 13 of 0.43)
+                    // on cdr their fit is checked after the file (ruling 13 of 0.61)
                     if on_cdr {
                         field_options_at(&mut f, &opts, ln, true, false)?;
                         cdr_lines.field(ln, explicit, &opts);
@@ -3290,7 +3290,7 @@ impl Pack {
                 _ => Err(e),
             };
         }
-        // engine-spec v0.43: the cdr directives, types, transforms, `when <n>`,
+        // engine-spec v0.61: the cdr directives, types, transforms, `when <n>`,
         // `const <type> <value>` and groups, before the checks every wire shares
         let cdr_conf = match (wire, cdr_lines.first_line()) {
             (Wire::Cdr, _) => cdr::check_pack(&cdr_lines, &mut fields, &mut whens, &mut consts, &mut groups, &mut kinds)?,
@@ -4302,7 +4302,7 @@ fn fixed_bits_len(wire: Wire, f: &FieldDef) -> Option<u32> {
 /// Load checks a `field` line owes its wire (engine-spec v0.5).
 fn check_field_for_wire(wire: Wire, f: &FieldDef, in_group: bool) -> Result<(), Error> {
     let t = &f.transform;
-    // cdr: checked against its types table (engine-spec v0.43)
+    // cdr: checked against its types table (engine-spec v0.61)
     if wire == Wire::Cdr {
         return Ok(());
     }
@@ -4519,7 +4519,7 @@ fn check_group_for_wire(wire: Wire, g: &GroupDef) -> Result<(), Error> {
         Wire::Tlv => return bad(g.line, "`group` is not valid on the tlv wire in 0.13"),
         // engine-spec v0.28: a path, or `.` for the top item or the element
         Wire::Cbor => cbor::group_locator_ok(&g.locator),
-        // cdr: `seq` or `array:<n>`, checked with the rest of 0.43
+        // cdr: `seq` or `array:<n>`, checked with the rest of 0.61
         Wire::Cdr => true,
         Wire::Xml => names('/') && !g.locator.contains('@') && !g.locator.contains('#'),
         Wire::Json => names('.'),
@@ -4791,7 +4791,7 @@ fn resolve_when(wire: Wire, w: &mut WhenDef, in_group: bool, list: bool) -> Resu
         }
         Wire::Tlv => tlv::resolve_when(w)?,
         Wire::Cbor => cbor::resolve_when(w)?,
-        // cdr: `when <n>` and `const <type> <value>`, checked with the rest of 0.43
+        // cdr: `when <n>` and `const <type> <value>`, checked with the rest of 0.61
         Wire::Cdr => {}
         Wire::Text => {
             text::check_when_locator(w)?;
@@ -10084,7 +10084,7 @@ const PACK_DIRECTIVES: &[(&str, usize, usize)] = &[
     // `layout sequential` stand before; where it stands, and the second
     // argument, are checked after the file
     ("inner", 1, 2),
-    // the cdr wire (engine-spec v0.43, ruling 10): one argument each, a line
+    // the cdr wire (engine-spec v0.61, ruling 10): one argument each, a line
     // check; they may stand before the `wire` line, and the rest is checked
     // after the file
     ("cdr", 1, 1),
@@ -10140,7 +10140,7 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
         // of `as`, on any pack, is checked after the file (ruling 16)
         // engine-spec v0.33: `when <len> <values> at <n> [as <key>]`, likewise
         let most = if name == "when" && toks.len() > 3 && (toks[3] == "as" || toks[3] == "at") { usize::MAX } else { most };
-        // cdr (engine-spec v0.43): the transform of a field line may be left out
+        // cdr (engine-spec v0.61): the transform of a field line may be left out
         let least = if name == "field" && wire == Some(Wire::Cdr) { 2 } else { least };
         if n < least || n > most {
             let takes = match (least, most) {
@@ -10201,7 +10201,7 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                 sequential = true;
             }
             "field" => {
-                // cdr (engine-spec v0.43): `field <model-key> <type> [<transform>] [options]`
+                // cdr (engine-spec v0.61): `field <model-key> <type> [<transform>] [options]`
                 let explicit = wire != Some(Wire::Cdr) || (toks.len() > 3 && !cdr::is_option(&toks[3]));
                 let opts = cdr::options_from(&toks, explicit);
                 let toks = &opts;
@@ -10250,7 +10250,7 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                     };
                     let decided = w != Wire::Bits || bits_len.map_or(false, |len| len <= 64);
                     // text (ruling 16 of 0.10), tlv (ruling 10 of 0.13), cbor (0.28)
-                    // and cdr (0.43): `absent` does not fit the wire, checked after the file
+                    // and cdr (0.61): `absent` does not fit the wire, checked after the file
                     if decided && !matches!(w, Wire::Text | Wire::Tlv | Wire::Cbor | Wire::Cdr) {
                         resolve_absent(w, &mut f, bits_len)?;
                     }
@@ -10379,7 +10379,7 @@ fn check_locator(wire: Option<Wire>, sequential: bool, loc: &str, ln: usize) -> 
         }
         // tlv (engine-spec v0.13): a path is checked after the file is read,
         // and its errors are `bad-directive`
-        // cdr (engine-spec v0.43): the type is checked after the file is read
+        // cdr (engine-spec v0.61): the type is checked after the file is read
         Some(Wire::Text) | Some(Wire::Tlv) | Some(Wire::Cdr) | None => {}
     }
     Ok(())

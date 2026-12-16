@@ -10,5 +10,5 @@
     "lon": "10"
   },
   "source": "constructed",
-  "reference": "0.43 Reading and writing step 3: the entity has no probe.gains, and an absent array:2 list is transform-encode; every other line encodes (absent keys write zero bits, absent seqs a count of 0)"
+  "reference": "0.61 Reading and writing step 3: the entity has no probe.gains, and an absent array:2 list is transform-encode; every other line encodes (absent keys write zero bits, absent seqs a count of 0)"
 }

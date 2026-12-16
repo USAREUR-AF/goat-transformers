@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 ruling 12: the const uint16 at off 40 holds 0063 on input and is not checked; encode writes 7 (0007)"
+  "reference": "0.61 ruling 12: the const uint16 at off 40 holds 0063 on input and is not checked; encode writes 7 (0007)"
 }

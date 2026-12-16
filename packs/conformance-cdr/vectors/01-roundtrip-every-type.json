@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 Types and Groups: uint8, int16, uint32 (3e9 with the top bit set reads unsigned), int64, float64, string, bool, enum32, int32 through sscale:90/2147483647 (7fffffff is 90 exactly), a const uint16, a seq of a struct, a seq of int32 and array:2 of float32, big-endian (0000); hand layout A in gen.py"
+  "reference": "0.61 Types and Groups: uint8, int16, uint32 (3e9 with the top bit set reads unsigned), int64, float64, string, bool, enum32, int32 through sscale:90/2147483647 (7fffffff is 90 exactly), a const uint16, a seq of a struct, a seq of int32 and array:2 of float32, big-endian (0000); hand layout A in gen.py"
 }

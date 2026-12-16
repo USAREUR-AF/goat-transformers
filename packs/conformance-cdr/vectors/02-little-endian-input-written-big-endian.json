@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 The header and ruling 19: identifier 0001 has its low bit set, every multi-byte value is little-endian; encode writes representation 0000, big-endian"
+  "reference": "0.61 The header and ruling 19: identifier 0001 has its low bit set, every multi-byte value is little-endian; encode writes representation 0000, big-endian"
 }

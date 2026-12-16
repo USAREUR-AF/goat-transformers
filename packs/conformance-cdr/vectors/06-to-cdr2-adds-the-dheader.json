@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 rulings 8 and 9: the same entity written under cdr 2 gains the DHEADER 24 before the items count and shifts the item fields by 4 (layout B)"
+  "reference": "0.61 rulings 8 and 9: the same entity written under cdr 2 gains the DHEADER 24 before the items count and shifts the item fields by 4 (layout B)"
 }

@@ -31,5 +31,5 @@
     ]
   },
   "source": "constructed",
-  "reference": "0.43 rulings 8 and 9: under cdr 2 the seq of a struct takes a DHEADER at off 44 holding 24, the bytes from the count at off 48 through the last qty ending at off 72; the seq of int32 and the array of float32 take none; hand layout B in gen.py"
+  "reference": "0.61 rulings 8 and 9: under cdr 2 the seq of a struct takes a DHEADER at off 44 holding 24, the bytes from the count at off 48 through the last qty ending at off 72; the seq of int32 and the array of float32 take none; hand layout B in gen.py"
 }

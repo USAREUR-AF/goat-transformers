@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Write the vectors of spec 0.43, the `cdr` wire: conversion vectors of the
+"""Write the vectors of spec 0.61, the `cdr` wire: conversion vectors of the
 packs `conformance-cdr` (XCDR 1, representation 0000) and `conformance-cdr2`
 (XCDR 2, representation 0006), two geojson vectors (`cdr-NN-*`) and the load
 vectors `wire-cdr-NN-*`.
 
-Every byte is laid out by hand from the spec text ("# Version 0.43: the `cdr`
+Every byte is laid out by hand from the spec text ("# Version 0.61: the `cdr`
 wire", rulings 1 to 20, and the sections they cite: 0.5 kinds and scales, 0.6
 order inside `convert`, 0.7 groups, rulings 36 and 40 of 0.8, rulings 2, 4, 5
 and 7 of 0.11). Nothing here computes an alignment: each layout below states
@@ -319,147 +319,147 @@ def build_vectors():
 
     # ---- round trips, both versions, every type ----
     vec(C1, 1, "roundtrip-every-type", C1, C1, A, A, model=MODEL_A,
-        ref="0.43 Types and Groups: uint8, int16, uint32 (3e9 with the top bit set reads unsigned), int64, "
+        ref="0.61 Types and Groups: uint8, int16, uint32 (3e9 with the top bit set reads unsigned), int64, "
             "float64, string, bool, enum32, int32 through sscale:90/2147483647 (7fffffff is 90 exactly), "
             "a const uint16, a seq of a struct, a seq of int32 and array:2 of float32, big-endian (0000); "
             "hand layout A in gen.py")
     vec(C2, 1, "roundtrip-every-type", C2, C2, B, B, model=MODEL_A,
-        ref="0.43 rulings 8 and 9: under cdr 2 the seq of a struct takes a DHEADER at off 44 holding 24, "
+        ref="0.61 rulings 8 and 9: under cdr 2 the seq of a struct takes a DHEADER at off 44 holding 24, "
             "the bytes from the count at off 48 through the last qty ending at off 72; the seq of int32 and "
             "the array of float32 take none; hand layout B in gen.py")
 
     # ---- byte order (ruling 19) ----
     vec(C1, 2, "little-endian-input-written-big-endian", C1, C1,
         layout_a(little=True, ident=ID1LE).hex(), A, model=MODEL_A,
-        ref="0.43 The header and ruling 19: identifier 0001 has its low bit set, every multi-byte value is "
+        ref="0.61 The header and ruling 19: identifier 0001 has its low bit set, every multi-byte value is "
             "little-endian; encode writes representation 0000, big-endian")
     vec(C2, 2, "little-endian-input-written-big-endian", C2, C2,
         layout_b(little=True, ident=ID2LE).hex(), B, model=MODEL_A,
-        ref="0.43 The header and ruling 19: 0007 is 0006 with the byte-order bit set, so it decodes, the "
+        ref="0.61 The header and ruling 19: 0007 is 0006 with the byte-order bit set, so it decodes, the "
             "DHEADER and counts little-endian too; encode writes 0006 and big-endian")
 
     # ---- kinds and the alignment of uint64 (ruling 3, Types) ----
     C = layout_c().hex()
     vec(C1, 3, "kind-other-uint64-after-four-pad-bytes", C1, C1, C, C, model=MODEL_C,
-        ref="0.43 ruling 3 (when 1 2 reads probe.x) and Types (uint64 aligns to 8 under cdr 1): gains end "
+        ref="0.61 ruling 3 (when 1 2 reads probe.x) and Types (uint64 aligns to 8 under cdr 1): gains end "
             "at off 60, so 4 pad bytes stand before c2 at off 64; c2 = 2^63-1 is the largest uint64 that decodes")
     D = layout_d().hex()
     model_d = dict(MODEL_C)
     model_d.update({"probe.nums.#": "1", "probe.nums[0].probe.val": "7"})
     vec(C2, 3, "kind-other-uint64-at-four-mod-eight-no-pad", C2, C2, D, D, model=model_d,
-        ref="0.43 Types (uint64 aligns to 4 under cdr 2): gains end at off 68, 4 mod 8, and c2 follows with "
+        ref="0.61 Types (uint64 aligns to 4 under cdr 2): gains end at off 68, 4 mod 8, and c2 follows with "
             "no pad; the empty items still take a DHEADER of 4 (the count alone, ruling 9)")
     vec(C1, 4, "kind-other-to-cdr2-selects-plain-and-writes-x-1", C1, C2, C, layout_e().hex(),
         model={"@kind": "other", "probe.x": "2", "probe.c2": "9223372036854775807"},
         ref="0.5 Encode and 0.6 Order inside convert: a cross-format convert clears Entity.kind; the target's "
-            "first kind with no requires, plain, is selected; 0.43 ruling 3 writes its when value 1 over "
+            "first kind with no requires, plain, is selected; 0.61 ruling 3 writes its when value 1 over "
             "probe.x, and c2, mapped only in kind other, is not written; items and nums are present and empty "
             "(count 0, ruling 6); hand layout E")
     vec(C1, 5, "x-3-selects-no-kind", C1, C1, layout_a(x=3).hex(), error=NK,
-        ref="0.43 ruling 3 and 0.5 Decode step 2: probe.x = 3 matches neither when 1 1 nor when 1 2")
+        ref="0.61 ruling 3 and 0.5 Decode step 2: probe.x = 3 matches neither when 1 1 nor when 1 2")
 
     vec(C1, 32, "x-3-and-four-trailing-bytes-is-structural", C1, C1, layout_a(x=3).hex(b"\x00" * 4), error=MW,
-        ref="0.43 ruling 25: with x = 3 no kind holds, and no kind line is read, so 4 bytes remain after the "
+        ref="0.61 ruling 25: with x = 3 no kind holds, and no kind line is read, so 4 bytes remain after the "
             "common lines (step 2); the structural check ranks above no-kind")
 
     # ---- cross-version ----
     vec(C1, 6, "to-cdr2-adds-the-dheader", C1, C2, A, B, model=MODEL_A,
-        ref="0.43 rulings 8 and 9: the same entity written under cdr 2 gains the DHEADER 24 before the items "
+        ref="0.61 rulings 8 and 9: the same entity written under cdr 2 gains the DHEADER 24 before the items "
             "count and shifts the item fields by 4 (layout B)")
     vec(C2, 4, "to-cdr1-drops-the-dheader", C2, C1, B, A, model=MODEL_A,
-        ref="0.43 Groups: only cdr 2 writes a DHEADER; layout B read, layout A written")
+        ref="0.61 Groups: only cdr 2 writes a DHEADER; layout B read, layout A written")
 
     # ---- counts (ruling 6) ----
     E = layout_e().hex()
     vec(C2, 5, "count-0-present-empty-lists", C2, C2, E, E,
         model={"@kind": "plain", "probe.items.#": "0", "probe.nums.#": "0", "probe.gains.#": "2",
                "lat": "-90", "probe.c1": "-1"},
-        ref="0.43 ruling 6: a count of 0 decodes as a present, empty list; written back as a count of 0, "
+        ref="0.61 ruling 6: a count of 0 decodes as a present, empty list; written back as a count of 0, "
             "after a DHEADER of 4 for items (ruling 9)")
 
     # ---- const (ruling 12) ----
     vec(C1, 7, "const-not-checked-on-decode-written-on-encode", C1, C1, layout_a(const=0x63).hex(), A,
         model=MODEL_A,
-        ref="0.43 ruling 12: the const uint16 at off 40 holds 0063 on input and is not checked; encode "
+        ref="0.61 ruling 12: the const uint16 at off 40 holds 0063 on input and is not checked; encode "
             "writes 7 (0007)")
 
     # ---- padding and the header options ----
     vec(C1, 8, "alignment-padding-not-zero-is-skipped", C1, C1,
         layout_a(pads=(0xFF, 0xEE, 0xDD, 0xCC)).hex(), A, model=MODEL_A,
-        ref="0.43 Types: the reader skips alignment bytes whatever they hold (ff at off 1, eeee at off 42, "
+        ref="0.61 Types: the reader skips alignment bytes whatever they hold (ff at off 1, eeee at off 42, "
             "dd at off 55, cccc at off 58); the writer adds zero bytes")
     vec(C1, 9, "options-p-not-read", C1, C1, layout_a(opts=b"\x00\x02").hex(), A, model=MODEL_A,
-        ref="0.43 ruling 5: decode never reads p; the body ends at off 88, a multiple of 4, so encode writes "
+        ref="0.61 ruling 5: decode never reads p; the body ends at off 88, a multiple of 4, so encode writes "
             "options 0000")
     vec(C1, 10, "three-trailing-zero-bytes-accepted", C1, C1,
         layout_a(opts=b"\x00\x03").hex(b"\x00\x00\x00"), A, model=MODEL_A,
-        ref="0.43 Reading and writing step 2 and ruling 20: three zero bytes after a body of 88 bytes are "
+        ref="0.61 Reading and writing step 2 and ruling 20: three zero bytes after a body of 88 bytes are "
             "accepted; output has no trailing bytes and p = 0")
 
     # ---- hex text (ruling 17) ----
     up = A.upper()
     spaced = up[:8] + " " + up[8:40] + "\t" + up[40:100] + "\n" + up[100:] + "\r\n"
     vec(C1, 11, "hex-whitespace-and-capitals", C1, C1, spaced, A,
-        ref="0.43 ruling 17 and ruling 40 of 0.8: space, tab, line feed and carriage return are skipped, "
+        ref="0.61 ruling 17 and ruling 40 of 0.8: space, tab, line feed and carriage return are skipped, "
             "capital hex digits read; output is lowercase")
     vec(C1, 12, "hex-odd-digit-count", C1, C1, A[:-1], error=MW,
-        ref="0.43 ruling 17 and ruling 36 of 0.8: an odd number of hex digits")
+        ref="0.61 ruling 17 and ruling 36 of 0.8: an odd number of hex digits")
 
     # ---- malformed-wire ----
     vec(C1, 13, "shorter-than-the-header", C1, C1, "000000", error=MW,
-        ref="0.43 ruling 18: 3 bytes")
+        ref="0.61 ruling 18: 3 bytes")
     vec(C1, 14, "identifier-first-byte-wrong", C1, C1, layout_a(ident=b"\x01\x00").hex(), error=MW,
-        ref="0.43 The header: the identifier's first byte 01 is not that of representation 0000")
+        ref="0.61 The header: the identifier's first byte 01 is not that of representation 0000")
     vec(C2, 6, "identifier-of-cdr1-refused", C2, C2, layout_b(ident=ID1).hex(), error=MW,
-        ref="0.43 The header: the second byte 00 without its low bit is not 06, the second byte of "
+        ref="0.61 The header: the second byte 00 without its low bit is not 06, the second byte of "
             "representation 0006 without its low bit")
     vec(C1, 15, "input-ends-inside-int64", C1, C1, A[:2 * (4 + 12)], error=MW,
-        ref="0.43 Reading and writing step 1 and ruling 3: the input ends at off 12, inside z (off 8 to 16), "
+        ref="0.61 Reading and writing step 1 and ruling 3: the input ends at off 12, inside z (off 8 to 16), "
             "a common line")
     vec(C1, 16, "input-ends-inside-a-count", C1, C1, A[:2 * (4 + 70)], error=MW,
-        ref="0.43 Reading and writing step 1: the input ends at off 70, inside the nums count (off 68 to 72)")
+        ref="0.61 Reading and writing step 1: the input ends at off 70, inside the nums count (off 68 to 72)")
     vec(C2, 7, "input-ends-inside-a-dheader", C2, C2, B[:2 * (4 + 46)], error=MW,
-        ref="0.43 Reading and writing step 1: the input ends at off 46, inside the DHEADER (off 44 to 48)")
+        ref="0.61 Reading and writing step 1: the input ends at off 46, inside the DHEADER (off 44 to 48)")
     vec(C2, 8, "dheader-that-lies", C2, C2, layout_b(dheader=28).hex(), error=MW,
-        ref="0.43 Groups: the DHEADER holds 28, the collection takes 24 bytes (off 48 to 72)")
+        ref="0.61 Groups: the DHEADER holds 28, the collection takes 24 bytes (off 48 to 72)")
     vec(C1, 17, "four-trailing-zero-bytes", C1, C1, layout_a().hex(b"\x00" * 4), error=MW,
-        ref="0.43 Reading and writing step 2: at most 3 bytes may remain")
+        ref="0.61 Reading and writing step 2: at most 3 bytes may remain")
     vec(C1, 18, "trailing-byte-not-zero", C1, C1, layout_a().hex(b"\x01"), error=MW,
-        ref="0.43 Reading and writing step 2: a remaining byte must be zero")
+        ref="0.61 Reading and writing step 2: a remaining byte must be zero")
     vec(C1, 19, "count-larger-than-the-bytes-left", C1, C1, layout_a(nums_count=0x7FFFFFFF).hex(), error=MW,
-        ref="0.43 Reading and writing step 4: the nums count 2147483647 at off 68 leaves 16 bytes, fewer "
+        ref="0.61 Reading and writing step 4: the nums count 2147483647 at off 68 leaves 16 bytes, fewer "
             "than one per element")
     vec(C1, 20, "string-length-zero", C1, C1, layout_g0().hex(), error=MW,
-        ref="0.43 Strings: a length of 0 (at off 24) is below 1")
+        ref="0.61 Strings: a length of 0 (at off 24) is below 1")
     vec(C1, 21, "string-without-its-nul", C1, C1, layout_f(uid3=b"u1x").hex(), error=MW,
-        ref="0.43 Strings: the uid's last byte (off 30) is 78, not 0")
+        ref="0.61 Strings: the uid's last byte (off 30) is 78, not 0")
 
     # ---- transform-decode ----
     vec(C1, 22, "bool-2", C1, C1, layout_a(w=2).hex(), error=TD,
-        ref="0.43 Types: bool decodes 0 or 1; 2 at off 31 is transform-decode")
+        ref="0.61 Types: bool decodes 0 or 1; 2 at off 31 is transform-decode")
     vec(C1, 23, "float64-nan", C1, C1, layout_a(a="7ff8000000000000").hex(), error=TD,
-        ref="0.43 ruling 7: a NaN read from the wire (probe.a at off 16)")
+        ref="0.61 ruling 7: a NaN read from the wire (probe.a at off 16)")
     vec(C1, 24, "string-with-a-nul-inside", C1, C1, layout_g4().hex(), error=TD,
-        ref="0.43 Strings: length 4, bytes 61 00 62 00; the NUL at off 29 is before the last byte")
+        ref="0.61 Strings: length 4, bytes 61 00 62 00; the NUL at off 29 is before the last byte")
     vec(C1, 25, "string-not-utf-8", C1, C1, layout_g2().hex(), error=TD,
-        ref="0.43 Strings: length 2, bytes ff 00; ff is not UTF-8")
+        ref="0.61 Strings: length 2, bytes ff 00; ff is not UTF-8")
     vec(C1, 26, "uint64-above-2-63-minus-1", C1, C1, layout_c(c2=0x8000000000000000).hex(), error=TD,
-        ref="0.43 Types: uint64 8000000000000000 (2^63) at off 64 is above 2^63-1")
+        ref="0.61 Types: uint64 8000000000000000 (2^63) at off 64 is above 2^63-1")
 
     # ---- ruling 11: structural before transform ----
     vec(C1, 27, "bool-2-and-four-trailing-bytes-is-structural", C1, C1,
         layout_a(w=2).hex(b"\x00" * 4), error=MW,
-        ref="0.43 ruling 11: the four trailing bytes (step 2) win over the transform-decode of bool 2 at off 31, "
+        ref="0.61 ruling 11: the four trailing bytes (step 2) win over the transform-decode of bool 2 at off 31, "
             "a line read before them")
     vec(C1, 28, "bool-2-and-a-count-too-large-is-structural", C1, C1,
         layout_a(w=2, nums_count=0x7FFFFFFF).hex(), error=MW,
-        ref="0.43 ruling 11 and step 4: the nums count 2147483647 wins over bool 2 read before it")
+        ref="0.61 ruling 11 and step 4: the nums count 2147483647 wins over bool 2 read before it")
 
     # ---- item limit (step 4, ruling 7 of 0.11) ----
     vec(C1, 29, "item-limit-6-holds-the-array-elements", C1, C1, A, A, max_items=6, model=MODEL_A,
-        ref="0.43 Reading and writing step 4 and ruling 7 of 0.11: 2 items + 2 nums + 2 gains = 6 items")
+        ref="0.61 Reading and writing step 4 and ruling 7 of 0.11: 2 items + 2 nums + 2 gains = 6 items")
     vec(C1, 30, "item-limit-5-refused-at-the-array", C1, C1, A, error=MW, max_items=5,
-        ref="0.43 Reading and writing step 4 and ruling 7a of 0.11: the array's two elements count, so the "
+        ref="0.61 Reading and writing step 4 and ruling 7a of 0.11: the array's two elements count, so the "
             "sixth item goes over a limit of 5")
 
     # ---- to geojson ----
@@ -473,10 +473,10 @@ def build_vectors():
     gin = '{"type":"Feature","geometry":{"type":"Point","coordinates":[10,30]},"properties":{},"id":"g1"}'
     vec(GJ, 1, "to-conformance-cdr-absent-array-is-transform-encode", GJ, C1, gin, error=TE,
         model={"uid": "g1", "lat": "30", "lon": "10"}, prefix="cdr-",
-        ref="0.43 Reading and writing step 3: the entity has no probe.gains, and an absent array:2 list is "
+        ref="0.61 Reading and writing step 3: the entity has no probe.gains, and an absent array:2 list is "
             "transform-encode; every other line encodes (absent keys write zero bits, absent seqs a count of 0)")
     vec(GJ, 2, "to-conformance-cdr2-absent-array-is-transform-encode", GJ, C2, gin, error=TE, prefix="cdr-",
-        ref="0.43 Reading and writing step 3, as for conformance-cdr")
+        ref="0.61 Reading and writing step 3, as for conformance-cdr")
     V += build_tail()
     return V
 
@@ -526,7 +526,7 @@ def build_tail():
     t3 = b.hex(b"\x00" * 3)
     vec(CT, 1, "roundtrip-p-3-little-endian", CT, CT, t3, t3,
         model={"probe.y": "7", "probe.n": "-300", "uid": "abc", "probe.x": "200"},
-        ref="0.43 The header and ruling 5: representation 0001 writes little-endian; the body is 17 bytes "
+        ref="0.61 The header and ruling 5: representation 0001 writes little-endian; the body is 17 bytes "
             "(x is the byte at off 16), so 3 zero bytes follow and the options are 0003")
     # uid "u" (length 2): x at 14 -> 15 bytes, p = 1
     b, end, p = layout_tail(b"u\x00", 4294967295, 32767, 0)
@@ -534,11 +534,11 @@ def build_tail():
     t1 = b.hex(b"\x00")
     vec(CT, 2, "roundtrip-p-1-range-ends", CT, CT, t1, t1,
         model={"probe.y": "4294967295", "probe.n": "32767", "uid": "u", "probe.x": "0"},
-        ref="0.43 ruling 5: body 15 bytes, p = 1; uint32 ffffffff and int16 7fff read little-endian")
+        ref="0.61 ruling 5: body 15 bytes, p = 1; uint32 ffffffff and int16 7fff read little-endian")
     # the same entity sent big-endian (identifier 0000): decodes, written little-endian
     bb, _, _ = layout_tail(b"u\x00", 4294967295, 32767, 0, little=False, p=0)
     vec(CT, 3, "big-endian-input-written-little-endian", CT, CT, bb.hex(b"\x00"), t1,
-        ref="0.43 The header and ruling 19: 0000 is 0001 without the byte-order bit, so it decodes big-endian; "
+        ref="0.61 The header and ruling 19: 0000 is 0001 without the byte-order bit, so it decodes big-endian; "
             "encode writes 0001, little-endian, and its own p = 1 (the input said 0)")
     # p of the input not read: uid "" (length 1): x at 13 -> 14 bytes, p = 2
     b, end, p = layout_tail(b"\x00", 1, 1, 1)
@@ -547,7 +547,7 @@ def build_tail():
     bad_p, _, _ = layout_tail(b"\x00", 1, 1, 1, p=0)
     vec(CT, 4, "p-of-the-input-not-read", CT, CT, bad_p.hex(b"\x00\x00"), t2,
         model={"uid": ""},
-        ref="0.43 ruling 5: the input states p = 0 with 2 trailing zero bytes; decode never reads p, encode "
+        ref="0.61 ruling 5: the input states p = 0 with 2 trailing zero bytes; decode never reads p, encode "
             "writes 2 (body 14 bytes, the empty uid is length 1 and one NUL)")
 
     # geojson -> tail. Entity: uid g1, lat 30, lon 10; no probe key.
@@ -558,7 +558,7 @@ def build_tail():
     b, end, p = layout_tail(b"g1\x00", 0, 5, 0)
     assert (end, p) == (16, 0)
     vec(GJ, 3, "to-conformance-cdr-tail-default-written", GJ, CT, gin, b.hex(), prefix="cdr-",
-        ref="0.43 ruling 16: probe.n is absent and default probe.n 5 applies, so 5 is written, not zero bits; "
+        ref="0.61 ruling 16: probe.n is absent and default probe.n 5 applies, so 5 is written, not zero bits; "
             "y and x are absent and write zero bits (step 3); little-endian, representation 0001")
     b, _, _ = layout_tail(b"g1\x00", 0, -3, 0)
     vec(GJ, 4, "to-conformance-cdr-tail-context-before-default", GJ, CT, gin, b.hex(), context={"probe.n": "-3"},
@@ -566,12 +566,12 @@ def build_tail():
         ref="0.6 Order inside convert: the context fills probe.n (step 2) before encode looks for a default "
             "(step 4), so -3 (fdff) is written")
     vec(GJ, 5, "to-conformance-cdr-tail-context-uint8-300", GJ, CT, gin, error=TE, context={"probe.x": "300"},
-        prefix="cdr-", ref="0.43 ruling 7: uint8 takes 0 to 255")
+        prefix="cdr-", ref="0.61 ruling 7: uint8 takes 0 to 255")
     vec(GJ, 6, "to-conformance-cdr-tail-context-int16-32768", GJ, CT, gin, error=TE, context={"probe.n": "32768"},
-        prefix="cdr-", ref="0.43 ruling 7: int16 takes -32768 to 32767; the context value is used, not the default")
+        prefix="cdr-", ref="0.61 ruling 7: int16 takes -32768 to 32767; the context value is used, not the default")
     vec(GJ, 7, "to-conformance-cdr-tail-context-string-with-u0000", GJ, CT, gnoid, error=TE,
         context={"uid": "a\u0000b"}, prefix="cdr-",
-        ref="0.43 ruling 7: a string holding U+0000 is transform-encode (the input has no id, so the context "
+        ref="0.61 ruling 7: a string holding U+0000 is transform-encode (the input has no id, so the context "
             "supplies uid)")
     return V
 
@@ -620,18 +620,18 @@ def build_protobuf_source():
 
     vec(1, "to-conformance-cdr-absent-seqs-write-count-0", pb_input(), {"probe.c1": "-7"},
         expect=layout_p(-7).hex(),
-        ref="0.43 ruling 6: absent seqs write a count of 0; ruling 3: when 1 1 writes probe.x = 1; Reading and "
+        ref="0.61 ruling 6: absent seqs write a count of 0; ruling 3: when 1 1 writes probe.x = 1; Reading and "
             "writing step 3: absent keys write zero bits; enum32 -7 is fffffff9")
     vec(2, "context-enum32-2-31-is-transform-encode", pb_input(), {"probe.c1": "2147483648"}, error=TE,
-        ref="0.43 ruling 7: enum32 is signed; 2^31 is outside it")
+        ref="0.61 ruling 7: enum32 is signed; 2^31 is outside it")
     vec(3, "context-int16-32768-is-transform-encode", pb_input(), {"probe.n": "32768"}, error=TE,
-        ref="0.43 ruling 7: int16 takes -32768 to 32767")
+        ref="0.61 ruling 7: int16 takes -32768 to 32767")
     vec(4, "context-uint32-minus-1-is-transform-encode", pb_input(), {"probe.y": "-1"}, error=TE,
-        ref="0.43 ruling 7: uint32 takes 0 to 2^32-1")
+        ref="0.61 ruling 7: uint32 takes 0 to 2^32-1")
     vec(5, "context-bool-2-is-transform-encode", pb_input(), {"probe.w": "2"}, error=TE,
-        ref="0.43 ruling 7: bool takes 0 and 1 only")
+        ref="0.61 ruling 7: bool takes 0 and 1 only")
     vec(6, "context-string-with-u0000-is-transform-encode", pb_input(uid=None), {"uid": "a\u0000b"}, error=TE,
-        ref="0.43 ruling 7: a string holding U+0000 is transform-encode")
+        ref="0.61 ruling 7: a string holding U+0000 is transform-encode")
     return V
 
 
@@ -643,7 +643,7 @@ CORE = ('module core\nversion 0.1.0\ndistribution public\nsource "probe"\n'
 PROBE = ('module probe\nversion 0.1.0\ndistribution public\nsource "probe"\n'
          'key x int -\nkey n int -\nkey a float -\nkey label string -\nkey qty int -\nkey val int -\n'
          'list items "a list"\nlist nums "a list"\n')
-HEAD = 'format probe-cdr\nversion 0.43.0\ndistribution public\nsource "probe"\nuses probe\n'
+HEAD = 'format probe-cdr\nversion 0.61.0\ndistribution public\nsource "probe"\nuses probe\n'
 WIRE = 'wire cdr\ncdr 1\nrepresentation 0000\n'
 
 
@@ -664,119 +664,119 @@ def build_loads():
     # ruling 10
     lv(1, "cdr-and-representation-before-wire-load",
        HEAD + 'cdr 2\nrepresentation 0006\nwire cdr\nfield probe.x uint8\n',
-       ref="0.43 ruling 10: cdr and representation may stand before wire")
+       ref="0.61 ruling 10: cdr and representation may stand before wire")
     lv(2, "missing-cdr-line", HEAD + 'wire cdr\nrepresentation 0000\nfield probe.x uint8\n', BAD,
-       ref="0.43 ruling 10: a missing cdr is bad-directive after the file")
+       ref="0.61 ruling 10: a missing cdr is bad-directive after the file")
     lv(3, "missing-cdr-line-then-bogus", HEAD + 'wire cdr\nrepresentation 0000\nfield probe.x uint8\nbogus\n', UD,
-       ref="0.43 ruling 10: the missing cdr is found after the file, so the line check of bogus wins")
+       ref="0.61 ruling 10: the missing cdr is found after the file, so the line check of bogus wins")
     lv(4, "missing-representation-and-missing-format",
-       'version 0.43.0\ndistribution public\nsource "probe"\nuses probe\nwire cdr\ncdr 1\nfield probe.x uint8\n',
+       'version 0.61.0\ndistribution public\nsource "probe"\nuses probe\nwire cdr\ncdr 1\nfield probe.x uint8\n',
        "missing-format",
        ref="ruling 5b of 0.11: after the file missing-format comes before the checks that need the whole file; "
-           "0.43 ruling 10 puts the missing representation among those")
+           "0.61 ruling 10 puts the missing representation among those")
     lv(5, "representation-in-capitals", HEAD + 'wire cdr\ncdr 1\nrepresentation 00A6\nfield probe.x uint8\n', BAD,
-       ref="0.43 ruling 10: <hex> is four lowercase hex digits")
+       ref="0.61 ruling 10: <hex> is four lowercase hex digits")
     lv(6, "representation-of-three-digits-then-bogus",
        HEAD + 'wire cdr\ncdr 1\nrepresentation 000\nfield probe.x uint8\nbogus\n', UD,
-       ref="0.43 ruling 10: the form of <hex> is checked after the file")
+       ref="0.61 ruling 10: the form of <hex> is checked after the file")
     lv(7, "cdr-with-two-arguments-then-bogus",
        HEAD + 'wire cdr\ncdr 1 2\nrepresentation 0000\nfield probe.x uint8\nbogus\n', BAD,
-       ref="0.43 ruling 10: cdr joins 5e with one argument, checked as the line is read, before bogus")
+       ref="0.61 ruling 10: cdr joins 5e with one argument, checked as the line is read, before bogus")
     lv(8, "cdr-line-on-json-then-bogus",
        HEAD + 'wire json\ncdr 1\nfield probe.x x int\nbogus\n', UD,
-       ref="0.43 ruling 10: cdr on another wire is bad-directive after the file; bogus is a line check")
+       ref="0.61 ruling 10: cdr on another wire is bad-directive after the file; bogus is a line check")
     lv(9, "representation-line-on-json", HEAD + 'wire json\nrepresentation 0000\nfield probe.x x int\n', BAD,
-       ref="0.43 ruling 10: representation on another wire is bad-directive")
+       ref="0.61 ruling 10: representation on another wire is bad-directive")
     lv(10, "representation-not-checked-against-cdr",
        HEAD + 'wire cdr\ncdr 1\nrepresentation 0006\nfield probe.x uint8\n',
-       ref="0.43 ruling 10: representation is not checked against cdr")
+       ref="0.61 ruling 10: representation is not checked against cdr")
     lv(11, "unknown-type", HEAD + WIRE + 'field probe.n int128\n', BAD,
-       ref="0.43 ruling 10: an unknown type is bad-directive after the file")
+       ref="0.61 ruling 10: an unknown type is bad-directive after the file")
     lv(12, "unknown-type-then-bogus", HEAD + WIRE + 'field probe.n int128\nbogus\n', UD,
-       ref="0.43 ruling 10: the type is checked after the file, so bogus wins")
+       ref="0.61 ruling 10: the type is checked after the file, so bogus wins")
     # ruling 4
     lv(13, "default-transform-named-and-scales-load",
        HEAD + WIRE + 'field probe.n int16 int\nfield probe.a uint16 uscale:1/2\nfield lat int32 sscale:90/2147483647\n'
                      'field probe.a octet uscale:1\nfield uid string string\n',
-       ref="0.43 ruling 4: the type's default may be named; uscale and sscale on an integer type or octet")
+       ref="0.61 ruling 4: the type's default may be named; uscale and sscale on an integer type or octet")
     lv(14, "another-known-transform-then-bogus", HEAD + WIRE + 'field probe.n int16 float\nbogus\n', UD,
-       ref="0.43 ruling 4: a known transform other than the default or a scale is bad-directive after the file")
+       ref="0.61 ruling 4: a known transform other than the default or a scale is bad-directive after the file")
     lv(15, "another-known-transform", HEAD + WIRE + 'field probe.n int16 float\n', BAD,
-       ref="0.43 ruling 4")
+       ref="0.61 ruling 4")
     lv(16, "unknown-transform-then-bogus", HEAD + WIRE + 'field probe.n int16 frob\nbogus\n', UT,
-       ref="0.43 ruling 4 and ruling 5b of 0.11 step 7: the name is a line check")
+       ref="0.61 ruling 4 and ruling 5b of 0.11 step 7: the name is a line check")
     lv(17, "scale-on-float32", HEAD + WIRE + 'field probe.a float32 uscale:1/2\n', BAD,
-       ref="0.43 ruling 4: uscale and sscale only on int8 to uint64 or octet")
+       ref="0.61 ruling 4: uscale and sscale only on int8 to uint64 or octet")
     # ruling 3 (and 12: const counted)
     K = "kind k\n"
     lv(18, "when-0-then-bogus", HEAD + WIRE + 'field probe.x uint8\n' + K + 'when 0 1\nbogus\n', UD,
-       ref="0.43 ruling 3: when 0 is bad-directive after the file; bogus is a line check")
-    lv(19, "when-0", HEAD + WIRE + 'field probe.x uint8\n' + K + 'when 0 1\n', BAD, ref="0.43 ruling 3")
+       ref="0.61 ruling 3: when 0 is bad-directive after the file; bogus is a line check")
+    lv(19, "when-0", HEAD + WIRE + 'field probe.x uint8\n' + K + 'when 0 1\n', BAD, ref="0.61 ruling 3")
     lv(20, "when-past-the-last-line", HEAD + WIRE + 'field probe.x uint8\nfield probe.n int16\n' + K + 'when 3 1\n',
-       BAD, ref="0.43 ruling 3: two common lines, when 3")
+       BAD, ref="0.61 ruling 3: two common lines, when 3")
     lv(21, "when-naming-a-group",
        HEAD + WIRE + 'field probe.x uint8\ngroup probe.nums seq\n  field probe.val int32\nend\n' + K + 'when 2 1\n',
-       BAD, ref="0.43 ruling 3: line 2 is a group")
+       BAD, ref="0.61 ruling 3: line 2 is a group")
     lv(22, "when-naming-a-string", HEAD + WIRE + 'field uid string\n' + K + 'when 1 1\n', BAD,
-       ref="0.43 ruling 3: line 1 is a string")
+       ref="0.61 ruling 3: line 1 is a string")
     lv(23, "when-naming-a-float", HEAD + WIRE + 'field probe.a float64\n' + K + 'when 1 1\n', BAD,
-       ref="0.43 ruling 3: line 1 is a float64")
+       ref="0.61 ruling 3: line 1 is a float64")
     lv(24, "when-counts-const-and-skips-group-bodies",
        HEAD + WIRE + 'field probe.x uint8\ngroup probe.items seq\n  field probe.label string\n  field probe.qty uint16\n'
                      'end\nconst uint16 7\nfield probe.n int16\n' + K + 'when 4 5\n' + 'kind j\nwhen 3 7\n',
-       ref="0.43 rulings 3 and 12: lines are x 1, group 2, const 3, n 4; the body lines are not counted, so when 4 "
+       ref="0.61 rulings 3 and 12: lines are x 1, group 2, const 3, n 4; the body lines are not counted, so when 4 "
            "names n (int16) and when 3 the const (uint16)")
     # ruling 13
     lv(25, "absent-option-then-bogus", HEAD + WIRE + 'field probe.n int16 int absent 0\nbogus\n', UD,
-       ref="0.43 ruling 13: absent is bad-directive after the file on cdr; its syntax and value pass the line checks")
-    lv(26, "swap-option", HEAD + WIRE + 'field probe.n int16 int swap\n', BAD, ref="0.43 ruling 13")
-    lv(27, "optional-option", HEAD + WIRE + 'field probe.n int16 int optional\n', BAD, ref="0.43 ruling 13")
+       ref="0.61 ruling 13: absent is bad-directive after the file on cdr; its syntax and value pass the line checks")
+    lv(26, "swap-option", HEAD + WIRE + 'field probe.n int16 int swap\n', BAD, ref="0.61 ruling 13")
+    lv(27, "optional-option", HEAD + WIRE + 'field probe.n int16 int optional\n', BAD, ref="0.61 ruling 13")
     lv(28, "via-option-loads", HEAD + WIRE + 'map t 1 2\nfield probe.n int16 int via t\n',
-       ref="0.43 ruling 13: via is a field option on cdr")
+       ref="0.61 ruling 13: via is a field option on cdr")
     # ruling 14
     lv(29, "group-with-no-wire-line-then-bogus", HEAD + WIRE + 'group probe.nums seq\nend\nbogus\n', UD,
-       ref="0.43 ruling 14: an empty body is bad-directive after the file")
-    lv(30, "group-with-no-wire-line", HEAD + WIRE + 'group probe.nums seq\nend\n', BAD, ref="0.43 ruling 14")
+       ref="0.61 ruling 14: an empty body is bad-directive after the file")
+    lv(30, "group-with-no-wire-line", HEAD + WIRE + 'group probe.nums seq\nend\n', BAD, ref="0.61 ruling 14")
     lv(31, "array-0", HEAD + WIRE + 'group probe.nums array:0\n  field probe.val int32\nend\n', BAD,
-       ref="0.43 ruling 14")
+       ref="0.61 ruling 14")
     lv(32, "array-0-then-bogus", HEAD + WIRE + 'group probe.nums array:0\n  field probe.val int32\nend\nbogus\n', UD,
-       ref="0.43 ruling 14 and ruling 5b of 0.11: a group's options are checked after the file")
+       ref="0.61 ruling 14 and ruling 5b of 0.11: a group's options are checked after the file")
     lv(33, "nested-seq-in-array-loads",
        HEAD + WIRE + 'group probe.items array:3\n  field probe.label string\n  group probe.nums seq\n'
                      '    field probe.val int32\n  end\nend\n',
-       ref="0.43 ruling 14: nested seq and array groups are allowed")
+       ref="0.61 ruling 14: nested seq and array groups are allowed")
     # ruling 22
     lv(34, "cdr-3", HEAD + 'wire cdr\ncdr 3\nrepresentation 0000\nfield probe.x uint8\n', BAD,
-       ref="0.43 ruling 22")
+       ref="0.61 ruling 22")
     lv(35, "cdr-3-then-bogus", HEAD + 'wire cdr\ncdr 3\nrepresentation 0000\nfield probe.x uint8\nbogus\n', UD,
-       ref="0.43 ruling 22: after the file, so bogus wins")
+       ref="0.61 ruling 22: after the file, so bogus wins")
     lv(36, "second-cdr-line-then-bogus", HEAD + WIRE + 'cdr 1\nfield probe.x uint8\nbogus\n', UD,
-       ref="0.43 ruling 22: a second cdr line is found after the file")
+       ref="0.61 ruling 22: a second cdr line is found after the file")
     lv(37, "second-representation-line", HEAD + WIRE + 'representation 0000\nfield probe.x uint8\n', BAD,
-       ref="0.43 ruling 22")
+       ref="0.61 ruling 22")
     # ruling 23
-    lv(38, "scale-on-char8", HEAD + WIRE + 'field probe.a char8 uscale:1/2\n', BAD, ref="0.43 ruling 23")
+    lv(38, "scale-on-char8", HEAD + WIRE + 'field probe.a char8 uscale:1/2\n', BAD, ref="0.61 ruling 23")
     lv(39, "scale-on-enum8-then-bogus", HEAD + WIRE + 'field probe.a enum8 sscale:1/2\nbogus\n', UD,
-       ref="0.43 ruling 23: after the file, so bogus wins")
-    lv(40, "scale-on-bool", HEAD + WIRE + 'field probe.a bool uscale:1\n', BAD, ref="0.43 ruling 23")
+       ref="0.61 ruling 23: after the file, so bogus wins")
+    lv(40, "scale-on-bool", HEAD + WIRE + 'field probe.a bool uscale:1\n', BAD, ref="0.61 ruling 23")
     lv(41, "scale-on-int64-and-uint64-loads", HEAD + WIRE + 'field probe.a int64 sscale:1/2\nfield probe.a uint64 uscale:3\n',
-       ref="0.43 ruling 23: int64 and uint64 are in the list")
+       ref="0.61 ruling 23: int64 and uint64 are in the list")
     # ruling 24
     lv(42, "when-value-256-on-uint8", HEAD + WIRE + 'field probe.x uint8\n' + K + 'when 1 256\n', BAD,
-       ref="0.43 ruling 24: 256 does not fit 8 bits")
+       ref="0.61 ruling 24: 256 does not fit 8 bits")
     lv(43, "when-value-256-on-uint8-then-bogus", HEAD + WIRE + 'field probe.x uint8\n' + K + 'when 1 256\nbogus\n', UD,
-       ref="0.43 ruling 24: after the file, so bogus wins")
+       ref="0.61 ruling 24: after the file, so bogus wins")
     lv(44, "when-value-255-on-uint8-and-65535-on-int16-load",
        HEAD + WIRE + 'field probe.x uint8\nfield probe.n int16\n' + K + 'when 1 255\nkind j\nwhen 2 65535\n',
-       ref="0.43 rulings 3 and 24: the value is unsigned of the line's size, so 65535 fits int16's 16 bits")
+       ref="0.61 rulings 3 and 24: the value is unsigned of the line's size, so 65535 fits int16's 16 bits")
     # ruling 26
     lv(45, "third-token-via-begins-the-options", HEAD + WIRE + 'map t 1 2\nfield probe.n int16 via t\n',
-       ref="0.43 ruling 26: via as the third token begins the options; the transform is int")
+       ref="0.61 ruling 26: via as the third token begins the options; the transform is int")
     lv(46, "third-token-optional-then-bogus", HEAD + WIRE + 'field probe.n int16 optional\nbogus\n', UD,
-       ref="0.43 rulings 26 and 13: optional begins the options (not an unknown transform) and is refused after "
+       ref="0.61 rulings 26 and 13: optional begins the options (not an unknown transform) and is refused after "
            "the file, so bogus wins")
     lv(47, "third-token-absent", HEAD + WIRE + 'field probe.n int16 absent 0\n', BAD,
-       ref="0.43 rulings 26 and 13: absent with its value begins the options and is refused on cdr")
+       ref="0.61 rulings 26 and 13: absent with its value begins the options and is refused on cdr")
     return L
 
 
