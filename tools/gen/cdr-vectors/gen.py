@@ -18,12 +18,11 @@ an engine.
 Python 3 standard library only.
 
 Usage: python3 -I tools/gen/cdr-vectors/gen.py [--out DIR] [--check]
-                                               [--protobuf-source]
-`--protobuf-source` also writes the vectors whose input is a
-`conformance-groups-protobuf` message (the only loaded format that gives an
-entity with `probe.gains` present and the scalar keys absent, which a context
-then fills); they belong in packs/conformance-groups-protobuf/vectors/, outside
-the directories this generator owns, so they are off by default.
+It also writes packs/conformance-groups-protobuf/vectors/cdr-*.json, the
+vectors whose input is a `conformance-groups-protobuf` message (the only
+loaded format that gives an entity with `probe.gains` present and the scalar
+keys absent, which a context then fills). It owns only those files in that
+directory.
 """
 import json
 import os
@@ -577,8 +576,7 @@ def build_tail():
 
 
 # --------------------------------------------------------------------------
-# Vectors with a conformance-groups-protobuf input (written only with
-# --protobuf-source). Input: uid (field 1) when stated, then probe.gains as
+# Vectors with a conformance-groups-protobuf input. Input: uid (field 1) when stated, then probe.gains as
 # two unpacked fixed32 occurrences of field 7 (tag 3d): 1.5 is 0000c03f and
 # -0.25 is 000080be, little-endian. items and nums are absent.
 #
@@ -839,21 +837,14 @@ def build(out):
     for dirpack, stem, d in build_vectors():
         out.write("packs/%s/vectors/%s.json" % (dirpack, stem), json.dumps(d, indent=2, ensure_ascii=False) + "\n")
         written[dirpack] = written.get(dirpack, 0) + 1
-    if PROTOBUF_SOURCE:
-        for dirpack, stem, d in build_protobuf_source():
-            out.write("packs/%s/vectors/%s.json" % (dirpack, stem), json.dumps(d, indent=2, ensure_ascii=False) + "\n")
-            written[dirpack] = written.get(dirpack, 0) + 1
+    for dirpack, stem, d in build_protobuf_source():
+        out.write("packs/%s/vectors/%s.json" % (dirpack, stem), json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+        written[dirpack] = written.get(dirpack, 0) + 1
     for stem, d in build_loads():
         out.write("packs/conformance/load-vectors/%s.json" % stem, json.dumps(d, indent=2, ensure_ascii=False) + "\n")
         written["conformance/load-vectors"] = written.get("conformance/load-vectors", 0) + 1
     return written
 
 
-PROTOBUF_SOURCE = False
-
 if __name__ == "__main__":
-    argv = sys.argv[1:]
-    if "--protobuf-source" in argv:
-        argv.remove("--protobuf-source")
-        PROTOBUF_SOURCE = True
-    sys.exit(genio.vector_main("cdr-vectors/gen.py", __doc__, build, argv))
+    sys.exit(genio.vector_main("cdr-vectors/gen.py", __doc__, build, sys.argv[1:]))

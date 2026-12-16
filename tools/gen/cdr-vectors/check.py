@@ -6,12 +6,12 @@ this computation does not reproduce.
 
 What it covers:
 - conversion vectors under packs/conformance-cdr/vectors/,
-  packs/conformance-cdr2/vectors/ and packs/geojson/vectors/cdr-*.json, and
-  with --protobuf-source the in-memory vectors gen.py writes for
+  packs/conformance-cdr2/vectors/, packs/geojson/vectors/cdr-*.json and
   packs/conformance-groups-protobuf/vectors/cdr-*.json;
 - load vectors packs/conformance/load-vectors/wire-cdr-*.json, against a
   load checker that implements only the rules those vectors exercise
-  (ruling 5b of 0.11 ordering, rulings 3, 4, 10, 12, 13 and 14 of 0.61).
+  (ruling 5b of 0.11 ordering; rulings 3, 4, 10, 12, 13, 14, 22, 23, 24,
+  26, 27 and 29 to 34 of 0.61).
 
 The cdr codec reads the pack.def files of the two packs, computes each
 alignment from the Types table (cdr 1 and cdr 2 columns), places a DHEADER by
@@ -24,7 +24,7 @@ is not run (stated, not computed).
 
 Python 3 standard library only; imports no engine.
 
-Usage: python3 -I tools/gen/cdr-vectors/check.py [--out DIR] [--protobuf-source]
+Usage: python3 -I tools/gen/cdr-vectors/check.py [--out DIR]
 Exit status 0 when every vector is reproduced.
 """
 import glob
@@ -469,7 +469,7 @@ def cdr_encode(pk, ent):
 
 # --------------------------------------------------------------------------
 # geojson (only what the cdr vectors need) and protobuf (the two fields of
-# the --protobuf-source inputs).
+# the conformance-groups-protobuf inputs).
 
 def parse_geojson_pack(text):
     lines = []
@@ -685,33 +685,78 @@ NEEDS_WIRE = set("root field when const group end word_bytes bit_order layout al
                  "fx length".split())
 WIRES = {"xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "uper", "cdr"}
 TRANSFORMS = set("string float int iso8601_ms uint twos linscale uscale sscale f32 f64 ascii pstring pvarint psint "
-                 "pdouble pfloat bool".split())
-OPTIONS = {"via": 1, "with": 1, "absent": 1, "stop": 1, "swap": 0, "trim": 0, "optional": 0}
+                 "pdouble pfloat bool part".split())
+# Every field option name (rulings 26 and 32). Only via and with are allowed on
+# cdr, each with one argument (rulings 13 and 31); the others are refused after
+# the file, so their arguments are not counted.
+OPTION_NAMES = set("via with absent optional swap trim stop range null implicit unlisted".split())
+CDR_OPTIONS = {"via", "with"}
 INTEGER_TYPES = {"int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "octet"}
 
 
 def field_parts(t, wire):
-    """(key, locator-or-type, transform or None, [(option, arg)])."""
+    """(key, locator-or-type, transform or None, [option tokens])."""
     key, loc, rest = t[1], t[2], t[3:]
     tr = None
-    if rest and (rest[0] not in OPTIONS or wire != "cdr"):
+    if rest and (rest[0] not in OPTION_NAMES or wire != "cdr"):
         tr, rest = rest[0], rest[1:]
-    opts, i = [], 0
+    return key, loc, tr, rest
+
+
+def cdr_options(rest):
+    """Rulings 13 and 31: only via and with, each once, each with one argument."""
+    seen, i = set(), 0
     while i < len(rest):
         o = rest[i]
-        if o not in OPTIONS:
-            raise Fail("bad-directive", "option %s" % o)
-        if OPTIONS[o]:
-            if i + 1 >= len(rest):
-                raise Fail("bad-directive", "option %s without argument" % o)
-            opts.append((o, rest[i + 1]))
-            i += 2
-        else:
-            opts.append((o, None))
-            i += 1
-    if len(set(o for o, _ in opts)) != len(opts):
-        raise Fail("bad-directive", "option given twice")
-    return key, loc, tr, opts
+        if o not in CDR_OPTIONS:
+            raise Fail("bad-directive", "option %s on cdr" % o)
+        if o in seen:
+            raise Fail("bad-directive", "option given twice")
+        if i + 1 >= len(rest):
+            raise Fail("bad-directive", "option %s without argument" % o)
+        seen.add(o)
+        i += 2
+    return seen
+
+
+SCALE_NUMBER = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+
+
+def check_cdr_transform(tr, ty):
+    """Rulings 4, 23, 29, 31 and 33, all after the file."""
+    if tr is None:
+        return
+    name, colon, arg = tr.partition(":")
+    default = DEFAULT_TRANSFORM[TYPES[ty][4]]
+    if name == "part":
+        raise Fail("bad-directive", "part: on cdr")                               # ruling 31
+    if name == default:
+        if colon:
+            raise Fail("bad-directive", "%s with parameters" % tr)                 # ruling 29
+        return
+    if name not in ("uscale", "sscale") or ty not in INTEGER_TYPES:
+        raise Fail("bad-directive", "transform %s on %s" % (tr, ty))               # rulings 4 and 23
+    parts = arg.split(":") if colon else []
+    if not 1 <= len(parts) <= 2:
+        raise Fail("bad-directive", "%s: scale and offset only" % tr)              # ruling 31 (<places>)
+    f = parts[0]
+    if "/" in f:
+        num, _, den = f.partition("/")
+        ok = re.fullmatch(r"-?[0-9]+", num) and re.fullmatch(r"[0-9]+", den) and int(den) != 0
+    else:
+        ok = SCALE_NUMBER.fullmatch(f)
+    if not ok or (len(parts) == 2 and not SCALE_NUMBER.fullmatch(parts[1])):
+        raise Fail("bad-directive", "%s does not parse" % tr)                      # ruling 33
+
+
+def check_const(t):
+    """Rulings 12, 27 and 29: `const <type> <value>`, an integer type or bool."""
+    if len(t) != 3 or t[1] not in TYPES or TYPES[t[1]][4] not in ("int", "bool"):
+        raise Fail("bad-directive", "const %s" % " ".join(t[1:]))
+    ty, val = t[1], t[2]
+    top = 1 if ty == "bool" else 2 ** (8 * TYPES[ty][0]) - 1
+    if not re.fullmatch(r"[0-9]+", val) or int(val) > top:
+        raise Fail("bad-directive", "const %s does not fit %s" % (val, ty))
 
 
 def load_pack(models, text):
@@ -736,6 +781,7 @@ def load_pack(models, text):
                 raise Fail("unknown-wire", t[1])
             wire = t[1]
         if d == "field":
+            # The line check knows only the transform's name (rulings 4, 32, 33).
             _, _, tr, _ = field_parts(t, wire)
             if tr is not None and tr.split(":")[0] not in TRANSFORMS:
                 raise Fail("unknown-transform", tr)
@@ -758,7 +804,9 @@ def load_pack(models, text):
         rep = next(t[1] for t in lines if t[0] == "representation")
         if not re.fullmatch(r"[0-9a-f]{4}", rep):
             raise Fail("bad-directive", "representation %s" % rep)
-        depth, common, in_kind, groups = 0, [], False, []
+        if any(t[0] == "if" for t in lines):
+            raise Fail("bad-directive", "gate block on cdr")                        # ruling 31
+        common, in_kind, groups = [], False, []
         stack = []
         for t in lines:
             d = t[0]
@@ -766,17 +814,14 @@ def load_pack(models, text):
                 key, ty, tr, opts = field_parts(t, wire)
                 if ty not in TYPES:
                     raise Fail("bad-directive", "type %s" % ty)
-                default = DEFAULT_TRANSFORM[TYPES[ty][4]]
-                if tr is not None and tr != default:
-                    if not (tr.split(":")[0] in ("uscale", "sscale") and ty in INTEGER_TYPES):
-                        raise Fail("bad-directive", "transform %s on %s" % (tr, ty))
-                if any(o not in ("via", "with") for o, _ in opts):
-                    raise Fail("bad-directive", "option on cdr")
+                check_cdr_transform(tr, ty)
+                cdr_options(opts)
                 if stack:
                     stack[-1]["wire"] += 1
                 elif not in_kind:
                     common.append(("field", ty))
             elif d == "const":
+                check_const(t)
                 if stack:
                     stack[-1]["wire"] += 1
                 elif not in_kind:
@@ -819,7 +864,7 @@ def load_pack(models, text):
         key, loc, tr, opts = field_parts(t, wire)
         if key not in ktypes:
             raise Fail("undeclared-key", key)
-        if any(o == "via" for o, _ in opts):
+        if "via" in opts:
             continue
         if wire == "cdr":
             yields = "float" if tr and tr.split(":")[0] in ("uscale", "sscale") else \
@@ -851,13 +896,9 @@ def main(argv):
     files = sorted(glob.glob(os.path.join(root, "packs", "conformance-cdr", "vectors", "*.json")) +
                    glob.glob(os.path.join(root, "packs", "conformance-cdr-tail", "vectors", "*.json")) +
                    glob.glob(os.path.join(root, "packs", "conformance-cdr2", "vectors", "*.json")) +
-                   glob.glob(os.path.join(root, "packs", "geojson", "vectors", "cdr-*.json")))
+                   glob.glob(os.path.join(root, "packs", "geojson", "vectors", "cdr-*.json")) +
+                   glob.glob(os.path.join(root, "packs", "conformance-groups-protobuf", "vectors", "cdr-*.json")))
     loads = sorted(glob.glob(os.path.join(root, "packs", "conformance", "load-vectors", "wire-cdr-*.json")))
-    extra = []
-    if "--protobuf-source" in argv:
-        sys.path.insert(0, HERE)
-        import gen
-        extra = [d for _, _, d in gen.build_protobuf_source()]
     bad = 0
     for f in files:
         with open(f, encoding="utf-8") as fh:
@@ -865,18 +906,13 @@ def main(argv):
         for p in check_vector(fm, v):
             bad += 1
             print("%s: %s" % (os.path.relpath(f, root), p))
-    for v in extra:
-        for p in check_vector(fm, v):
-            bad += 1
-            print("(protobuf-source) %s: %s" % (v["name"], p))
     for f in loads:
         with open(f, encoding="utf-8") as fh:
             v = json.load(fh)
         for p in check_load(v):
             bad += 1
             print("%s: %s" % (os.path.relpath(f, root), p))
-    print("check.py: %d conversion vector(s), %d protobuf-source vector(s), %d load vector(s), %d problem(s)"
-          % (len(files), len(extra), len(loads), bad))
+    print("check.py: %d conversion vector(s), %d load vector(s), %d problem(s)" % (len(files), len(loads), bad))
     return 1 if bad else 0
 
 
