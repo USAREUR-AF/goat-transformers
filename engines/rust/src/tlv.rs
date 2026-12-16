@@ -525,6 +525,7 @@ pub(crate) fn names(p: &Pack, sel: &Sel) -> Names {
     for (tags, present) in sel
         .fields
         .iter()
+        .filter(|f| f.ext.is_none())
         .map(|f| (&f.locator, false))
         .chain(sel.whens.iter().map(|w| (&w.locator, w.present)))
         .chain(sel.consts.iter().map(|w| (&w.locator, false)))

@@ -1046,7 +1046,8 @@ pub fn decode(p: &Pack, input: &str) -> Result<Entity, Error> {
     let mut d = Decoded::new();
     decode_scope(p, &sel, top, &mut d)?;
     let mut names = Names::default();
-    for f in &sel.fields {
+    // an `extend` line does not map its locator (engine-spec v0.62)
+    for f in sel.fields.iter().filter(|f| f.ext.is_none()) {
         names.add(&path(&f.locator), true);
     }
     for w in sel.whens.iter().chain(sel.consts.iter()) {

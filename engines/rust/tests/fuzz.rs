@@ -64,8 +64,9 @@ use cpu_clock::thread_cpu_time as cpu_time;
 /// The error kinds `convert` with no context may fail with
 /// (spec/vector-format.md, `expect_error`). Version 0.34 adds the checks
 /// made where decode or encode reaches an `inner` line: `unknown-format`,
-/// `bad-directive` and `distribution-violation`; Version 0.92 `message-count`.
-const KINDS: [&str; 9] = [
+/// `bad-directive` and `distribution-violation`; Version 0.92 `message-count`;
+/// Version 0.62 `extension-too-large` and `extension-invalid`.
+const KINDS: [&str; 11] = [
     "malformed-wire",
     "no-kind",
     "missing-root",
@@ -75,6 +76,8 @@ const KINDS: [&str; 9] = [
     "bad-directive",
     "distribution-violation",
     "message-count",
+    "extension-too-large",
+    "extension-invalid",
 ];
 
 /// Random inputs per pack and per alphabet, at `GOAT_FUZZ_ITERS=1`.
