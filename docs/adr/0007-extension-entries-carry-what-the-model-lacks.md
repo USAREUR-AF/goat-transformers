@@ -17,7 +17,7 @@ output that writes the value).
 `model/core.def`: key `ext_source` added, `string`, `-`.
 `model/core.def`: key `ext_producer` added, `string`, `-`.
 `model/core.def`: version 0.3.0 → 0.4.0.
-`spec/engine-spec.md`: the pack directives `extend` and `extensions`, their load checks and the error kinds `extension-shadows-key`, `extension-limit`, `duplicate-extension`, `extension-too-large`, `extension-read` and `extension-wire`.
+`spec/engine-spec.md`: the pack directives `extend` and `extensions`, their load checks and the error kinds `extension-shadows-key`, `extension-limit`, `duplicate-extension`, `extension-too-large`, `extension-invalid`, `extension-read` and `extension-wire`.
 `docs/extension-register.md`: new; one row per extension key.
 No key is renamed or retyped.
 
@@ -86,26 +86,41 @@ list must stay a short, visible path, never a second model.
    container. On encode the engine writes every entry at the locator, one
    item per entry with its key, type, value, unit, source and producer; on
    decode it reads the items back into the list unchanged, so an entry keeps
-   its first source and producer across hops. The engine, not the pack,
+   its first source and producer across hops. A container's items come from
+   any sender, so decode checks each one as strictly as an `extend` line:
+   `ext_key` follows decision 3's rules; `ext_type` is `text`, `int` or
+   `float` and exactly the matching value member is present and parses as
+   that type; `ext_unit` is at most 32 bytes, `ext_source` at most 128 and
+   `ext_producer` at most 64; text values and the entry count follow decision
+   4. An item that breaks a rule fails the decode with `extension-invalid`,
+   or `extension-too-large` for a bound. The engine, not the pack,
    lays out the items, by wire: on `xml` one element `entry` per entry with
    the attributes `key`, `type`, `value`, `unit`, `source` and `producer`; on
    `json` one object per entry with those members. On any other wire the
    directive is refused at load (`extension-wire`). `extension-read` exempts
    only this directive. The first pack to carry it is `cot-xml`, as
    `extensions detail/goat_extensions`. Every other output drops the list,
-   and the capability report and the loss report (spec 0.30) name it. Outside the library, goat-processors
-   and the open-billie translator pass entries through and decide nothing on
-   them.
+   and the capability report and the loss report (spec 0.30) name it.
+   Outside the library, goat-processors and the open-billie translator pass
+   entries through and decide nothing on them.
 
-6. **Usage is counted.** The open-billie translator counts every entry it
-   passes as `goat_transformers_extension_entries_total` with the labels
-   `ext_key` and `ext_producer`, so a dashboard shows which keys are in use, by
-   which pack, at what rate. The library exposes the entries; the runtime that
-   hosts it counts them.
+6. **Usage is counted, with a bounded label set.** The open-billie
+   translator counts every entry it passes as
+   `goat_transformers_extension_entries_total` with the labels `ext_key` and
+   `ext_producer`, so a dashboard shows which keys are in use, by which pack,
+   at what rate. Only a key with a row in `docs/extension-register.md`, as of
+   the library commit the translator pins, is counted under its own key and
+   its row's producer; every other entry is counted under the fixed value
+   `unregistered` for both labels. The series count is therefore at most the
+   register's rows plus one, whatever senders put in a container. The
+   translator logs each unregistered key and producer the first time it sees
+   them, up to 64 per process, so the review in decision 7 has names to
+   work from. The library exposes the entries; the runtime that hosts it
+   counts them.
 
 7. **Every key seen is reviewed to an end state.** `docs/extension-register.md`
    holds one row per `ext_key`, in this repository's packs, in an overlay's,
-   or seen in the counter: the producer, the first date seen, and one outcome,
+   or logged as unregistered by the translator: the producer, the first date seen, and one outcome,
    either "model key `<module>.<key>` (ADR NNNN)" or "declined: <reason>". A
    check in CI fails when a pack in this repository has an `extend` line whose
    key has no row. A key that becomes a model key moves to `field` lines in
@@ -146,7 +161,8 @@ commit and fills in this table.
 - A value the model lacks reaches a CoT consumer the day a pack adds an
   `extend` line, here or in an overlay, without a model change.
 - Every entry says which pack wrote it and from which source field, so a
-  reader of a converted track can trace the value back.
+  reader of a converted track can trace the value back. For an entry read
+  from a container, the source and producer are the sending node's claim.
 - The register turns usage into model work: an entry in the counter with no
   register row is a key to review.
 - Packs, engines and outputs that use no `extend` line see no change; an
