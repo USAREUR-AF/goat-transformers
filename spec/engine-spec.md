@@ -8425,27 +8425,32 @@ first source and producer.
     Whitespace-only text, comments and processing instructions between the
     items are skipped, so a pretty-printed container decodes; any other text
     directly in the container is `extension-invalid`, reported as the error of
-    the item it precedes, or of entry 1 when it follows the last item.
+    the item it precedes, or, when it follows the last item, as the error of
+    entry 1, found before entry 1's own members are checked.
     An empty `source` or `producer` attribute is `extension-invalid`.
 16. **Container items on `json`.** A container that is present and neither an
     array nor `null` is `extension-invalid`, reported as the error of entry 1.
     A `unit` member that is `null` is a member of the wrong JSON type
     (`extension-invalid`), not an absent unit. An empty `source` or `producer`
     is `extension-invalid`. An `int` value follows ruling 2d of 0.11 (`1.0`
-    and `1e3` are integers); a `float` value whose nearest double is infinite
-    is `extension-invalid`, not the `malformed-wire` of residue (the container
-    is not residue).
+    and `1e3` are integers); a value whose nearest double is infinite, of an
+    item or of anything else in the container, is `extension-invalid`, not
+    the `malformed-wire` of residue (the container is not residue).
 17. **Order on encode.** As on decode, entries are checked after every other
     line of the encode has been written: a `transform-encode` or other failure
     of a `field`, `group` or `when` line is reported before an entry's
-    `extension-invalid` or `extension-too-large`.
+    `extension-invalid` or `extension-too-large`. A conversion cannot reach
+    this case (decode gives only valid entries), so an engine pins it in its
+    own tests.
 18. **Entries of an inner message.** An `inner` line (0.34) whose inner pack
     has `extend` lines makes the inner entries when the inner decode finishes,
     as a decode of the inner pack alone makes them, and they join the outer
     entity as its `extensions` (the outer pack, `layout sequential` `bits`,
-    has none of its own). A failing inner entry, the 17th among them, is
-    reported then, before the failure of any outer line after the `inner`
-    line.
+    has none of its own). A failing inner entry is reported then, before the
+    failure of any outer line after the `inner` line. An inner pack with
+    `extend` lines is a fixed layout, whose `extend` lines are bounded at load
+    (16 lines, a text no longer than its bits), so no vector reaches this
+    case.
 19. **Order of the checks after the file.** For ruling 1, every name of
     Model additions that `core` lacks is `undeclared-key` before any name of
     the wrong type is `key-type-mismatch`, each in the order of Model

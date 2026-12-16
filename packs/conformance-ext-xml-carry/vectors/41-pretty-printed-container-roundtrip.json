@@ -1,0 +1,16 @@
+{
+  "name": "pretty-printed-container-roundtrip",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext>\n  <!-- entries -->\n  <entry key=\"a\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/>\n  <?pi x?>\n  <entry key=\"b\" type=\"text\" value=\"B\" source=\"s/1\" producer=\"p@1\"/>\n</ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"a\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"b\" type=\"text\" value=\"B\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "model": {
+    "extensions.#": "2",
+    "extensions[0].ext_key": "a",
+    "extensions[0].ext_int": "1",
+    "extensions[1].ext_key": "b",
+    "extensions[1].ext_text": "B"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 15: whitespace-only text, comments and processing instructions between the items are skipped"
+}

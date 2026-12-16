@@ -421,3 +421,34 @@ fn a_gate_block_of_another_kind_is_not_evaluated() {
     ent.fields.insert("probe.y".to_string(), Value::I64(10));
     assert_eq!(e.encode(f, &ent).unwrap(), "02050a");
 }
+
+/// Ruling 17 of 0.62: on encode, a failure of a `field` line is reported
+/// before an entry's `extension-invalid`, also when the field's line stands
+/// after the `extensions` line. `convert` cannot reach it: a decode gives
+/// only valid entries.
+#[test]
+fn a_field_failure_is_reported_before_an_entry_on_encode() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut e = Engine::new();
+    e.load_model_dir(&root.join("model")).unwrap();
+    e.load_pack_dir_only(&root.join("packs"), &["conformance-ext-xml-carry", "conformance-ext-json-carry"]).unwrap();
+    let mut ent = Entity::default();
+    ent.fields.insert("uid".to_string(), Value::Str("c1".to_string()));
+    let mut item = Entity::default();
+    for (k, v) in [("ext_key", "a"), ("ext_type", "bool"), ("ext_text", "x"), ("ext_source", "s/1"), ("ext_producer", "p@1")] {
+        item.fields.insert(k.to_string(), Value::Str(v.to_string()));
+    }
+    ent.lists.insert("extensions".to_string(), vec![item]);
+    for f in ["conformance-ext-xml-carry", "conformance-ext-json-carry"] {
+        assert!(e.encode(f, &ent).unwrap_err().msg.starts_with("extension-invalid:"), "{}", f);
+    }
+    // `how` stands after the container line in both packs
+    let mut xml = ent.clone();
+    xml.fields.insert("how".to_string(), Value::Str("a\u{1}b".to_string()));
+    let msg = e.encode("conformance-ext-xml-carry", &xml).unwrap_err().msg;
+    assert!(msg.starts_with("transform-encode:"), "{}", msg);
+    let mut json = ent.clone();
+    json.fields.insert("lat".to_string(), Value::Str("north".to_string()));
+    let msg = e.encode("conformance-ext-json-carry", &json).unwrap_err().msg;
+    assert!(msg.starts_with("transform-encode:"), "{}", msg);
+}

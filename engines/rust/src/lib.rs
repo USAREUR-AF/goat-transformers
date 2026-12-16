@@ -1997,6 +1997,12 @@ fn ext_entry(format: &str, n: usize, it: &ExtItem, xml: bool) -> Result<Entity, 
     if it.unit == Some("") {
         return ext_invalid(format, n, "an empty unit");
     }
+    if source.is_empty() {
+        return ext_invalid(format, n, "an empty source");
+    }
+    if producer.is_empty() {
+        return ext_invalid(format, n, "an empty producer");
+    }
     if it.unit.map_or(false, |u| u.len() > 32) {
         return ext_too_large(format, n, "the unit is over 32 bytes");
     }
@@ -5694,7 +5700,7 @@ impl Engine {
                 }
             }
         }
-        self.check_extensions(p, &keys, &ext_lines, &ext_conts)?;
+        self.check_extensions(p, &keys, &ext_lines)?;
         // engine-spec v0.33: the `at` form, then the fixed windows, after the
         // key passes (rulings 10 and 14)
         if let Some(e) = p.at_err.clone().or_else(|| p.seq.as_ref().and_then(|b| b.at_err.clone())) {
@@ -5704,8 +5710,9 @@ impl Engine {
     }
 
     /// The load checks of engine-spec v0.62 that follow `key-type-mismatch`,
-    /// in the order of its table, each over every line before the next.
-    fn check_extensions(&self, p: &Pack, keys: &[(usize, &str, Option<&Transform>)], ext_lines: &[&FieldDef], ext_conts: &[&ExtCont]) -> Result<(), Error> {
+    /// in the order of its table, each over every line before the next
+    /// (`extension-wire` is a line check, ruling 12).
+    fn check_extensions(&self, p: &Pack, keys: &[(usize, &str, Option<&Transform>)], ext_lines: &[&FieldDef]) -> Result<(), Error> {
         let info = |f: &FieldDef| f.ext.clone().expect("an extend line");
         for f in ext_lines {
             let x = info(f);
@@ -5752,11 +5759,6 @@ impl Engine {
         for (line, key, _) in keys {
             if is_ext_name(key) {
                 return err(format!("extension-read: pack `{}`: line {}: `{}` is read only by `extend` and `extensions`", p.format, line, key));
-            }
-        }
-        if let Some(c) = ext_conts.iter().min_by_key(|c| c.line) {
-            if !matches!(p.wire, Wire::Xml | Wire::Json) {
-                return err(format!("extension-wire: pack `{}`: line {}: `extensions` is valid only on the xml and json wires", p.format, c.line));
             }
         }
         Ok(())
@@ -6811,6 +6813,9 @@ pub mod xml {
         /// the element text with references resolved, not trimmed, when the
         /// element holds any (the raw value a sentinel is compared with, v0.9)
         pub raw_text: Option<String>,
+        /// the number of child elements before the first text that is not
+        /// whitespace only, when the element holds such text (ruling 15 of 0.62)
+        pub text_at: Option<usize>,
     }
 
     impl Node {
@@ -6973,10 +6978,20 @@ pub mod xml {
                 None => return Ok(()),
             };
         }
+        // text that is not whitespace only, directly in the container: the
+        // error of the item it precedes, or of entry 1 after the last item
+        // (ruling 15 of 0.62)
+        let text_at = at.text_at.map(|k| if k < at.children.len() { k } else { 0 });
+        if text_at.is_some() && at.children.is_empty() {
+            return ext_invalid(&p.format, 0, "the container holds text");
+        }
         let mut entries = Vec::new();
         for (n, item) in at.children.iter().enumerate() {
             if n == EXT_MAX_ENTRIES {
                 return ext_too_large(&p.format, n, "a 17th entry");
+            }
+            if text_at == Some(n) {
+                return ext_invalid(&p.format, n, "the container holds text before this item");
             }
             if item.name != "entry" {
                 return ext_invalid(&p.format, n, format!("the container holds <{}>, not <entry>", item.name));
@@ -7113,10 +7128,15 @@ pub mod xml {
                 _ => {}
             }
         }
+        // an entry's failure is reported after every other line of the
+        // scope is written (ruling 17 of 0.62)
+        let mut ext_err: Option<Error> = None;
         if let (Some(c), Some(items)) = (sel.ext_cont, ent.lists.get("extensions")) {
             if !items.is_empty() {
-                let checked = items.iter().enumerate().map(|(n, e)| ext_encode_entry(&p.format, n, e)).collect::<Result<Vec<_>, _>>()?;
-                lines.push((c.line, Line::Ext(c, checked)));
+                match items.iter().enumerate().map(|(n, e)| ext_encode_entry(&p.format, n, e)).collect::<Result<Vec<_>, _>>() {
+                    Ok(checked) => lines.push((c.line, Line::Ext(c, checked))),
+                    Err(e) => ext_err = Some(e),
+                }
             }
         }
         // `element` lines, and the first line of each locator among the
@@ -7226,7 +7246,10 @@ pub mod xml {
                 }
             }
         }
-        Ok(())
+        match ext_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// The first child of that name, created at the end when there is none.
@@ -7564,7 +7587,11 @@ pub mod xml {
                     break;
                 } else if self.starts_with("<![CDATA[") {
                     self.i += 9;
-                    text.push_str(self.take_until("]]>", "a CDATA section")?);
+                    let t = self.take_until("]]>", "a CDATA section")?;
+                    if node.text_at.is_none() && !t.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) {
+                        node.text_at = Some(node.children.len());
+                    }
+                    text.push_str(t);
                 } else if self.skip_comment_or_pi()? {
                     continue;
                 } else if self.peek() == Some(b'<') {
@@ -7577,7 +7604,11 @@ pub mod xml {
                     while self.i < self.b.len() && self.b[self.i] != b'<' {
                         self.i += 1;
                     }
-                    text.push_str(&unescape(&self.s[start..self.i])?);
+                    let t = unescape(&self.s[start..self.i])?;
+                    if node.text_at.is_none() && !t.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) {
+                        node.text_at = Some(node.children.len());
+                    }
+                    text.push_str(&t);
                 }
             }
             // no character data: no text, not the empty text
@@ -7744,6 +7775,17 @@ pub mod json {
                 }
             }
             walk(root, &read)
+        }
+        /// Every number in this value is read: the items of an `extensions`
+        /// container are checked as entries, not as residue (ruling 16 of 0.62).
+        #[cfg(feature = "json")]
+        pub fn mark_all(&self, j: &Json) {
+            match j {
+                Json::Int(_) | Json::Num(_) => self.mark(j),
+                Json::Arr(a) => a.iter().for_each(|v| self.mark_all(v)),
+                Json::Obj(m) => m.iter().for_each(|(_, v)| self.mark_all(v)),
+                _ => {}
+            }
         }
     }
 
@@ -8713,12 +8755,15 @@ pub mod jsonwire {
         let sel = p.select_decode(None, |w| json_when_holds(lookup(&root, &w.locator), w))?;
         let mut d = Decoded::new();
         decode_scope(p, &sel, &root, false, decode_value, &texts, &mut d)?;
+        if let Some(j) = sel.ext_cont.and_then(|c| lookup(&root, &c.locator)) {
+            texts.mark_all(j);
+        }
         if texts.unread_out_of_range(&root) {
             return err(format!("malformed-wire: format `{}`: a number no field maps is outside the double range", p.format));
         }
         // residue: every scalar member, at any depth, that no line maps
         let mapped: Vec<&str> = sel.mapped();
-        fn walk(obj: &Json, prefix: &str, mapped: &[&str], format: &str, out: &mut Vec<(String, String, String)>) -> Result<(), Error> {
+        fn walk(obj: &Json, prefix: &str, mapped: &[&str], skip: Option<&str>, format: &str, out: &mut Vec<(String, String, String)>) -> Result<(), Error> {
             if let Json::Obj(members) = obj {
                 for (k, v) in members {
                     // a member name with `.` has no path in 0.5: not carried
@@ -8727,7 +8772,9 @@ pub mod jsonwire {
                     }
                     let path = if prefix.is_empty() { k.clone() } else { format!("{}.{}", prefix, k) };
                     match v {
-                        Json::Obj(_) => walk(v, &path, mapped, format, out)?,
+                        // the `extensions` container is checked as entries, not residue (ruling 16 of 0.62)
+                        Json::Obj(_) if Some(path.as_str()) == skip => {}
+                        Json::Obj(_) => walk(v, &path, mapped, skip, format, out)?,
                         Json::Arr(_) | Json::Null => {}
                         scalar => {
                             if !mapped.contains(&path.as_str()) {
@@ -8746,7 +8793,7 @@ pub mod jsonwire {
             }
             Ok(())
         }
-        walk(&root, "", &mapped, &p.format, &mut d.ent.residue)?;
+        walk(&root, "", &mapped, sel.ext_cont.map(|c| c.locator.as_str()), &p.format, &mut d.ent.residue)?;
         let mut ent = d.finish(p, &sel)?;
         if let Some(c) = sel.ext_cont {
             container_entries(p, c, &root, &mut ent)?;
@@ -11067,6 +11114,11 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                 }
                 check_locator(wire, sequential, &toks[2], ln)?;
                 ext_word_checks(&toks, ln)?;
+            }
+            // ruling 12 of 0.62: a container on another wire is a line check,
+            // before the locator form, on a fixed and a sequential layout alike
+            "extensions" if !matches!(wire, Some(Wire::Xml) | Some(Wire::Json)) => {
+                return err(format!("extension-wire: line {}: `extensions` is valid only on the xml and json wires", ln));
             }
             // engine-spec v0.62: the container's locator is a group locator
             "extensions" if wire == Some(Wire::Xml) && toks[1].split('/').any(|s| s.is_empty()) => {

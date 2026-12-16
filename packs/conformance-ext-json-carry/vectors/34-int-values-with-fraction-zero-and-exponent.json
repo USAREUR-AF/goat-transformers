@@ -1,0 +1,14 @@
+{
+  "name": "int-values-with-fraction-zero-and-exponent",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"int\",\"value\":1.0,\"source\":\"s/1\",\"producer\":\"p@1\"},{\"key\":\"b\",\"type\":\"int\",\"value\":1e3,\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "expect": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"int\",\"value\":1,\"source\":\"s/1\",\"producer\":\"p@1\"},{\"key\":\"b\",\"type\":\"int\",\"value\":1000,\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "model": {
+    "extensions.#": "2",
+    "extensions[0].ext_int": "1",
+    "extensions[1].ext_int": "1000"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 16: an int value follows ruling 2d of 0.11; `1.0` and `1e3` are integers"
+}
