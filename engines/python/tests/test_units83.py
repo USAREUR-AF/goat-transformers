@@ -298,7 +298,7 @@ class TestLoad(Base):
 
     def test_other_layouts_and_wires(self):
         for head in ("wire bits\nword_bytes 1\n", "wire json\n", "wire xml\nroot r\n", "wire text\n", "wire protobuf\n",
-                     "wire tlv\n", "wire cbor\n"):
+                     "wire tlv\n", "wire cbor\n", "wire cdr\ncdr 1\nrepresentation 0000\n"):
             for tail, code in (("", "bad-directive"), ("bogus\n", "unknown-directive")):
                 eng = Engine()
                 eng.load_model(CORE)

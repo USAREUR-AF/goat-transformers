@@ -5,7 +5,8 @@
 //
 // Wires: xml, geojson, json, bits (lsb and msb bit order), protobuf, text,
 // tlv (spec Version 0.13; on tlv also the transforms utf8 and hex), cbor
-// (spec Version 0.28; on cbor also the transforms text, bytes and epoch_s).
+// (spec Version 0.28; on cbor also the transforms text, bytes and epoch_s),
+// cdr (spec Version 0.61: XCDR version 1 and 2, its own field types).
 // Transforms: string, float, int, iso8601_ms, iso8601_s, bool, uint, twos,
 // linscale:<maxpos>:<range>, uscale/sscale:<factor>[:<offset>], f32, f64,
 // ascii, pstring, pvarint, psint, pdouble, pfloat; on text also int:<w>,
@@ -65,7 +66,7 @@ pub fn wireBuilt(w: Wire) bool {
     };
 }
 
-// Has this build all eight wires?
+// Has this build all nine wires?
 pub const all_wires = blk: {
     for (std.enums.values(Wire)) |w| {
         if (!built(w)) break :blk false;
@@ -375,7 +376,7 @@ fn bad(diag: *Diag, alloc: std.mem.Allocator, err: anyerror, comptime fmt: []con
 // Pack model
 // ---------------------------------------------------------------------------
 
-const Wire = enum { xml, geojson, json, bits, protobuf, text, tlv, cbor };
+const Wire = enum { xml, geojson, json, bits, protobuf, text, tlv, cbor, cdr };
 const TKind = enum {
     string,
     float,
@@ -475,7 +476,7 @@ fn isCode(k: TKind) bool {
 
 fn wireCategory(w: Wire) KindCat {
     return switch (w) {
-        .xml, .geojson, .json, .text => .text,
+        .xml, .geojson, .json, .text, .cdr => .text,
         .bits => .bits,
         .protobuf => .proto,
         .tlv => .tlv,
@@ -623,6 +624,10 @@ const Group = struct {
     // whether an element is an array (the body's paths begin with positions)
     cpath: []const CStep = &.{},
     cbody_array: bool = false,
+    // Version 0.61, `cdr`: the `n` of `array:<n>` (null: `seq`), and whether
+    // a DHEADER stands before the collection
+    cdr_arr: ?usize = null,
+    cdr_dh: bool = false,
 };
 
 // Version 0.64: the lines of one scope that share a locator and split its
@@ -772,6 +777,10 @@ const Line = struct {
     // `when` or `const` value with its type
     cpath: []const CStep = &.{},
     cval: CVal = .{},
+    // Version 0.61, the `cdr` wire: the type of a `field` or `const` line
+    // (`none`: not a type), and the 1-based common line a `when` names
+    cdr_ty: CdrTy = .none,
+    cdr_n: usize = 0,
 
     fn isField(self: *const Line) bool {
         return self.tag == .field;
@@ -1111,6 +1120,14 @@ const Pack = struct {
     // and `tag <n>`
     cbor_array: bool = false,
     cbor_tag: ?u64 = null,
+    // Version 0.61, the `cdr` wire: `cdr` and `representation` as written,
+    // the first line that repeats one or gives one after a `kind`; the
+    // XCDR version and the identifier once checked
+    cdr_raw: ?[]const u8 = null,
+    rep_raw: ?[]const u8 = null,
+    cdr_bad: usize = 0,
+    cdr_ver: u8 = 1,
+    cdr_rep: [2]u8 = .{ 0, 0 },
     // Version 0.34: the `inner` lines in file order, each with the number of
     // key uses read before it (its place in reading order for `model_keys`)
     inners: std.ArrayListUnmanaged(InnerMark) = .{},
@@ -2508,6 +2525,7 @@ fn partToken(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, g: *con
 // Resolve one line against the pack's wire: parse its locator, check its
 // transform belongs to the wire, check the bit length its transform allows.
 fn finalizeLine(alloc: std.mem.Allocator, p: *Pack, ln: *Line, in_group: bool, diag: *Diag) anyerror!void {
+    if (isW(p.wire, .cdr)) return cdrFinalizeLine(alloc, p, ln, diag);
     // a UPER locator outside a UPER pack (ruling 9 of 0.19); on another
     // wire such a locator is a path as before (ruling 19)
     // `until:` is a locator of sequential layouts only (Version 0.22)
@@ -2701,6 +2719,8 @@ fn finalizeLine(alloc: std.mem.Allocator, p: *Pack, ln: *Line, in_group: bool, d
         .text => if (comptime !built(.text)) unreachable else try textFinalizeLine(alloc, p, ln, diag),
         .tlv => if (comptime !built(.tlv)) unreachable else try tlvFinalizeLine(alloc, p, ln, diag),
         .cbor => if (comptime !built(.cbor)) unreachable else try cborFinalizeLine(alloc, ln, diag),
+        // a `cdr` line returned through `cdrFinalizeLine` above
+        .cdr => unreachable,
     }
     if (ln.isField() and !ln.abs_checked) try parseAbsent(alloc, p.wire, ln, in_group, diag);
 }
@@ -3088,6 +3108,7 @@ fn finalizeLines(alloc: std.mem.Allocator, p: *Pack, lines: []Line, in_group: bo
 fn finalizeGroup(alloc: std.mem.Allocator, p: *Pack, g: *Group, nested: bool, diag: *Diag) anyerror!void {
     const bd = E.@"bad-directive";
     if (isW(p.wire, .text)) return textFinalizeGroup(alloc, p, g, nested, diag);
+    if (isW(p.wire, .cdr)) return cdrFinalizeGroup(alloc, p, g, diag);
     if (p.wire == .tlv) return bad(diag, alloc, bd, "line {d}: group on the tlv wire", .{g.lineno});
     if (p.wire != .bits and (g.count_txt != null or g.item_txt != null)) {
         return bad(diag, alloc, bd, "line {d}: `item` and `count` are for the bits wire, not {s}", .{ g.lineno, @tagName(p.wire) });
@@ -3152,7 +3173,7 @@ fn finalizeGroup(alloc: std.mem.Allocator, p: *Pack, g: *Group, nested: bool, di
             g.cpath = if (std.mem.eql(u8, g.locator, ".")) &.{} else (try cParsePath(alloc, g.locator, false)) orelse
                 return bad(diag, alloc, E.@"bad-locator", "line {d}: {s} is not a cbor path", .{ g.lineno, g.locator });
         },
-        .text, .tlv => unreachable,
+        .text, .tlv, .cdr => unreachable,
     }
     try finalizeLines(alloc, p, g.lines, true, diag);
     if (isW(p.wire, .cbor)) {
@@ -3226,7 +3247,7 @@ fn passesThrough(p: *const Pack, f: *const Line, g: *const Group, in_item: bool)
             for (g.ppath, 0..) |n, i| if (n != f.ppath[i]) return false;
             return true;
         },
-        .bits, .text, .tlv, .cbor => return false,
+        .bits, .text, .tlv, .cbor, .cdr => return false,
     }
 }
 
@@ -3469,8 +3490,8 @@ fn locatorFormOk(wire: Wire, sequential: bool, loc: []const u8, in_group: bool) 
             return true;
         },
         // the paths of the `tlv` wire are checked after the file is read
-        // (Version 0.13: `bad-directive`)
-        .text, .tlv, .cbor => return true,
+        // (Version 0.13: `bad-directive`); a `cdr` line has no locator
+        .text, .tlv, .cbor, .cdr => return true,
     }
 }
 
@@ -3482,7 +3503,7 @@ fn groupLocatorFormOk(wire: Wire, loc: []const u8) bool {
     const sep: u8 = switch (wire) {
         .xml => '/',
         .json, .geojson, .protobuf => '.',
-        .bits, .text, .tlv, .cbor => return true,
+        .bits, .text, .tlv, .cbor, .cdr => return true,
     };
     if (wire == .protobuf and (std.mem.eql(u8, loc, "rest") or std.mem.eql(u8, loc, "last"))) return true;
     var it = std.mem.splitScalar(u8, loc, sep);
@@ -3508,7 +3529,7 @@ fn fixedLen(loc: []const u8) ?u64 {
 }
 
 // The directives of a pack (ruling 5 of 0.11).
-const PackDir = enum { format, version, distribution, source, uses, wire, root, field, when, @"const", kind, requires, default, map, typemap, group, end, word_bytes, bit_order, layout, also, pad, @"align", presence, @"if", opt, chain, fx, length, delimiter, start, checksum, tag, key, armor, element, encoding, ext, choice, alt, @"switch", case, @"else", count, inner, framing, charset };
+const PackDir = enum { format, version, distribution, source, uses, wire, root, field, when, @"const", kind, requires, default, map, typemap, group, end, word_bytes, bit_order, layout, also, pad, @"align", presence, @"if", opt, chain, fx, length, delimiter, start, checksum, tag, key, armor, element, encoding, ext, choice, alt, @"switch", case, @"else", count, inner, framing, charset, cdr, representation };
 
 // The header lines a pack has given so far, for the line checks.
 const HeaderSeen = struct {
@@ -3518,6 +3539,8 @@ const HeaderSeen = struct {
     distribution: bool = false,
     // a line of the list that must follow `layout sequential` has been read
     wire_line: bool = false,
+    // the `wire` line names `cdr` (Version 0.61: a field line has no locator)
+    cdr_wire: bool = false,
 };
 
 // Does the directive stand after the `wire` line (ruling 5b of 0.11)?
@@ -3546,6 +3569,8 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
     const ok = switch (d) {
         // `armor` takes exactly one, checked here (ruling 13 of 0.14)
         .format, .version, .distribution, .source, .uses, .wire, .root, .kind, .word_bytes, .bit_order, .layout, .pad, .@"align", .delimiter, .start, .tag, .key, .armor, .element, .framing => n == 1,
+        // Version 0.61: one argument each (ruling 10)
+        .cdr, .representation => n == 1,
         // Version 0.19: `encoding` takes one, as `armor` does (ruling 13 of
         // 0.14); `ext` none; `choice <n> [ext]` one or two; `alt <i>` one.
         // Their wire, layout and values are checked after the file is read.
@@ -3562,7 +3587,9 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
         // `checksum sum16 <tag>` and `checksum crc32 <tag>` of the `tlv` wire
         // have two (ruling 12 of 0.13, ruling 2 of 0.27)
         .checksum => n == 1 or (n == 2 and (std.mem.eql(u8, toks[1], "sum16") or std.mem.eql(u8, toks[1], "crc32"))),
-        .field => n >= 3,
+        // on `cdr` a field line has no locator and may omit its transform
+        // (Version 0.61)
+        .field => n >= (if (hdr.cdr_wire) @as(usize, 2) else 3),
         // Version 0.30: `when <len> <values> as …`; the tokens after `as`,
         // and the wire and layout it needs, are checked after the file
         // (ruling 16)
@@ -3605,6 +3632,7 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
             return lineBad(diag, alloc, E.@"unknown-wire", "line {d}: wire {s} is a wire of the specification that this build does not have", .{ lineno, toks[1] });
         }
     }
+    if (d == .wire) hdr.cdr_wire = std.mem.eql(u8, toks[1], "cdr");
     if (d == .distribution) _ = parseDist(toks[1]) catch |err|
         return lineBad(diag, alloc, err, "line {d}: distribution {s} is not public or controlled", .{ lineno, toks[1] });
 }
@@ -3807,6 +3835,12 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
         if ((slot.* != null or p.kinds.items.len > 0) and p.tdir_bad == 0) p.tdir_bad = lineno;
         slot.* = toks[1];
         if (is(kw, "checksum")) p.cksum_arg = if (two) toks[2] else null;
+    } else if (is(kw, "cdr") or is(kw, "representation")) {
+        // Version 0.61: once each, before the first `kind`; the wire and the
+        // values are checked after the file is read (rulings 10 and 22)
+        const slot = if (is(kw, "cdr")) &p.cdr_raw else &p.rep_raw;
+        if ((slot.* != null or p.kinds.items.len > 0) and p.cdr_bad == 0) p.cdr_bad = lineno;
+        slot.* = toks[toks.len - 1];
     } else if (is(kw, "kind")) {
         if (toks.len != 2) return bad(diag, alloc, E.@"bad-directive", "line {d}: kind takes one argument", .{lineno});
         if (p.kindIndex(toks[1]) != null) {
@@ -3911,16 +3945,24 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
         if (p.element_line == 0) p.element_line = lineno;
         try curLines(p, in_group, gtmp).append(.{ .tag = .element, .locator = path, .lineno = lineno });
     } else if (is(kw, "field")) {
-        if (toks.len < 4) return bad(diag, alloc, E.@"bad-directive", "line {d}: field takes a key, a locator and a transform", .{lineno});
+        const cdr = isW(p.wire, .cdr);
+        if (toks.len < (if (cdr) @as(usize, 3) else 4)) return bad(diag, alloc, E.@"bad-directive", "line {d}: field takes a key, a locator and a transform", .{lineno});
+        // Version 0.61: `field <key> <type> [<transform>] [options]`; a third
+        // token that is a field option name begins the options, and the
+        // transform is then the type's default (ruling 26)
+        const cdr_ty: CdrTy = if (cdr) cdrTypeOf(toks[2]) else .none;
+        const cdr_deft = cdr and (toks.len == 3 or isFieldOptionName(toks[3]));
         // on `tlv` a transform that does not parse is kept and refused after
         // the file is read (ruling 8 of 0.13: `bad-directive`); the wire is
         // known here, since a `field` line stands after it (ruling 5b of 0.11)
         var t_err: ?anyerror = null;
-        const t = parseTransform(alloc, toks[3]) catch |err| blk: {
+        const t = if (cdr_deft) cdr_ty.defaultTransform() else parseTransform(alloc, toks[3]) catch |err| blk: {
             if (err == error.OutOfMemory) return err;
             // on `cbor` a name no wire has, likewise (ruling 25 of 0.28)
             // on `cbor` too, parameters included (rulings 25 and 34 of 0.28)
-            if (p.wire == .tlv or p.wire == .cbor) {
+            // on `cdr` a known transform whose parameters do not parse,
+            // likewise; an unknown name stays a line check (ruling 33 of 0.61)
+            if (p.wire == .tlv or p.wire == .cbor or (cdr and err != error.@"unknown-transform")) {
                 t_err = err;
                 break :blk Transform{ .kind = .string };
             }
@@ -3941,9 +3983,9 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
         } else if (!locatorFormOk(p.wire, false, toks[2], in_group)) {
             return lineBad(diag, alloc, E.@"bad-locator", "line {d}: locator {s} does not have the form of a field on the {s} wire", .{ lineno, toks[2], @tagName(p.wire) });
         }
-        var ln = Line{ .key = toks[1], .locator = toks[2], .transform = t, .lineno = lineno, .t_err = t_err, .gate = cur_gate };
+        var ln = Line{ .key = toks[1], .locator = toks[2], .transform = t, .lineno = lineno, .t_err = t_err, .gate = cur_gate, .cdr_ty = cdr_ty };
         // options, in any order
-        var oi: usize = 4;
+        var oi: usize = if (cdr_deft) 3 else 4;
         while (oi < toks.len) : (oi += 1) {
             const o = toks[oi];
             // an unknown or repeated option is `bad-directive`
@@ -3996,7 +4038,8 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
         // `absent` does not fit the wire, checked after the file is read
         // (ruling 14 of 0.13)
         if (p.wire == .bits) ln.blen = @intCast(@min(fixedLen(toks[2]) orelse 0, 1 << 20));
-        if (!(p.wire == .bits and ln.blen > 64) and p.wire != .tlv and p.wire != .cbor and !uper_loc) {
+        // on `cdr` `absent` is refused after the file is read (ruling 13 of 0.61)
+        if (!(p.wire == .bits and ln.blen > 64) and p.wire != .tlv and p.wire != .cbor and !cdr and !uper_loc) {
             try parseAbsent(alloc, p.wire, &ln, in_group, diag);
             ln.abs_checked = true;
         }
@@ -4011,8 +4054,8 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
             }
         }
         // ruling 13: the form of `range` was checked as the line was read
-        if (ln.rng_min_raw != null and p.wire == .cbor) {
-            return bad(diag, alloc, E.@"bad-directive", "line {d}: range is not an option of the cbor wire", .{lineno});
+        if (ln.rng_min_raw != null and (p.wire == .cbor or p.wire == .cdr)) {
+            return bad(diag, alloc, E.@"bad-directive", "line {d}: range is not an option of the {s} wire", .{ lineno, @tagName(p.wire) });
         }
         if (ln.implicit) {
             if (p.wire != .protobuf) {
@@ -4027,7 +4070,11 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
             }
         }
         try curLines(p, in_group, gtmp).append(ln);
-        try p.key_uses.append(.{ .key = toks[1], .tkind = t.kind, .via = ln.via_name, .grp = if (in_group) gstack.items[gstack.items.len - 1] else null, .rmin = ln.rng_min_raw, .rmax = ln.rng_max_raw });
+        // a `cdr` line of an unknown type is refused after the file is read,
+        // before the key types are checked
+        // (a transform whose parameters do not parse, likewise: ruling 33)
+        const tkind: ?TKind = if (cdr and (cdr_ty == .none or t_err != null)) null else t.kind;
+        try p.key_uses.append(.{ .key = toks[1], .tkind = tkind, .via = ln.via_name, .grp = if (in_group) gstack.items[gstack.items.len - 1] else null, .rmin = ln.rng_min_raw, .rmax = ln.rng_max_raw });
         if (ln.with_key) |wk| try p.key_uses.append(.{ .key = wk, .tkind = null, .use = .with });
     } else if (is(kw, "framing")) {
         // Version 0.92, likewise
@@ -4135,6 +4182,7 @@ fn parsePack(alloc: std.mem.Allocator, def_text: []const u8, diag: *Diag) anyerr
         }
     }
     try textDirectives(alloc, p, diag);
+    try cdrDirectives(alloc, p, diag);
     setTableTypes(p);
     try finalizeLines(alloc, p, p.common.items, false, diag);
     for (p.kinds.items) |*k| try finalizeLines(alloc, p, k.lines.items, false, diag);
@@ -7846,6 +7894,7 @@ fn parseDoc(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag: *
         .text => if (comptime !built(.text)) unreachable else return .{ .text = try textParse(alloc, p, bytes, diag) },
         .tlv => if (comptime !built(.tlv)) unreachable else return .{ .tlv = try tlvParse(alloc, p, bytes, diag) },
         .cbor => if (comptime !built(.cbor)) unreachable else return .{ .cbor = try cborParseDoc(alloc, p, bytes, diag) },
+        .cdr => unreachable, // decoded by cdrDecode
     }
 }
 
@@ -8694,6 +8743,7 @@ fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag:
     var soft = Soft{};
     if (mode != .none) diag.soft = &soft;
     defer diag.soft = null;
+    if (isW(p.wire, .cdr)) return cdrDecode(alloc, p, bytes, diag);
     const doc = try parseDoc(alloc, p, bytes, diag);
     const held0 = diag.held;
 
@@ -9901,7 +9951,619 @@ fn encodePack(alloc: std.mem.Allocator, p: *const Pack, e: *const Entity, diag: 
         .text => if (comptime !built(.text)) unreachable else return textEncode(alloc, p, sc, e, diag),
         .tlv => if (comptime !built(.tlv)) unreachable else return tlvEncode(alloc, p, sc, e, diag),
         .cbor => if (comptime !built(.cbor)) unreachable else return cborEncode(alloc, p, sc, e, diag),
+        .cdr => if (comptime !built(.cdr)) unreachable else return cdrEncode(alloc, p, kind_idx, sc, e, diag),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Version 0.61: the `cdr` wire. One value of a final IDL struct in OMG CDR,
+// XCDR version 1 or 2: a 4-byte encapsulation header, then the members in
+// line order, each aligned from the byte after the header. Hex text in and
+// out.
+// ---------------------------------------------------------------------------
+
+const CdrTy = enum {
+    none,
+    int8,
+    uint8,
+    char8,
+    octet,
+    bool,
+    int16,
+    uint16,
+    int32,
+    uint32,
+    int64,
+    uint64,
+    float32,
+    float64,
+    enum8,
+    enum16,
+    enum32,
+    string,
+
+    // the bytes of a value; a string's length word
+    fn size(t: CdrTy) usize {
+        return switch (t) {
+            .int8, .uint8, .char8, .octet, .bool, .enum8 => 1,
+            .int16, .uint16, .enum16 => 2,
+            .int32, .uint32, .float32, .enum32, .string => 4,
+            .int64, .uint64, .float64 => 8,
+            .none => 1,
+        };
+    }
+    // 8-byte values align to 4 under `cdr 2`
+    fn alignment(t: CdrTy, ver: u8) usize {
+        const s = t.size();
+        return if (ver == 2 and s == 8) 4 else s;
+    }
+    fn isFloat(t: CdrTy) bool {
+        return t == .float32 or t == .float64;
+    }
+    fn isEnum(t: CdrTy) bool {
+        return t == .enum8 or t == .enum16 or t == .enum32;
+    }
+    fn signed(t: CdrTy) bool {
+        return switch (t) {
+            .int8, .int16, .int32, .int64, .enum8, .enum16, .enum32 => true,
+            else => false,
+        };
+    }
+    // the types `uscale` and `sscale` are valid on (ruling 23)
+    fn scaleOk(t: CdrTy) bool {
+        return switch (t) {
+            .int8, .uint8, .int16, .uint16, .int32, .uint32, .int64, .uint64, .octet => true,
+            else => false,
+        };
+    }
+    fn defaultTransform(t: CdrTy) Transform {
+        return .{ .kind = switch (t) {
+            .bool => .bool_,
+            .float32, .float64 => .float,
+            .string, .none => .string,
+            else => .int,
+        } };
+    }
+    // the integers an encode takes (ruling 7): `bool` 0 and 1, `uint64` 0
+    // to 2^63-1, the signed types and enums by their size
+    fn range(t: CdrTy) [2]i128 {
+        const b: u7 = @intCast(t.size() * 8);
+        if (t == .bool) return .{ 0, 1 };
+        if (t == .uint64) return .{ 0, std.math.maxInt(i64) };
+        if (t.signed()) return .{ -(@as(i128, 1) << (b - 1)), (@as(i128, 1) << (b - 1)) - 1 };
+        return .{ 0, (@as(i128, 1) << b) - 1 };
+    }
+};
+
+fn cdrTypeOf(s: []const u8) CdrTy {
+    if (std.mem.eql(u8, s, "none")) return .none;
+    return std.meta.stringToEnum(CdrTy, s) orelse .none;
+}
+
+// A field option name (rulings 26 and 32 of 0.61): as the third token of a
+// `cdr` field line it begins the options. `wrap` is not one: it follows the
+// two numbers of `range`, and as the third token it is a transform name.
+fn isFieldOptionName(s: []const u8) bool {
+    for ([_][]const u8{ "via", "with", "absent", "optional", "swap", "trim", "stop", "range", "null", "implicit", "unlisted" }) |o| {
+        if (std.mem.eql(u8, s, o)) return true;
+    }
+    return false;
+}
+
+// `cdr` and `representation`, after the file is read (rulings 10 and 22).
+fn cdrDirectives(alloc: std.mem.Allocator, p: *Pack, diag: *Diag) anyerror!void {
+    const bd = E.@"bad-directive";
+    if (p.wire != .cdr) {
+        if (p.cdr_raw != null or p.rep_raw != null) return bad(diag, alloc, bd, "cdr and representation are lines of the cdr wire, not {s}", .{@tagName(p.wire)});
+        return;
+    }
+    if (p.cdr_bad != 0) return bad(diag, alloc, bd, "line {d}: cdr and representation appear once each, before the first kind", .{p.cdr_bad});
+    const c = p.cdr_raw orelse return bad(diag, alloc, bd, "a cdr pack has no cdr line", .{});
+    const r = p.rep_raw orelse return bad(diag, alloc, bd, "a cdr pack has no representation line", .{});
+    if (std.mem.eql(u8, c, "1")) {
+        p.cdr_ver = 1;
+    } else if (std.mem.eql(u8, c, "2")) {
+        p.cdr_ver = 2;
+    } else return bad(diag, alloc, bd, "cdr {s} is not 1 or 2", .{c});
+    if (r.len != 4) return bad(diag, alloc, bd, "representation {s} is not four lowercase hex digits", .{r});
+    var v: [4]u8 = undefined;
+    for (r, 0..) |ch, i| {
+        v[i] = switch (ch) {
+            '0'...'9' => ch - '0',
+            'a'...'f' => ch - 'a' + 10,
+            else => return bad(diag, alloc, bd, "representation {s} is not four lowercase hex digits", .{r}),
+        };
+    }
+    p.cdr_rep = .{ v[0] * 16 + v[1], v[2] * 16 + v[3] };
+}
+
+// The `n`th `field`, `const` or `group` line of the common scope (ruling 3).
+fn cdrCommonLine(p: *const Pack, n: u64) ?*const Line {
+    var i: u64 = 0;
+    for (p.common.items) |*ln| {
+        if (ln.tag != .field and ln.tag != .constant and ln.tag != .group) continue;
+        i += 1;
+        if (i == n) return ln;
+    }
+    return null;
+}
+
+// One line of a `cdr` pack against the wire, after the file is read.
+fn cdrFinalizeLine(alloc: std.mem.Allocator, p: *Pack, ln: *Line, diag: *Diag) anyerror!void {
+    const bd = E.@"bad-directive";
+    const no = ln.lineno;
+    // Version 0.64: `part` is not a transform of this wire, and `unlisted`
+    // needs a part line
+    try partLineCheck(alloc, p, ln, false, diag);
+    switch (ln.tag) {
+        .field => {
+            const ty = ln.cdr_ty;
+            if (ty == .none) return bad(diag, alloc, bd, "line {d}: {s} is not a type of the cdr wire", .{ no, ln.locator });
+            // a known transform whose parameters do not parse (`bool:1`,
+            // `uscale:x`), kept as the line was read (ruling 33)
+            if (ln.t_err != null) return bad(diag, alloc, bd, "line {d}: the parameters of the transform of {s} do not parse", .{ no, ln.key });
+            const k = ln.transform.kind;
+            const scale = (k == .uscale or k == .sscale) and ty.scaleOk();
+            if (k != ty.defaultTransform().kind and !scale) {
+                return bad(diag, alloc, bd, "line {d}: the transform of {s} is not the default of {s} or a scale on an integer type", .{ no, ln.key, ln.locator });
+            }
+            // `<places>` is for `uscale` and `sscale` on bits (Version 0.55)
+            if (ln.transform.places != null) return bad(diag, alloc, bd, "line {d}: <places> is not an argument on the cdr wire", .{no});
+            // ruling 13: `via` and `with` only (`range` of 0.56 is refused as
+            // the line is read, as on `cbor`; `unlisted` by partLineCheck)
+            if (ln.absent_raw != null or ln.optional or ln.swap or ln.trim or ln.stop_raw != null) {
+                return bad(diag, alloc, bd, "line {d}: only via and with are field options on the cdr wire", .{no});
+            }
+            if (ln.via_name.len > 0) {
+                ln.via = p.tables.get(ln.via_name) orelse
+                    return bad(diag, alloc, bd, "line {d}: via {s} names a table with no map line", .{ no, ln.via_name });
+            }
+        },
+        .constant => {
+            // an integer type, or `bool` with 0 or 1 (rulings 12, 27, 29)
+            const ty = cdrTypeOf(ln.locator);
+            ln.cdr_ty = ty;
+            if (ty == .none or ty == .string or ty.isFloat()) return bad(diag, alloc, bd, "line {d}: const {s}: not an integer type or bool", .{ no, ln.locator });
+            const v = parseUnsigned(ln.wraw) orelse
+                return bad(diag, alloc, bd, "line {d}: const value {s} is not an unsigned decimal integer", .{ no, ln.wraw });
+            if ((ty == .bool and v > 1) or !fitsBits(v, ty.size() * 8)) {
+                return bad(diag, alloc, bd, "line {d}: const value {s} does not fit {s}", .{ no, ln.wraw, ln.locator });
+            }
+            ln.wint = v;
+        },
+        .when => {
+            // `when <n> <values>`: the nth common wire line, an integer or
+            // `bool` line; values that fit its size (rulings 3 and 24)
+            const n = parseUnsigned(ln.locator) orelse 0;
+            const target = cdrCommonLine(p, n) orelse
+                return bad(diag, alloc, bd, "line {d}: when {s}: not the position of a common field, const or group line", .{ no, ln.locator });
+            if (target.tag == .group) return bad(diag, alloc, bd, "line {d}: when {s} names a group", .{ no, ln.locator });
+            const ty = if (target.tag == .constant) cdrTypeOf(target.locator) else target.cdr_ty;
+            if (ty == .none or ty == .string or ty.isFloat()) {
+                return bad(diag, alloc, bd, "line {d}: when {s} names a line of type {s}", .{ no, ln.locator, target.locator });
+            }
+            ln.wranges = (try parseWhenInts(alloc, ln.wraw, ty.size() * 8)) orelse
+                return bad(diag, alloc, bd, "line {d}: when {s}: not a list of unsigned values and ranges that fit {s}", .{ no, ln.wraw, target.locator });
+            ln.wint = ln.wranges[0].lo;
+            ln.cdr_n = @intCast(n);
+        },
+        .group, .element => {},
+    }
+}
+
+// A `group <list> <seq | array:<n>>` of a `cdr` pack, then its body.
+fn cdrFinalizeGroup(alloc: std.mem.Allocator, p: *Pack, g: *Group, diag: *Diag) anyerror!void {
+    const bd = E.@"bad-directive";
+    if (g.item_txt != null or g.count_txt != null) return bad(diag, alloc, bd, "line {d}: `item` and `count` are for the bits wire, not cdr", .{g.lineno});
+    if (std.mem.eql(u8, g.locator, "seq")) {
+        g.cdr_arr = null;
+    } else if (std.mem.startsWith(u8, g.locator, "array:")) {
+        const n = parseUnsigned(g.locator["array:".len..]) orelse 0;
+        if (n == 0 or n > 1 << 32) return bad(diag, alloc, bd, "line {d}: group {s}: {s} is not array:<n> with n at least 1", .{ g.lineno, g.list, g.locator });
+        g.cdr_arr = @intCast(n);
+    } else return bad(diag, alloc, bd, "line {d}: group {s}: {s} is not seq or array:<n>", .{ g.lineno, g.list, g.locator });
+    var nwire: usize = 0;
+    var only: ?*const Line = null;
+    for (g.lines) |*ln| {
+        if (ln.tag != .field and ln.tag != .constant and ln.tag != .group) continue;
+        nwire += 1;
+        only = ln;
+    }
+    if (nwire == 0) return bad(diag, alloc, bd, "line {d}: group {s} has no wire line in its body", .{ g.lineno, g.list });
+    try finalizeLines(alloc, p, g.lines, true, diag);
+    // a primitive body: one field of a type other than string and enum
+    // (ruling 8); every other body takes a DHEADER under `cdr 2`
+    const o = only.?;
+    const primitive = nwire == 1 and o.tag == .field and o.cdr_ty != .string and !o.cdr_ty.isEnum();
+    g.cdr_dh = p.cdr_ver == 2 and !primitive;
+}
+
+// The input, read from a cursor; offsets for alignment count from the byte
+// after the header. Every read past the end is `malformed-wire`.
+const CdrRd = struct {
+    buf: []const u8,
+    pos: usize = 4,
+    le: bool,
+    ver: u8,
+
+    fn left(self: *const CdrRd) usize {
+        return self.buf.len - self.pos;
+    }
+    fn alignTo(self: *CdrRd, a: usize) !void {
+        const off = self.pos - 4;
+        const pad = (a - off % a) % a;
+        if (pad > self.left()) return E.@"malformed-wire";
+        self.pos += pad;
+    }
+    fn take(self: *CdrRd, n: usize) ![]const u8 {
+        if (n > self.left()) return E.@"malformed-wire";
+        const s = self.buf[self.pos..][0..n];
+        self.pos += n;
+        return s;
+    }
+    fn uint(self: *CdrRd, n: usize) !u64 {
+        const b = try self.take(n);
+        var v: u64 = 0;
+        if (self.le) {
+            var i = n;
+            while (i > 0) {
+                i -= 1;
+                v = (v << 8) | b[i];
+            }
+        } else {
+            for (b) |c| v = (v << 8) | c;
+        }
+        return v;
+    }
+};
+
+const CdrDec = struct {
+    alloc: std.mem.Allocator,
+    p: *const Pack,
+    rd: CdrRd,
+    diag: *Diag,
+    // the first value that fails, reported once the structure is read
+    // whole (ruling 11)
+    td: ?[]const u8 = null,
+
+    fn mw(self: *CdrDec, comptime fmt: []const u8, args: anytype) anyerror {
+        return bad(self.diag, self.alloc, E.@"malformed-wire", fmt, args);
+    }
+    fn fail(self: *CdrDec, comptime fmt: []const u8, args: anytype) !void {
+        if (self.td != null) return;
+        self.td = try std.fmt.allocPrint(self.alloc, fmt, args);
+    }
+};
+
+// A field's value from its raw integer (or the bytes of a string, NUL
+// excluded), through its type and transform.
+fn cdrFieldMV(ln: *const Line, raw: u64, str: []const u8) !MV {
+    const td = E.@"transform-decode";
+    const ty = ln.cdr_ty;
+    if (ty == .string) {
+        if (std.mem.indexOfScalar(u8, str, 0) != null) return td;
+        if (!std.unicode.utf8ValidateSlice(str)) return td;
+        return MV{ .str = str };
+    }
+    if (ty.isFloat()) {
+        const f: f64 = if (ty == .float32) @as(f32, @bitCast(@as(u32, @truncate(raw)))) else @bitCast(raw);
+        if (!std.math.isFinite(f)) return td;
+        return MV{ .float = f };
+    }
+    var iv: i64 = undefined;
+    if (ty.signed()) {
+        iv = signExtend(raw, ty.size() * 8);
+    } else if (ty == .bool) {
+        if (raw > 1) return td;
+        iv = @intCast(raw);
+    } else {
+        if (raw > std.math.maxInt(i64)) return td;
+        iv = @intCast(raw);
+    }
+    const t = ln.transform;
+    if (t.kind == .uscale or t.kind == .sscale) {
+        const r = t.factor.mul(@floatFromInt(iv)) + t.offset;
+        if (!std.math.isFinite(r)) return td;
+        return MV{ .float = r };
+    }
+    return MV{ .int = iv };
+}
+
+// Read the lines in order into `e`. `raws`: the raw value of each wire line,
+// for the `when` lines of the common scope. `failed`: the keys a line failed
+// on, forgiven when a later line of the key succeeds.
+fn cdrDecodeLines(d: *CdrDec, lines: []const Line, e: *Entity, raws: ?*std.ArrayList(u64), failed: *std.ArrayList([]const u8)) anyerror!void {
+    const ver = d.rd.ver;
+    for (lines) |*ln| {
+        switch (ln.tag) {
+            .group => {
+                try cdrDecodeGroup(d, ln.grp.?, e);
+                if (raws) |r| try r.append(0);
+            },
+            .constant => {
+                const ty = ln.cdr_ty;
+                d.rd.alignTo(ty.alignment(ver)) catch return d.mw("the input ends inside const {s}", .{ln.locator});
+                const v = d.rd.uint(ty.size()) catch return d.mw("the input ends inside const {s}", .{ln.locator});
+                if (raws) |r| try r.append(v);
+            },
+            .field => {
+                const ty = ln.cdr_ty;
+                var raw: u64 = 0;
+                var str: []const u8 = "";
+                if (ty == .string) {
+                    d.rd.alignTo(4) catch return d.mw("field {s}: the input ends inside the string's length", .{ln.key});
+                    const n = d.rd.uint(4) catch return d.mw("field {s}: the input ends inside the string's length", .{ln.key});
+                    if (n == 0) return d.mw("field {s}: a string of length 0", .{ln.key});
+                    const b = d.rd.take(@intCast(@min(n, d.rd.buf.len))) catch return d.mw("field {s}: the input ends inside the string", .{ln.key});
+                    if (b.len != n) return d.mw("field {s}: the input ends inside the string", .{ln.key});
+                    if (b[b.len - 1] != 0) return d.mw("field {s}: the string's last byte is not 0", .{ln.key});
+                    str = b[0 .. b.len - 1];
+                } else {
+                    d.rd.alignTo(ty.alignment(ver)) catch return d.mw("field {s}: the input ends inside its value", .{ln.key});
+                    raw = d.rd.uint(ty.size()) catch return d.mw("field {s}: the input ends inside its value", .{ln.key});
+                }
+                if (raws) |r| try r.append(raw);
+                if (e.fields.contains(ln.key)) continue;
+                var mv = cdrFieldMV(ln, raw, str) catch {
+                    if (!listHolds(failed.items, ln.key)) try failed.append(ln.key);
+                    continue;
+                };
+                if (ln.via) |t| {
+                    mv = tableDecode(t, mv, ln.kty) catch {
+                        try d.fail("field {s}: the table {s} has no entry for the value", .{ ln.key, ln.via_name });
+                        continue;
+                    };
+                }
+                if (mv == .str and std.mem.eql(u8, ln.key, "type")) {
+                    if (d.p.tm_nat2cot.get(mv.str)) |cot| mv = MV{ .str = cot };
+                }
+                try e.put(ln.key, mv);
+            },
+            .when, .element => {},
+        }
+    }
+}
+
+// The keys some line failed on and no line filled.
+fn cdrFailed(d: *CdrDec, e: *const Entity, failed: []const []const u8) !void {
+    for (failed) |k| {
+        if (!e.fields.contains(k)) return d.fail("field {s}: the value does not decode", .{k});
+    }
+}
+
+// A sequence or an array: the DHEADER under `cdr 2` for a body that is not
+// primitive, the count of a `seq`, the elements.
+fn cdrDecodeGroup(d: *CdrDec, g: *const Group, e: *Entity) anyerror!void {
+    var dh_at: ?usize = null;
+    var dh: u64 = 0;
+    if (g.cdr_dh) {
+        d.rd.alignTo(4) catch return d.mw("group {s}: the input ends inside the DHEADER", .{g.list});
+        dh = d.rd.uint(4) catch return d.mw("group {s}: the input ends inside the DHEADER", .{g.list});
+        dh_at = d.rd.pos;
+    }
+    var count: u64 = undefined;
+    if (g.cdr_arr) |n| {
+        count = n;
+    } else {
+        d.rd.alignTo(4) catch return d.mw("group {s}: the input ends inside the count", .{g.list});
+        count = d.rd.uint(4) catch return d.mw("group {s}: the input ends inside the count", .{g.list});
+    }
+    // one byte per element at least, before any memory is taken (step 4)
+    if (count > d.rd.left()) return d.mw("group {s}: {d} elements, {d} bytes left", .{ g.list, count, d.rd.left() });
+    try takeItems(d.diag, d.alloc, count, g.list);
+    const items = try d.alloc.alloc(Entity, @intCast(count));
+    for (items) |*it| {
+        it.* = Entity.init(d.alloc);
+        var failed = std.ArrayList([]const u8).init(d.alloc);
+        try cdrDecodeLines(d, g.lines, it, null, &failed);
+        try cdrFailed(d, it, failed.items);
+    }
+    if (dh_at) |at| {
+        if (d.rd.pos - at != dh) return d.mw("group {s}: the DHEADER says {d} bytes, the collection takes {d}", .{ g.list, dh, d.rd.pos - at });
+    }
+    try e.putList(g.list, items);
+}
+
+fn cdrDecode(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag: *Diag) anyerror!Entity {
+    const mw = E.@"malformed-wire";
+    const buf = hexDecode(alloc, bytes) catch |err| {
+        if (err == error.OutOfMemory) return err;
+        return bad(diag, alloc, mw, "the input is not hex of even length", .{});
+    };
+    if (buf.len < 4) return bad(diag, alloc, mw, "{d} bytes, shorter than the 4-byte header", .{buf.len});
+    // the identifier: its first byte and the second byte's bits but the
+    // byte order are those of `representation`
+    if (buf[0] != p.cdr_rep[0] or (buf[1] & 0xfe) != (p.cdr_rep[1] & 0xfe)) {
+        return bad(diag, alloc, mw, "the identifier {x:0>2}{x:0>2} is not that of representation {x:0>2}{x:0>2}", .{ buf[0], buf[1], p.cdr_rep[0], p.cdr_rep[1] });
+    }
+    var d = CdrDec{ .alloc = alloc, .p = p, .rd = .{ .buf = buf, .le = (buf[1] & 1) == 1, .ver = p.cdr_ver }, .diag = diag };
+    var e = Entity.init(alloc);
+    var raws = std.ArrayList(u64).init(alloc);
+    var failed = std.ArrayList([]const u8).init(alloc);
+    try cdrDecodeLines(&d, p.common.items, &e, &raws, &failed);
+    // the kind, from the values of the common lines (ruling 3); with none,
+    // no kind line is read, and the structure is checked still (ruling 25)
+    var kind_idx: ?usize = null;
+    if (p.hasKinds()) {
+        var common_ok = true;
+        for (p.common.items) |*ln| {
+            if (ln.isWhen() and !inRanges(ln.wranges, raws.items[ln.cdr_n - 1])) common_ok = false;
+        }
+        if (common_ok) {
+            for (p.kinds.items, 0..) |*k, i| {
+                var all = true;
+                for (k.lines.items) |*ln| {
+                    if (ln.isWhen() and !inRanges(ln.wranges, raws.items[ln.cdr_n - 1])) all = false;
+                }
+                if (all) {
+                    kind_idx = i;
+                    break;
+                }
+            }
+        }
+        if (kind_idx) |k| try cdrDecodeLines(&d, p.kinds.items[k].lines.items, &e, null, &failed);
+    }
+    // at most 3 bytes remain, each zero (step 2)
+    const rest = buf[d.rd.pos..];
+    if (rest.len > 3) return bad(diag, alloc, mw, "{d} bytes remain after the last line; at most 3", .{rest.len});
+    for (rest) |b| if (b != 0) return bad(diag, alloc, mw, "a byte after the last line is not 0", .{});
+    if (p.hasKinds() and kind_idx == null) return bad(diag, alloc, E.@"no-kind", "no kind's `when` lines all hold", .{});
+    try cdrFailed(&d, &e, failed.items);
+    if (d.td) |m| return bad(diag, alloc, E.@"transform-decode", "{s}", .{m});
+    if (kind_idx) |k| {
+        e.kind_fmt = p.format;
+        e.kind_name = p.kinds.items[k].name;
+    }
+    return e;
+}
+
+// The output after the header: zero bytes before a value that needs them.
+const CdrWr = struct {
+    out: std.ArrayList(u8),
+    le: bool,
+    ver: u8,
+
+    fn alignTo(self: *CdrWr, a: usize) !void {
+        while ((self.out.items.len - 4) % a != 0) try self.out.append(0);
+    }
+    fn uint(self: *CdrWr, n: usize, v: u64) !void {
+        for (0..n) |i| {
+            const sh: u6 = @intCast(8 * (if (self.le) i else n - 1 - i));
+            try self.out.append(@truncate(v >> sh));
+        }
+    }
+    fn patch(self: *CdrWr, at: usize, v: u64) void {
+        for (0..4) |i| {
+            const sh: u6 = @intCast(8 * (if (self.le) i else 3 - i));
+            self.out.items[at + i] = @truncate(v >> sh);
+        }
+    }
+};
+
+// The `when` value an encode writes over the common line at position `n`:
+// the selected kind's, else a common one's; for a list or a range, its first
+// value (rulings 3, 21 and 28).
+fn cdrOverride(p: *const Pack, kind_idx: ?usize, n: usize) ?u64 {
+    if (kind_idx) |k| {
+        for (p.kinds.items[k].lines.items) |*ln| if (ln.isWhen() and ln.cdr_n == n) return ln.wint;
+    }
+    for (p.common.items) |*ln| if (ln.isWhen() and ln.cdr_n == n) return ln.wint;
+    return null;
+}
+
+// A field's model value as the integer bits to write (not for `string`).
+fn cdrEncodeValue(ln: *const Line, mv: MV) !u64 {
+    const te = E.@"transform-encode";
+    const ty = ln.cdr_ty;
+    if (ty == .float32) return @as(u32, @bitCast(try narrowF32(try mvFloat(mv))));
+    if (ty == .float64) {
+        const x = try mvFloat(mv);
+        if (!std.math.isFinite(x)) return te;
+        return @bitCast(x);
+    }
+    const rg = ty.range();
+    const t = ln.transform;
+    var iv: i128 = undefined;
+    if (t.kind == .uscale or t.kind == .sscale) {
+        const r = @round(t.factor.div(try mvFloat(mv) - t.offset)); // half away from zero
+        if (!std.math.isFinite(r) or @abs(r) > 0x1p100) return te;
+        iv = @intFromFloat(r);
+    } else {
+        if (mv != .int) return te;
+        iv = mv.int;
+    }
+    if (iv < rg[0] or iv > rg[1]) return te;
+    return @truncate(@as(u128, @bitCast(iv)));
+}
+
+fn cdrEncodeLines(alloc: std.mem.Allocator, p: *const Pack, w: *CdrWr, sc: *const Scope, lines: []const Line, e: *const Entity, kind_idx: ?usize, top: bool, diag: *Diag) anyerror!void {
+    const te = E.@"transform-encode";
+    var idx: usize = 0;
+    for (lines) |*ln| {
+        switch (ln.tag) {
+            .group => {
+                idx += 1;
+                try cdrEncodeGroup(alloc, p, w, ln.grp.?, e, diag);
+            },
+            .constant => {
+                idx += 1;
+                const v = (if (top) cdrOverride(p, kind_idx, idx) else null) orelse ln.wint;
+                try w.alignTo(ln.cdr_ty.alignment(w.ver));
+                try w.uint(ln.cdr_ty.size(), v);
+            },
+            .field => {
+                idx += 1;
+                const ty = ln.cdr_ty;
+                try w.alignTo(ty.alignment(w.ver));
+                if (top) {
+                    if (cdrOverride(p, kind_idx, idx)) |v| {
+                        try w.uint(ty.size(), v);
+                        continue;
+                    }
+                }
+                const got = fieldValue(p, sc, e, ln) catch |err|
+                    return bad(diag, alloc, err, "field {s}: the value has no entry in the table {s}", .{ ln.key, ln.via_name });
+                if (ty == .string) {
+                    var s: []const u8 = "";
+                    if (got) |mv| {
+                        if (mv != .str) return bad(diag, alloc, te, "field {s}: not a text", .{ln.key});
+                        s = mv.str;
+                    }
+                    if (std.mem.indexOfScalar(u8, s, 0) != null) return bad(diag, alloc, te, "field {s}: the text holds U+0000", .{ln.key});
+                    if (s.len > std.math.maxInt(u32) - 1) return bad(diag, alloc, te, "field {s}: the text is too long", .{ln.key});
+                    try w.uint(4, s.len + 1);
+                    try w.out.appendSlice(s);
+                    try w.out.append(0);
+                    continue;
+                }
+                const raw: u64 = if (got) |mv| cdrEncodeValue(ln, mv) catch |err|
+                    return bad(diag, alloc, err, "field {s}: the value does not fit {s}", .{ ln.key, ln.locator }) else 0;
+                try w.uint(ty.size(), raw);
+            },
+            .when, .element => {},
+        }
+    }
+}
+
+fn cdrEncodeGroup(alloc: std.mem.Allocator, p: *const Pack, w: *CdrWr, g: *const Group, e: *const Entity, diag: *Diag) anyerror!void {
+    const te = E.@"transform-encode";
+    const got = e.lists.get(g.list);
+    if (g.cdr_arr) |n| {
+        const have = got orelse return bad(diag, alloc, te, "group {s}: the list is absent and the array has {d} elements", .{ g.list, n });
+        if (have.len != n) return bad(diag, alloc, te, "group {s}: {d} items, the array has {d} elements", .{ g.list, have.len, n });
+    }
+    const items: []const Entity = got orelse &.{};
+    if (items.len > std.math.maxInt(u32)) return bad(diag, alloc, te, "group {s}: too many items", .{g.list});
+    var dh_at: ?usize = null;
+    if (g.cdr_dh) {
+        try w.alignTo(4);
+        dh_at = w.out.items.len;
+        try w.uint(4, 0);
+    }
+    if (g.cdr_arr == null) {
+        try w.alignTo(4);
+        try w.uint(4, items.len);
+    }
+    for (items) |*it| try cdrEncodeLines(alloc, p, w, &g.body, g.lines, it, null, false, diag);
+    if (dh_at) |at| {
+        const n = w.out.items.len - (at + 4);
+        if (n > std.math.maxInt(u32)) return bad(diag, alloc, te, "group {s}: the collection is too long for its DHEADER", .{g.list});
+        w.patch(at, n);
+    }
+}
+
+fn cdrEncode(alloc: std.mem.Allocator, p: *const Pack, kind_idx: ?usize, sc: *const Scope, e: *const Entity, diag: *Diag) anyerror![]u8 {
+    // the identifier is `representation`, whose low bit gives the byte order
+    var w = CdrWr{ .out = std.ArrayList(u8).init(alloc), .le = (p.cdr_rep[1] & 1) == 1, .ver = p.cdr_ver };
+    try w.out.appendSlice(&.{ p.cdr_rep[0], p.cdr_rep[1], 0, 0 });
+    const nc = p.common.items.len;
+    try cdrEncodeLines(alloc, p, &w, sc, sc.lines[0..nc], e, kind_idx, true, diag);
+    try cdrEncodeLines(alloc, p, &w, sc, sc.lines[nc..], e, kind_idx, false, diag);
+    // pad to a multiple of 4 after the header; the options are `00 0p`
+    const pad = (4 - (w.out.items.len - 4) % 4) % 4;
+    try w.out.appendNTimes(0, pad);
+    w.out.items[3] = @intCast(pad);
+    return hexEncode(alloc, w.out.items);
 }
 
 // ---------------------------------------------------------------------------
@@ -13597,6 +14259,8 @@ const SParser = struct {
             if (pending) |e| return e;
         } else if (is(kw, "element")) {
             return self.err(E.@"bad-directive", "element is for the xml wire only", .{});
+        } else if (is(kw, "cdr") or is(kw, "representation")) {
+            return self.err(E.@"bad-directive", "{s} is a line of the cdr wire only", .{kw});
         } else {
             return self.err(E.@"unknown-directive", "unknown directive {s}", .{kw});
         }

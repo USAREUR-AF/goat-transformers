@@ -5,7 +5,7 @@
     python3 -I engines/python/single-wire-check.py
     GOAT_WIRES="tlv cbor" python3 -I engines/python/single-wire-check.py   # fewer wires
 
-For each of the eight wires it makes two builds with `build.py`, and checks
+For each of the nine wires it makes two builds with `build.py`, and checks
 each in a fresh interpreter whose package is that build:
 
 1. the wire alone. Every module the build holds imports; the modules of the

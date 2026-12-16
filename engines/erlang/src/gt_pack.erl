@@ -108,6 +108,8 @@ parse(Bin) ->
              common => [], defaults => [], kinds => [], kind_names => #{},
              delimiter => <<",">>, start => <<>>, checksum => none, text_seen => #{},
              tag_enc => ber_oid, len_enc => ber, key => none, sum16 => none, tlv_seen => #{},
+             %% the `cdr` wire (Version 0.61)
+             cdr => undefined, representation => undefined, cdr_seen => #{},
              armor => hex, armor_seen => false, framing => none,
              encoding => none, encoding_seen => false,
              cur => common, late => [], gstack => [], sstack => [], bstack => [],
@@ -163,6 +165,11 @@ parse(Bin) ->
                   _ -> load_error('bad-directive', "tag ~s is valid only on a tlv or cbor wire, not ~s",
                                   [Text, Wire])
               end;
+         ({cdr_only, _Dir}) when Wire =:= cdr -> ok;
+         ({cdr_only, Dir}) ->
+              load_error('bad-directive', "~s is valid only on a cdr wire, not ~s", [Dir, Wire]);
+         ({cdr_when, N, Val, Text}) ->
+              cdr_when_check(N, Val, Text, lists:reverse(maps:get(common, P1)));
          ({bits_only, _Dir}) when Wire =:= bits -> ok;
          ({bits_only, Dir}) ->
               load_error('bad-directive', "~s is valid only on a bits wire, not ~s", [Dir, Wire]);
@@ -265,6 +272,7 @@ parse(Bin) ->
     case Wire of
         text -> text_checks(P2);
         tlv -> tlv_checks(P2);
+        cdr -> cdr_checks(P2);
         _ -> ok
     end,
     P3 = case Layout of
@@ -277,6 +285,7 @@ parse(Bin) ->
                  end
          end,
     P = maps:without([cur, late, kind_names, table_names, gstack, sstack, text_seen, tlv_seen,
+                      cdr_seen,
                       headers, listed_seen, armor_seen, body_kind_seen, bstack,
                       encoding_seen, charsets],
                      P3#{vchecks := lists:reverse(maps:get(vchecks, P1)),
@@ -575,7 +584,9 @@ pack_directives() ->
      %% a pack whose messages end by themselves (0.92)
      <<"framing">>,
      %% a character set (Version 0.46)
-     <<"charset">>].
+     <<"charset">>,
+     %% the `cdr` wire (Version 0.61, ruling 10)
+     <<"cdr">>, <<"representation">>].
 
 %% The lines that stand after the `wire` line (ruling 5b of 0.11).
 after_wire() ->
@@ -601,7 +612,9 @@ arg_count_ok(Dir, N) ->
            %% `framing self` (0.92)
            <<"framing">>,
            %% `tag <n>` takes exactly one argument (0.28)
-           <<"tag">>],
+           <<"tag">>,
+           %% the `cdr` wire (ruling 10 of 0.61)
+           <<"cdr">>, <<"representation">>],
     case lists:member(Dir, One) of
         true -> N =:= 1;
         false ->
@@ -656,6 +669,8 @@ pre_line([Dir | Args], P0) ->
                   {<<"when">>, [_, _, <<"at">> | _]} -> true;
                   %% `const <locator> part:<sep>:<n> <text>` (ruling 23 of 0.64)
                   {<<"const">>, [_, PartS, _]} -> hd(binary:split(PartS, <<":">>)) =:= <<"part">>;
+                  %% a cdr field line has no locator (0.61)
+                  {<<"field">>, [_, _ | _]} when map_get(wire, P0) =:= cdr -> true;
                   _ -> arg_count_ok(Dir, length(Args))
               end,
     case CountOk of
@@ -793,6 +808,10 @@ when_as(<<"when">>, [_, _, <<"as">> | Rest], P) ->
     end;
 when_as(_, _, _) -> none.
 
+%% `cdr` and `representation` (0.61) are read on every wire and refused
+%% after the file on another one (ruling 10)
+dispatch([Dir, V], P) when Dir =:= <<"cdr">>; Dir =:= <<"representation">> ->
+    cdr_header_line(Dir, V, P);
 dispatch(Tokens, #{layout := sequential, wire := bits} = P) -> seq_line(Tokens, P);
 dispatch([Dir | _] = Tokens, #{gstack := Stack, bstack := BStack} = P) ->
     %% inside a group only these are lines of the body (ruling 18 of 0.7),
@@ -821,7 +840,7 @@ known_directives() ->
      <<"element">>,
      <<"encoding">>, <<"ext">>, <<"choice">>, <<"alt">>,
      <<"switch">>, <<"case">>, <<"else">>,
-     <<"count">>, <<"inner">>, <<"framing">>, <<"charset">>].
+     <<"count">>, <<"inner">>, <<"framing">>, <<"charset">>, <<"cdr">>, <<"representation">>].
 
 in_group(#{gstack := Stack}) -> Stack =/= [].
 
@@ -900,6 +919,32 @@ apply_line([<<"requires">> | Keys], #{cur := Cur} = P) when Keys =/= [] ->
             {Terms, P1} = req_terms(Keys, P),
             P1#{cur := Cur#{requires := R ++ Terms}}
     end;
+apply_line([<<"when">>, NS, ValS], #{wire := cdr} = P) -> cdr_when_line(NS, ValS, P);
+apply_line([<<"const">>, TypeS, ValS], #{wire := cdr} = P) -> cdr_const_line(TypeS, ValS, P);
+%% a const part line (0.64): its second token is not a type (ruling 31)
+apply_line([<<"const">>, LocS, _PartS, _ValS], #{wire := cdr} = P) ->
+    P1 = late({bad, "const ~s: a cdr const takes a type, not a part", [LocS]}, P),
+    add_line({const, {cdr, invalid}, 0, <<"const ", LocS/binary>>}, P1);
+%% a gate block (0.17) is valid on bits only (ruling 31): refused after the
+%% file; the block stays open so that its body and `end` read as on bits
+apply_line([<<"if">> | Args], #{wire := cdr} = P) ->
+    LocS = case Args of
+               [L | _] -> L;
+               [] -> <<>>
+           end,
+    P1 = late({bad, "a gate block is valid only on a bits wire, not cdr", []}, P),
+    B = #{loc => {0, 0}, neg => false, vals => [], loct => LocS, lines => [], defaults => []},
+    P1#{bstack := [B | maps:get(bstack, P1)]};
+apply_line([<<"end">>], #{wire := cdr, bstack := [_ | Rest]} = P) -> P#{bstack := Rest};
+apply_line([<<"group">>, List | Rest], #{wire := cdr} = P) -> cdr_group_line(List, Rest, P);
+apply_line([<<"end">>], #{wire := cdr, gstack := [#{lines := Ls, list := List} | _]} = P) ->
+    Wired = [L || L <- Ls, lists:member(element(1, L), [field, const, group])],
+    P1 = case Wired of
+             [] -> late({bad, "group ~s has no wire line in its body", [List]}, P);
+             _ -> P
+         end,
+    end_group(P1);
+apply_line([<<"field">>, Key, TypeS | Rest], #{wire := cdr} = P) -> cdr_field_line(Key, TypeS, Rest, P);
 apply_line([<<"when">>, LocS, ValS], #{has_kinds := HasKinds} = P0) ->
     P1 = case HasKinds of
              false -> late({bad, "when ~s in a pack with no kind line", [LocS]}, P0);
@@ -1011,16 +1056,25 @@ apply_line([<<"end">>], #{bstack := [B | Rest]} = P) ->
     #{loc := Loc, neg := Neg, vals := Vals, loct := LocS, lines := Ls, defaults := Ds} = B,
     Body = #{lines => lists:reverse(Ls), defaults => lists:reverse(Ds)},
     add_line({gate, Loc, Neg, Vals, Body, LocS}, P#{bstack := Rest});
-apply_line([<<"end">>], #{gstack := Stack} = P) ->
+apply_line([<<"end">>], P) -> end_group(P);
+apply_line([<<"element">>, PathS], P) -> element_line(PathS, P);
+apply_line([<<"field">>, Key, LocS, TrS | OptToks0], P0) -> field_line(Key, LocS, TrS, OptToks0, P0);
+apply_line([<<"inner">> | _], _P) ->
+    %% checked after the file is read (0.34)
+    load_error('bad-directive', "inner is a line of a bits pack with layout sequential", []);
+apply_line([Dir | Args], _P) -> other_line(Dir, Args).
+
+end_group(#{gstack := Stack} = P) ->
     case Stack of
         [] -> load_error('bad-directive', "end with no open group", []);
         [#{list := List, loc := Loc, spec := Spec, loct := LocS, lines := Ls, defaults := Ds}
          | Rest] ->
             Body = #{lines => lists:reverse(Ls), defaults => lists:reverse(Ds)},
             add_line({group, List, Loc, Spec, Body, LocS}, P#{gstack := Rest})
-    end;
+    end.
+
 %% `element <path>` (xml, 0.18): an element written even when empty
-apply_line([<<"element">>, PathS], P) ->
+element_line(PathS, P) ->
     case need_wire(P) of
         xml -> ok;
         W -> load_error('bad-directive', "element is valid only on an xml wire, not ~s", [W])
@@ -1035,8 +1089,9 @@ apply_line([<<"element">>, PathS], P) ->
         true -> load_error('bad-directive', "element ~s names an attribute or #text", [PathS]);
         false -> ok
     end,
-    add_line({element, Steps, PathS}, P);
-apply_line([<<"field">>, Key, LocS, TrS | OptToks0], P0) ->
+    add_line({element, Steps, PathS}, P).
+
+field_line(Key, LocS, TrS, OptToks0, P0) ->
     Wire = need_wire(P0),
     {Tr0, TrChecks} = parse_transform(Wire, TrS),
     %% `stop <code>` (0.22) is part of the field's transform
@@ -1097,11 +1152,9 @@ apply_line([<<"field">>, Key, LocS, TrS | OptToks0], P0) ->
         ext_checks(Wire, Tr, Loc, in_group(P0) andalso (Loc =:= [] orelse LocS =:= <<".">>),
                    LocS, element(7, Opts)),
     P1 = lists:foldl(fun late/2, P0, Checks),
-    add_line({field, Key, Loc, Tr, LocS, Opts}, P1);
-apply_line([<<"inner">> | _], _P) ->
-    %% checked after the file is read (0.34)
-    load_error('bad-directive', "inner is a line of a bits pack with layout sequential", []);
-apply_line([Dir | Args], _P) ->
+    add_line({field, Key, Loc, Tr, LocS, Opts}, P1).
+
+other_line(Dir, Args) ->
     %% the lines of a sequential pack are here too: in a fixed-layout pack,
     %% or on another wire, they are bad-directive
     case lists:member(Dir, known_directives()) of
@@ -1257,6 +1310,7 @@ spec_wire(<<"protobuf">>) -> {protobuf, ?W_PROTOBUF};
 spec_wire(<<"text">>) -> {text, ?W_TEXT};
 spec_wire(<<"tlv">>) -> {tlv, ?W_TLV};
 spec_wire(<<"cbor">>) -> {cbor, ?W_CBOR};                 % Version 0.28
+spec_wire(<<"cdr">>) -> {cdr, ?W_CDR};                    % Version 0.61
 spec_wire(_) -> none.
 
 word_bytes(S) ->
@@ -1679,6 +1733,7 @@ group_spec(Wire, [Tok | _], LocS, _P) ->
 check_scopes(#{wire := text} = P) -> text_scopes(P);
 check_scopes(#{wire := tlv} = P) -> tlv_scopes(P);
 check_scopes(#{wire := cbor} = P) -> ?CBOR(gt_cbor:check_pack(P));
+check_scopes(#{wire := cdr}) -> ok;
 check_scopes(#{common := Common, kinds := Kinds, wire := Wire}) ->
     case Kinds of
         [] -> check_scope(Common, none, Wire);
@@ -4294,4 +4349,262 @@ with_stop(_CodeS, _Tr, TrS) -> load_error('bad-directive', "stop on ~s: valid on
 stop_checked(Stop, Tr0, TrS) ->
     try {with_stop(Stop, Tr0, TrS), []}
     catch error:{load_error, _, Msg} -> {Tr0, [{bad, "~s", [Msg]}]}
+    end.
+
+%% ===================================================================
+%% the `cdr` wire (engine-spec Version 0.61)
+%% ===================================================================
+%% A cdr pack also has cdr (1 | 2) and representation (<<B0, B1>>).
+%% Lines: {field, Key, {cdr, Type}, Transform, TypeText, Opts}
+%%        {const, {cdr, Type}, Value, Text}
+%%        {wh, N, Value, Text}: N the 1-based position of a common line
+%%        {group, List, {cdr, seq | {array, N}}, none, Body, SpecText}
+%% Type is an atom of gt_cdr:type/1, or `invalid` when the type is unknown
+%% (the pack never loads then). Every failure of these lines is checked
+%% after the file is read (rulings 3, 4, 10 to 14, 22 to 29, 31 to 34),
+%% transform parameters that do not parse included (ruling 33), except an
+%% unknown transform name (ruling 4) and the form of a field option and its
+%% arguments (step 9 of ruling 5b of 0.11), which are line checks.
+
+%% `cdr <1 | 2>` and `representation <hex>`: one argument each, checked as
+%% the line is read (the argument count); the rest after the file.
+cdr_header_line(Dir, V, #{cdr_seen := Seen, cur := Cur, gstack := Stack} = P0) ->
+    P1 = late({cdr_only, Dir}, P0),
+    P2 = case maps:is_key(Dir, Seen) of
+             true -> late({bad, "a second ~s line", [Dir]}, P1);
+             false -> P1
+         end,
+    P3 = case Cur =:= common andalso Stack =:= [] of
+             true -> P2;
+             false -> late({bad, "~s stands after the first kind line", [Dir]}, P2)
+         end,
+    P4 = P3#{cdr_seen := Seen#{Dir => true}},
+    case {Dir, V} of
+        {<<"cdr">>, <<"1">>} -> keep_first(cdr, 1, P4);
+        {<<"cdr">>, <<"2">>} -> keep_first(cdr, 2, P4);
+        {<<"cdr">>, _} -> late({bad, "cdr ~s is neither 1 nor 2", [V]}, P4);
+        {<<"representation">>, _} ->
+            case lower_hex4(V) of
+                {ok, Rep} -> keep_first(representation, Rep, P4);
+                error -> late({bad, "representation ~s is not four lowercase hex digits", [V]}, P4)
+            end
+    end.
+
+keep_first(K, V, P) ->
+    case maps:get(K, P) of
+        undefined -> P#{K := V};
+        _ -> P
+    end.
+
+lower_hex4(<<A, B, C, D>> = S) ->
+    case lists:all(fun(X) -> (X >= $0 andalso X =< $9) orelse (X >= $a andalso X =< $f) end,
+                   [A, B, C, D]) of
+        true -> {ok, <<(binary_to_integer(S, 16)):16>>};
+        false -> error
+    end;
+lower_hex4(_) -> error.
+
+%% The option names that may stand as the third token: every field option
+%% name (rulings 26 and 32). `wrap` is not one: as the third token it is an
+%% unknown transform name.
+cdr_opt_name(T) ->
+    lists:member(T, [<<"via">>, <<"with">>, <<"absent">>, <<"optional">>, <<"swap">>,
+                     <<"trim">>, <<"stop">>, <<"range">>, <<"null">>, <<"implicit">>,
+                     <<"unlisted">>]).
+
+cdr_field_line(Key, TypeS, Rest, P0) ->
+    {TrS, OptToks} = case Rest of
+                         [] -> {none, []};
+                         [T | R] ->
+                             case cdr_opt_name(T) of
+                                 true -> {none, Rest};
+                                 false -> {T, R}
+                             end
+                     end,
+    {Type, C0} = case ?CDR(gt_cdr:type(TypeS)) of
+                     {ok, Ty} -> {Ty, []};
+                     error -> {invalid, [{bad, "field ~s: unknown cdr type ~s", [Key, TypeS]}]}
+                 end,
+    Default = case Type of
+                  invalid -> int;
+                  _ -> ?CDR(gt_cdr:default_transform(Type))
+              end,
+    {Tr, C1} =
+        case TrS of
+            none -> {Default, []};
+            _ ->
+                %% an unknown name is a line check; a known transform the
+                %% type does not take, parameters that do not parse, a
+                %% parameter on the type's default and a <places> argument
+                %% are bad-directive after the file (rulings 4, 23, 29, 31
+                %% and 33)
+                case cdr_transform(TrS) of
+                    {bad, Msg} ->
+                        {Default, [{bad, "field ~s: transform ~s on a cdr wire: ~s", [Key, TrS, Msg]}]};
+                    {ok, Tr0} ->
+                        Ok = Type =:= invalid orelse Tr0 =:= Default orelse
+                            (is_scale(Tr0) andalso ?CDR(gt_cdr:scalable(Type))),
+                        case Ok of
+                            true -> {Tr0, []};
+                            false -> {Default, [{bad, "field ~s: transform ~s is not valid on cdr type ~s",
+                                                 [Key, TrS, TypeS]}]}
+                        end
+                end
+        end,
+    {{Via, With}, C2} = cdr_opts(OptToks, {none, none}, []),
+    Checks = C0 ++ C1 ++ C2 ++ [{via, Via} || Via =/= none],
+    P1 = lists:foldl(fun late/2, P0, Checks),
+    add_line({field, Key, {cdr, Type}, Tr, TypeS, {Via, false, false, false, none, With, #{}}}, P1).
+
+%% A transform of a cdr field line -> {ok, Transform} | {bad, Message}.
+%% Only an unknown name raises here, as the line is read (ruling 33).
+cdr_transform(S) ->
+    try transform(S) of
+        {_Class, Tr} -> {ok, Tr}
+    catch
+        error:{line_error, 'unknown-transform', Msg} ->
+            erlang:error({line_error, 'unknown-transform', Msg});
+        error:{E, _, Msg} when E =:= load_error; E =:= line_error -> {bad, Msg}
+    end.
+
+%% uscale and sscale without <places> (a <places> argument is refused on
+%% cdr, ruling 31)
+is_scale({uscale, _, _}) -> true;
+is_scale({sscale, _, _}) -> true;
+is_scale(_) -> false.
+
+%% Only `via` and `with` are field options on cdr; `absent`, `optional`,
+%% `swap`, `trim` and `stop` (ruling 13), and `range [wrap]`, `null`,
+%% `implicit` and `unlisted` (ruling 31), are bad-directive after the file.
+%% The form of `range <min> <max> [wrap]` is a line check, as on every wire
+%% (0.56, Load errors).
+cdr_opts([], Acc, Checks) -> {Acc, lists:reverse(Checks)};
+cdr_opts([<<"via">>, T | R], {none, W}, Checks) -> cdr_opts(R, {T, W}, Checks);
+cdr_opts([<<"with">>, K | R], {V, none}, Checks) -> cdr_opts(R, {V, K}, Checks);
+cdr_opts([O, _ | _], _Acc, _Checks) when O =:= <<"via">>; O =:= <<"with">> ->
+    line_error('bad-directive', "field option ~s is given twice", [O]);
+cdr_opts([<<"via">>], _, _) -> line_error('bad-directive', "via names no table", []);
+cdr_opts([<<"with">>], _, _) -> line_error('bad-directive', "with names no key", []);
+cdr_opts([O | R], Acc, Checks) when O =:= <<"absent">>; O =:= <<"stop">> ->
+    Bad = {bad, "~s is not a field option on a cdr wire", [O]},
+    case R of
+        [_ | R1] -> cdr_opts(R1, Acc, [Bad | Checks]);
+        [] -> cdr_opts([], Acc, [Bad | Checks])
+    end;
+cdr_opts([O | R], Acc, Checks) when O =:= <<"optional">>; O =:= <<"swap">>; O =:= <<"trim">>;
+                                    O =:= <<"null">>; O =:= <<"implicit">>; O =:= <<"unlisted">> ->
+    cdr_opts(R, Acc, [{bad, "~s is not a field option on a cdr wire", [O]} | Checks]);
+cdr_opts([<<"range">>, Min, Max | R0], Acc, Checks) ->
+    [line_error('bad-directive', "range ~s ~s: ~s is not number text", [Min, Max, A])
+     || A <- [Min, Max], gt_num:num_text(A) =:= error],
+    R = case R0 of
+            [<<"wrap">> | R1] -> R1;
+            _ -> R0
+        end,
+    cdr_opts(R, Acc, [{bad, "range is not a field option on a cdr wire", []} | Checks]);
+cdr_opts([<<"range">> | _], _, _) -> line_error('bad-directive', "range takes <min> <max>", []);
+cdr_opts([<<"wrap">> | _], _, _) ->
+    line_error('bad-directive', "wrap does not stand directly after range <min> <max>", []);
+cdr_opts([Other | _], _, _) -> line_error('bad-directive', "unknown field option ~s", [Other]).
+
+%% `const <type> <value>`: an integer type, or bool with 0 or 1, the value
+%% an unsigned decimal that fits the type's size (rulings 12, 27 and 29).
+cdr_const_line(TypeS, ValS, P0) ->
+    Text = <<"const ", TypeS/binary>>,
+    {Type, P1} = case ?CDR(gt_cdr:type(TypeS)) of
+                     {ok, Ty} ->
+                         case ?CDR(gt_cdr:integral(Ty)) of
+                             true -> {Ty, P0};
+                             false -> {invalid, late({bad, "const ~s: a const takes an integer type or bool",
+                                                       [TypeS]}, P0)}
+                         end;
+                     error -> {invalid, late({bad, "const: unknown cdr type ~s", [TypeS]}, P0)}
+                 end,
+    {V, P2} = case uint(ValS) of
+                  error -> {0, late({bad, "const ~s ~s: not an unsigned decimal integer",
+                                     [TypeS, ValS]}, P1)};
+                  N when Type =:= invalid -> {N, P1};
+                  N ->
+                      case N =< ?CDR(gt_cdr:const_max(Type)) of
+                          true -> {N, P1};
+                          false -> {N, late({bad, "const ~s ~s: the value does not fit the type",
+                                             [TypeS, ValS]}, P1)}
+                      end
+              end,
+    add_line({const, {cdr, Type}, V, Text}, P2).
+
+%% `when <n> <value>` (rulings 2, 3 and 24): n is resolved after the file.
+cdr_when_line(NS, ValS, #{has_kinds := HasKinds} = P0) ->
+    Text = <<"when ", NS/binary, " ", ValS/binary>>,
+    P1 = case HasKinds of
+             false -> late({bad, "~s in a pack with no kind line", [Text]}, P0);
+             true -> P0
+         end,
+    Parsed = [num_item(I, Text) || I <- value_items(ValS, Text)],
+    Val = case Parsed of
+              [I] when is_integer(I) -> I;
+              _ -> {anyof, Parsed}
+          end,
+    N = case uint(NS) of
+            error -> 0;                         % refused after the file
+            Num -> Num
+        end,
+    P2 = late({cdr_when, N, Val, Text}, P1),
+    add_line({wh, N, Val, Text}, P2).
+
+%% n counts the field, const and group lines of the common scope from 1;
+%% it must name a field of an integer or bool type, or a const, and every
+%% value must fit that line's size.
+cdr_when_check(N, Val, Text, Common) ->
+    Counted = [L || L <- Common, lists:member(element(1, L), [field, const, group])],
+    case N >= 1 andalso N =< length(Counted) of
+        false -> load_error('bad-directive', "~s names no common line", [Text]);
+        true -> ok
+    end,
+    Type = case lists:nth(N, Counted) of
+               {field, _, {cdr, T}, _, _, _} -> T;
+               {const, {cdr, T}, _, _} -> T;
+               {group, List, _, _, _, _} ->
+                   load_error('bad-directive', "~s names the group ~s", [Text, List])
+           end,
+    case Type =/= invalid andalso ?CDR(gt_cdr:integral(Type)) of
+        true -> ok;
+        false -> load_error('bad-directive', "~s names a line of a string or float type", [Text])
+    end,
+    Bits = 8 * ?CDR(gt_cdr:size(Type)),
+    Items = case Val of
+                {anyof, Is} -> Is;
+                _ -> [Val]
+            end,
+    case lists:all(fun(I) -> item_fits(I, Bits) end, Items) of
+        true -> ok;
+        false -> load_error('bad-directive', "~s: a value does not fit ~p bits", [Text, Bits])
+    end.
+
+%% `group <list> seq | array:<n>` (rulings 14).
+cdr_group_line(List, Rest, #{gstack := Stack} = P0) ->
+    {Spec, SpecS, P1} =
+        case Rest of
+            [<<"seq">>] -> {seq, <<"seq">>, P0};
+            [<<"array:", NS/binary>> = S] ->
+                case uint(NS) of
+                    N when is_integer(N), N >= 1 -> {{array, N}, S, P0};
+                    _ -> {seq, S, late({bad, "group ~s ~s: the array needs n of at least 1",
+                                        [List, S]}, P0)}
+                end;
+            _ -> {seq, <<>>, late({bad, "group ~s: a cdr group is seq or array:<n>", [List]}, P0)}
+        end,
+    G = #{list => List, loc => {cdr, Spec}, spec => none, loct => SpecS,
+          lines => [], defaults => []},
+    P1#{gstack := [G | Stack]}.
+
+%% After the file: both header lines are required (ruling 10).
+cdr_checks(#{cdr := C, representation := R}) ->
+    case C of
+        undefined -> load_error('bad-directive', "a cdr pack needs a cdr line", []);
+        _ -> ok
+    end,
+    case R of
+        undefined -> load_error('bad-directive', "a cdr pack needs a representation line", []);
+        _ -> ok
     end.

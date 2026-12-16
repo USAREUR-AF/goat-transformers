@@ -523,4 +523,18 @@ void check_cbor_pack(Pack& p);
 Entity decode_cbor(const Pack& p, const std::string& bytes);
 std::string encode_cbor(const Pack& p, const Entity& e);
 
+// ---- the `cdr` wire (Version 0.61)
+
+// The type a `field` or `const` line of a cdr pack names; None for a name
+// that is not a type.
+CdrType parse_cdr_type(const std::string& name);
+// True for a token that begins the field options of a cdr field line (0.61 rulings 26 and 32).
+bool cdr_option_word(const std::string& token);
+// The checks of a cdr pack run after the file is read (bad-directive): the
+// types, transforms and options of its lines, `when <n>`, `const` and the
+// groups. Settles `cdr_type`, `cdr_index`, the `when` values and the group forms.
+void check_cdr_pack(Pack& p);
+Entity decode_cdr(const Pack& p, const std::string& bytes);
+std::string encode_cdr(const Pack& p, const Entity& e);
+
 }  // namespace goat_transformers::detail

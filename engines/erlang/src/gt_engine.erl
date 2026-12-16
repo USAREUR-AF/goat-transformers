@@ -2,7 +2,7 @@
 %% complete(entity), convert. Clean-room from spec/ and packs/ only
 %% (engine-spec Versions 0.1 - 0.13; a sequential
 %% bits pack is read and written by gt_seq, the `text` wire by gt_text, the
-%% `tlv` wire by gt_tlv, the `cbor` wire by gt_cbor).
+%% `tlv` wire by gt_tlv, the `cbor` wire by gt_cbor, the `cdr` wire by gt_cdr).
 %%
 %% Entity = #{model => #{Key :: binary() => binary() | integer() | float()},
 %%            lists => #{ListName :: binary() => [Item]},
@@ -55,7 +55,7 @@
 -export([bits_decode/4, bits_encode/4]).
 -endif.
 %% hex text: the input and output of bits, protobuf and tlv
--if(?W_BITS orelse ?W_PROTOBUF orelse ?W_TLV orelse ?W_CBOR).
+-if(?W_BITS orelse ?W_PROTOBUF orelse ?W_TLV orelse ?W_CBOR orelse ?W_CDR).
 -export([unhex/2]).
 -endif.
 %% for gt_seq (sequential layouts); characters ending at a terminator (0.22)
@@ -1735,6 +1735,7 @@ record_failure(Pack, Fmt, Args) ->
 decode_wire(#{wire := bits, layout := sequential} = Pack, Bytes) -> ?BITS(gt_seq:decode(Pack, Bytes));
 decode_wire(#{wire := tlv} = Pack, Bytes) -> ?TLV(gt_tlv:decode(Pack, Bytes));
 decode_wire(#{wire := cbor} = Pack, Bytes) -> ?CBOR(gt_cbor:decode(Pack, Bytes));
+decode_wire(#{wire := cdr} = Pack, Bytes) -> ?CDR(gt_cdr:decode(Pack, Bytes));
 decode_wire(#{wire := Wire} = Pack, Bytes) ->
     Ctx = open(Wire, Pack, Bytes),
     {Kind, Lines0, Plan} = select_decode(Pack, Wire, Ctx),
@@ -2125,7 +2126,7 @@ unwire(Pack, Bytes) -> unhex(Pack, Bytes).
 armor_out(Bits, L, _Pack) -> gt_bits:armor(Bits, L).
 -endif.
 
--if(?W_BITS orelse ?W_PROTOBUF orelse ?W_TLV orelse ?W_CBOR).
+-if(?W_BITS orelse ?W_PROTOBUF orelse ?W_TLV orelse ?W_CBOR orelse ?W_CDR).
 %% The bytes of hex text (ruling 36 of 0.8).
 unhex(Pack, Bytes) ->
     try gt_hex:hex_to_bytes(Bytes)
@@ -2524,6 +2525,9 @@ encode(Engine, Format, Entity) -> encode(pack(Engine, Format), Entity).
 encode(#{wire := bits, layout := sequential} = Pack, Entity) ->
     {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
     ?BITS(gt_seq:encode(Pack, Lines, Defaults, Entity));
+encode(#{wire := cdr} = Pack, Entity) ->
+    {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
+    ?CDR(gt_cdr:encode(Pack, Lines, Defaults, Entity));
 encode(#{wire := bits} = Pack, Entity) ->
     {Lines, Defaults, _Root, _Plan} = select_encode(Pack, Entity),
     ?BITS(encode_bits(Pack, Lines, {maps:get(model, Entity), maps:get(lists, Entity, #{}), Defaults}));

@@ -325,7 +325,7 @@ impl Scale {
         }
     }
     /// `v * factor` (or `v * num / den`), then `+ offset`
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv", feature = "cdr"))]
     fn decode(&self, v: f64) -> f64 {
         match self.den {
             Some(den) => v * self.num / den + self.offset,
@@ -333,7 +333,7 @@ impl Scale {
         }
     }
     /// `(x - offset) / factor` (or `(x - offset) * den / num`), before rounding
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "tlv", feature = "cdr"))]
     fn quotient(&self, x: f64) -> f64 {
         match self.den {
             Some(den) => (x - self.offset) * den / self.num,
@@ -960,7 +960,7 @@ fn text_unscale(sc: &Scale, x: f64) -> Result<f64, Error> {
 
 /// A float read from the wire: not-a-number and infinity are refused
 /// (ruling 23 of 0.5, extended in 0.6).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn finite(x: f64) -> Result<Value, Error> {
     if x.is_finite() {
         Ok(Value::F64(x))
@@ -970,7 +970,7 @@ fn finite(x: f64) -> Result<Value, Error> {
 }
 
 /// A model float narrowed to a single: outside single range is refused.
-#[cfg(any(feature = "bits", feature = "protobuf", feature = "tlv"))]
+#[cfg(any(feature = "bits", feature = "protobuf", feature = "tlv", feature = "cdr"))]
 fn single(x: f64) -> Result<f32, Error> {
     let y = x as f32;
     if y.is_finite() {
@@ -1726,6 +1726,8 @@ pub enum Wire {
     Tlv,
     /// one CBOR data item, a map or an array (engine-spec v0.28)
     Cbor,
+    /// OMG CDR (XCDR1, XCDR2) of a final struct, as DDS writes it (engine-spec v0.61)
+    Cdr,
 }
 
 impl Wire {
@@ -1740,11 +1742,12 @@ impl Wire {
             Wire::Text => "text",
             Wire::Tlv => "tlv",
             Wire::Cbor => "cbor",
+            Wire::Cdr => "cdr",
         }
     }
 
     /// The seven wires of the specification, in the order of ruling 1a of 0.24.
-    pub const ALL: [Wire; 8] = [Wire::Xml, Wire::GeoJson, Wire::Json, Wire::Bits, Wire::Protobuf, Wire::Text, Wire::Tlv, Wire::Cbor];
+    pub const ALL: [Wire; 9] = [Wire::Xml, Wire::GeoJson, Wire::Json, Wire::Bits, Wire::Protobuf, Wire::Text, Wire::Tlv, Wire::Cbor, Wire::Cdr];
 
     /// The wire a `wire` line names, built or not; None: no wire of the specification.
     pub fn from_name(name: &str) -> Option<Wire> {
@@ -1763,6 +1766,7 @@ impl Wire {
             Wire::Text => cfg!(feature = "text"),
             Wire::Tlv => cfg!(feature = "tlv"),
             Wire::Cbor => cfg!(feature = "cbor"),
+            Wire::Cdr => cfg!(feature = "cdr"),
         }
     }
 }
@@ -2141,6 +2145,10 @@ fn resolve_absent(wire: Wire, f: &mut FieldDef, bits_len: Option<u32>) -> Result
     if wire == Wire::Cbor {
         return bad(ln, "`absent` is not valid on the cbor wire");
     }
+    // ruling 13 of 0.61
+    if wire == Wire::Cdr {
+        return bad(ln, "`absent` is not valid on the cdr wire");
+    }
     // the quoted empty token `""` is the one value "the empty text"
     let values: Vec<&str> = if arg.is_empty() { vec![""] } else { arg.split(',').collect() };
     if arg.contains('"') || (values.len() > 1 && values.iter().any(|v| v.is_empty())) {
@@ -2236,7 +2244,7 @@ fn resolve_absent(wire: Wire, f: &mut FieldDef, bits_len: Option<u32>) -> Result
                 };
                 Sentinel::Text(text, json)
             }
-            Wire::Text | Wire::Tlv | Wire::Cbor => unreachable!("rejected above"),
+            Wire::Text | Wire::Tlv | Wire::Cbor | Wire::Cdr => unreachable!("rejected above"),
         });
     }
     f.absent = out;
@@ -2327,7 +2335,7 @@ fn null_lines<'a>(sel: &Sel<'a>, ent: &Entity, written: &[&str]) -> Vec<&'a Fiel
 /// Does the entity (inside a group, the item) hold `key`? A scalar when it
 /// is present, whatever its value; a list when it has at least one item
 /// (ruling 2 of 0.18).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 pub(crate) fn holds(ent: &Entity, key: &str) -> bool {
     ent.fields.contains_key(key) || ent.lists.get(key).map_or(false, |l| !l.is_empty())
 }
@@ -2335,7 +2343,7 @@ pub(crate) fn holds(ent: &Entity, key: &str) -> bool {
 /// Is the line in force on encode? False when its `with` key is not held:
 /// the line is then a line whose key is absent and that has neither a
 /// `default` nor a sentinel (engine-spec v0.18).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 pub(crate) fn live(ent: &Entity, f: &FieldDef) -> bool {
     f.with.as_ref().map_or(true, |(k, _)| holds(ent, k))
 }
@@ -2387,7 +2395,7 @@ pub struct WhenDef {
 
 impl WhenDef {
     /// Does an unsigned wire value match the line (any value or range)?
-    #[cfg(any(feature = "bits", feature = "protobuf"))]
+    #[cfg(any(feature = "bits", feature = "protobuf", feature = "cdr"))]
     pub(crate) fn holds_num(&self, v: u64) -> bool {
         if self.nums.is_empty() {
             return v == self.num;
@@ -2437,7 +2445,7 @@ pub struct GroupDef {
 
 impl GroupDef {
     /// The lines in force for one item.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn body(&self) -> Sel<'_> {
         Sel {
             kind: None,
@@ -2512,7 +2520,7 @@ impl ReqDef {
     }
     /// Does the entity meet the term? A plain key: the key is present, or the
     /// list has an item. With `=`: the value's canonical text is listed.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     pub(crate) fn holds(&self, ent: &Entity) -> bool {
         match &self.values {
             None => ent.fields.contains_key(&self.key) || ent.lists.get(&self.key).map_or(false, |l| !l.is_empty()),
@@ -2614,7 +2622,7 @@ impl<'a> Sel<'a> {
     /// The value encode uses for a field: the entity's, else the `default`.
     /// A default in a gate block applies to the fields of that block and of
     /// the blocks nested in it; the innermost wins (ruling 5 of 0.17).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn value_of(&self, ent: &'a Entity, f: &FieldDef) -> Option<&'a Value> {
         // a line suppressed by `with` has no value, its default included (engine-spec v0.18)
         if !live(ent, f) {
@@ -2709,6 +2717,8 @@ pub struct Pack {
     pub tlv: tlv::TlvConf,
     /// cbor only: the enclosing tag and the type of the top item
     pub cbor: cbor::CborConf,
+    /// cdr only: the XCDR version and the representation identifier (engine-spec v0.61)
+    pub cdr: cdr::CdrConf,
     /// bits only: how the message travels as text (engine-spec v0.14)
     pub armor: armor::Armor,
     /// fixed `bits` layout: the gate blocks of common lines and of every kind
@@ -2794,6 +2804,9 @@ impl Pack {
         let mut text_lines: [Option<usize>; 3] = [None; 3];
         // tlv wire (engine-spec v0.13): `tag`, `length`, `key`, `checksum sum16`
         let mut tlv_lines = tlv::TlvLines::default();
+        // cdr wire (engine-spec v0.61): `cdr`, `representation`, and what the
+        // field lines leave to the checks after the file
+        let mut cdr_lines = cdr::CdrLines::default();
         // a transform that does not parse, while the wire may still be `tlv`
         // (ruling 8 of 0.13): (line, error), raised once the wire is known
         let mut bad_transform: Option<(usize, Error)> = None;
@@ -2821,6 +2834,8 @@ impl Pack {
                 // ruling 18 of 0.7: only these five directives inside a group
                 // (ruling 24 of 0.8: the header directives among the rest),
                 // and gate blocks (engine-spec v0.17)
+                // ruling 3 of 0.61: on cdr a `when` in a group is refused after the file
+                "when" if !open.is_empty() && wire == Some(Wire::Cdr) => cdr_lines.when_in_group(ln),
                 d if !open.is_empty() && !matches!(d, "field" | "const" | "default" | "group" | "if" | "end") => {
                     return bad(ln, format!("`{}` is not allowed inside a group", d));
                 }
@@ -2883,6 +2898,7 @@ impl Pack {
                 }
                 "end" if open.is_empty() && uper_open > 0 => uper_open -= 1,
                 "tag" | "length" | "key" => tlv_lines.record(&toks, ln, !kinds.is_empty())?,
+                "cdr" | "representation" => cdr_lines.record(&toks, ln, !kinds.is_empty()),
                 "checksum" if matches!(toks.get(1).map(|s| s.as_str()), Some("sum16") | Some("crc32")) => tlv_lines.record(&toks, ln, !kinds.is_empty())?,
                 d @ ("delimiter" | "start" | "checksum") => {
                     let slot = match d {
@@ -2924,6 +2940,7 @@ impl Pack {
                         "text" => Wire::Text,
                         "tlv" => Wire::Tlv,
                         "cbor" => Wire::Cbor,
+                        "cdr" => Wire::Cdr,
                         o => return err(format!("unknown-wire: line {}: unknown wire `{}`", ln, o)),
                     })
                 }
@@ -3156,18 +3173,28 @@ impl Pack {
                     k.requires.extend(ReqDef::parse(&toks[1..], ln)?);
                 }
                 "field" => {
-                    if toks.len() < 4 {
+                    // cdr (engine-spec v0.61): `field <model-key> <type> [<transform>] [options]`
+                    let on_cdr = wire == Some(Wire::Cdr);
+                    if toks.len() < if on_cdr { 3 } else { 4 } {
                         return bad(ln, "field needs <model-key> <locator> <transform> [options]");
                     }
+                    let explicit = !on_cdr || (toks.len() > 3 && !cdr::is_option(&toks[3]));
+                    let opts = cdr::options_from(&toks, explicit);
                     let mut f = FieldDef {
                         model_key: toks[1].clone(),
                         locator: toks[2].clone(),
-                        transform: match Transform::parse(&toks[3]) {
+                        transform: match if explicit { Transform::parse(&toks[3]) } else { Ok(Transform::Int) } {
                             Ok(t) => t,
                             Err(e)
                                 if wire == Some(Wire::Tlv) || wire == Some(Wire::Cbor) =>
                             {
                                 bad_transform.get_or_insert((ln, e));
+                                Transform::Hex
+                            }
+                            // rulings 4 and 29 of 0.61: on cdr a known transform whose
+                            // parameters do not parse is `bad-directive` after the file
+                            Err(e) if on_cdr && !e.msg.starts_with("unknown-transform:") => {
+                                cdr_lines.transform_error(ln, e);
                                 Transform::Hex
                             }
                             Err(e) => return Err(e),
@@ -3184,14 +3211,21 @@ impl Pack {
                         with: None,
                         until: None,
                         stop: None,
-                        code: CodeSeq::of(&toks[3]),
+                        // on cdr the transform may be left out: `opts` holds an empty token there
+                        code: CodeSeq::of(&opts[3]),
                         unlisted: false,
                         null: false,
                         implicit: false,
                         range: None,
                     };
-                    // options after the transform, in any order (engine-spec v0.6)
-                    field_options(&mut f, &toks, ln, true)?;
+                    // options after the transform, in any order (engine-spec v0.6);
+                    // on cdr their fit is checked after the file (ruling 13 of 0.61)
+                    if on_cdr {
+                        field_options_at(&mut f, &opts, ln, true, false)?;
+                        cdr_lines.field(ln, explicit, &opts);
+                    } else {
+                        field_options(&mut f, &toks, ln, true)?;
+                    }
                     match (open.last_mut(), kinds.last_mut()) {
                         (Some(g), _) => g.fields.push(f),
                         (None, Some(k)) => k.fields.push(f),
@@ -3263,6 +3297,13 @@ impl Pack {
                 _ => Err(e),
             };
         }
+        // engine-spec v0.61: the cdr directives, types, transforms, `when <n>`,
+        // `const <type> <value>` and groups, before the checks every wire shares
+        let cdr_conf = match (wire, cdr_lines.first_line()) {
+            (Wire::Cdr, _) => cdr::check_pack(&cdr_lines, &mut fields, &mut whens, &mut consts, &mut groups, &mut kinds)?,
+            (_, Some(ln)) => return bad(ln, "`cdr` and `representation` are valid only on the cdr wire"),
+            _ => cdr::CdrConf::default(),
+        };
         // engine-spec v0.17: gate blocks, on the fixed `bits` layout only
         // (those of group items are resolved with the rest of each body below)
         for g in gates.iter_mut() {
@@ -3536,6 +3577,7 @@ impl Pack {
             text: text_conf,
             tlv: tlv_conf,
             cbor: cbor_conf,
+            cdr: cdr_conf,
             armor,
             gates,
             elements,
@@ -3546,7 +3588,7 @@ impl Pack {
     }
 
     /// The lines in force when `kind` is selected (None: a pack without kinds).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn sel<'a>(&'a self, kind: Option<&'a KindDef>) -> Sel<'a> {
         let mut fields: Vec<&FieldDef> = self.fields.iter().collect();
         let mut whens: Vec<&WhenDef> = self.whens.iter().collect();
@@ -3573,7 +3615,7 @@ impl Pack {
     /// Decode-side kind selection: `holds` says whether a `when` matches the
     /// wire. `root` is the document's root element (xml): a kind is considered
     /// only when its root, or the pack's, has that name.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn select_decode<'a>(&'a self, root: Option<&str>, holds: impl Fn(&WhenDef) -> bool) -> Result<Sel<'a>, Error> {
         if self.kinds.is_empty() {
             return Ok(self.sel(None));
@@ -3596,7 +3638,7 @@ impl Pack {
 
     /// Encode-side kind selection: the entity's own kind for this format, else
     /// the first kind whose `requires` keys are all present.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn select_encode<'a>(&'a self, ent: &Entity) -> Result<Sel<'a>, Error> {
         if self.kinds.is_empty() {
             return Ok(self.sel(None));
@@ -3631,7 +3673,7 @@ impl Pack {
     /// Decode: the value a transform yielded, on its way to the model. A
     /// `via` table (engine-spec v0.6), else the pack-wide typemap for `type`
     /// (every wire: ruling 18 of 0.5).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn to_model(&self, f: &FieldDef, v: Value) -> Result<Value, Error> {
         if let Some(t) = &f.via {
             let native_ty = f.transform.value_type();
@@ -3652,7 +3694,7 @@ impl Pack {
 
     /// Is `v` a part with no entry in the table of an `unlisted` line? The
     /// line then counts as one whose place is absent (engine-spec v0.64).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn unlisted(&self, f: &FieldDef, v: &Value) -> bool {
         let (table, text) = match (&f.via, v) {
             (Some(t), Value::Str(s)) if f.unlisted => (t, s),
@@ -3662,7 +3704,7 @@ impl Pack {
     }
 
     /// Decode: the pack-wide typemap, applied to the key `type`.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn typemap_in(&self, f: &FieldDef, v: Value) -> Value {
         if f.model_key == "type" {
             if let Value::Str(code) = &v {
@@ -3690,7 +3732,7 @@ impl Pack {
     }
 
     /// Encode: a model value on its way to the transform (the reverse of `to_model`).
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn to_wire(&self, f: &FieldDef, v: &Value) -> Result<Value, Error> {
         // the typemap, then the table (ruling 6 of 0.6)
         let mapped = match v {
@@ -3871,7 +3913,7 @@ impl Pack {
     }
 }
 
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn transform_encode_err(p: &Pack, f: &FieldDef, e: Error) -> Error {
     Error {
         msg: format!("transform-encode: format `{}`: `{}` at `{}`: {}", p.format, f.model_key, f.locator, e.msg),
@@ -3889,7 +3931,7 @@ fn read_as(ty: KeyType, text: &str) -> Option<Value> {
 }
 
 /// Table text in the canonical form a value of that type is compared in.
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 fn canon_text(ty: KeyType, text: &str) -> String {
     match ty {
         KeyType::Str => text.to_string(),
@@ -4014,7 +4056,7 @@ pub(crate) mod limit {
         }
     }
 
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn over(format: &str, list: &str, max: u64) -> String {
         format!(
             "malformed-wire: format `{}`: list `{}` would take the decode beyond its limit of {} list items",
@@ -4024,7 +4066,7 @@ pub(crate) mod limit {
 
     /// Hold `n` more items: past the limit is `malformed-wire` (7a, 7f).
     /// Inside a group whose items are not counted (engine-spec v0.34) nothing is held.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     pub fn take(format: &str, list: &str, n: u64) -> Result<(), Error> {
         if SUSPEND.with(|c| c.get()) > 0 {
             return Ok(());
@@ -4080,7 +4122,7 @@ pub(crate) mod limit {
 /// with a failed line and no value fails the decode (ruling 9 of 0.1.1). A line
 /// whose transform succeeds and whose table refuses the value fails the decode
 /// whatever the other lines of the key do (ruling 4 of 0.6).
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 #[derive(Clone)]
 struct Decoded {
     ent: Entity,
@@ -4094,9 +4136,9 @@ struct Decoded {
     /// table refuses the value is still an error (ruling 23)
     inner_keys: Vec<String>,
 }
-#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+#[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
 impl Decoded {
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn new() -> Decoded {
         Decoded { ent: Entity::default(), soft: Vec::new(), hard: Vec::new(), hard_keys: Vec::new(), inner_keys: Vec::new() }
     }
@@ -4112,12 +4154,12 @@ impl Decoded {
             limit::release(old.len() as u64 + old.iter().map(|i| limit::items_of(&i.lists)).sum::<u64>());
         }
     }
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn has(&self, f: &FieldDef) -> bool {
         self.ent.fields.contains_key(&f.model_key)
     }
     /// One line whose locator is present: the transform's result, through the table.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn put(&mut self, p: &Pack, f: &FieldDef, v: Result<Value, Error>) {
         // a line whose transform succeeds and whose table fails is never
         // forgiven, whichever line of the key came first (ruling 10 of 0.7);
@@ -4163,13 +4205,13 @@ impl Decoded {
         self.hard.push((String::new(), true, format!("`const` at `{}`: {}", c.locator, why)));
     }
     /// The entity so far and every failure that stands.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn close(self) -> (Entity, Vec<String>) {
         let (ent, failed) = self.close_marked();
         (ent, failed.into_iter().map(|(_, m)| m).collect())
     }
     /// `close`, each failure with whether a table refused the value.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn close_marked(self) -> (Entity, Vec<(bool, String)>) {
         let ent = self.ent;
         let mut failed: Vec<(bool, String)> =
@@ -4178,7 +4220,7 @@ impl Decoded {
         (ent, failed)
     }
     /// Take the decoded items of a list: a failed item field fails the decode.
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "cbor", feature = "cdr"))]
     fn put_list(&mut self, list: &str, items: Vec<Decoded>) {
         let mut out = Vec::new();
         for (i, item) in items.into_iter().enumerate() {
@@ -4245,7 +4287,7 @@ impl Decoded {
         }
         Ok(ent)
     }
-    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn finish(self, p: &Pack, sel: &Sel) -> Result<Entity, Error> {
         let (mut ent, failed) = self.close();
         if !failed.is_empty() {
@@ -4267,6 +4309,10 @@ fn fixed_bits_len(wire: Wire, f: &FieldDef) -> Option<u32> {
 /// Load checks a `field` line owes its wire (engine-spec v0.5).
 fn check_field_for_wire(wire: Wire, f: &FieldDef, in_group: bool) -> Result<(), Error> {
     let t = &f.transform;
+    // cdr: checked against its types table (engine-spec v0.61)
+    if wire == Wire::Cdr {
+        return Ok(());
+    }
     if (f.swap || f.trim) && wire != Wire::Bits {
         return bad(f.line, "`swap` and `trim` are valid only on a bits wire");
     }
@@ -4363,7 +4409,7 @@ fn check_field_for_wire(wire: Wire, f: &FieldDef, in_group: bool) -> Result<(), 
         Wire::Bits => t.is_bits(),
         Wire::Protobuf => t.is_protobuf(),
         // text and tlv: checked above, against their own tables
-        Wire::Json | Wire::Text | Wire::Tlv => true,
+        Wire::Json | Wire::Text | Wire::Tlv | Wire::Cdr => true,
         Wire::Cbor => cbor::valid_transform(t),
     };
     if !valid {
@@ -4480,6 +4526,8 @@ fn check_group_for_wire(wire: Wire, g: &GroupDef) -> Result<(), Error> {
         Wire::Tlv => return bad(g.line, "`group` is not valid on the tlv wire in 0.13"),
         // engine-spec v0.28: a path, or `.` for the top item or the element
         Wire::Cbor => cbor::group_locator_ok(&g.locator),
+        // cdr: `seq` or `array:<n>`, checked with the rest of 0.61
+        Wire::Cdr => true,
         Wire::Xml => names('/') && !g.locator.contains('@') && !g.locator.contains('#'),
         Wire::Json => names('.'),
         // engine-spec v0.10: `group <list> <i> item <n>`
@@ -4584,7 +4632,7 @@ fn check_scope(
         Wire::Xml => Some('/'),
         Wire::Json | Wire::GeoJson | Wire::Protobuf => Some('.'),
         // cbor: the group paths are checked with the other checks of 0.28
-        Wire::Bits | Wire::Text | Wire::Tlv | Wire::Cbor => None,
+        Wire::Bits | Wire::Text | Wire::Tlv | Wire::Cbor | Wire::Cdr => None,
     };
     if let Some(sep) = sep {
         // group path -> the first group of the scope with that path
@@ -4750,6 +4798,8 @@ fn resolve_when(wire: Wire, w: &mut WhenDef, in_group: bool, list: bool) -> Resu
         }
         Wire::Tlv => tlv::resolve_when(w)?,
         Wire::Cbor => cbor::resolve_when(w)?,
+        // cdr: `when <n>` and `const <type> <value>`, checked with the rest of 0.61
+        Wire::Cdr => {}
         Wire::Text => {
             text::check_when_locator(w)?;
             if w.value == "present" {
@@ -5359,6 +5409,8 @@ impl Engine {
             Wire::Tlv => tlv::decode_in(p, lay, bytes),
             #[cfg(feature = "cbor")]
             Wire::Cbor => cbor::decode(p, bytes),
+            #[cfg(feature = "cdr")]
+            Wire::Cdr => cdr::decode(p, bytes),
             #[allow(unreachable_patterns)]
             w => {
                 let _ = bytes;
@@ -5403,6 +5455,8 @@ impl Engine {
             Wire::Tlv => tlv::encode_in(p, lay, ent),
             #[cfg(feature = "cbor")]
             Wire::Cbor => cbor::encode(p, ent),
+            #[cfg(feature = "cdr")]
+            Wire::Cdr => cdr::encode(p, ent),
             #[allow(unreachable_patterns)]
             w => {
                 let _ = ent;
@@ -5522,7 +5576,7 @@ impl Engine {
                 }
             }));
         }
-        #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor"))]
+        #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
         {
             if p.kinds.is_empty() {
                 return None;
@@ -9307,6 +9361,8 @@ pub mod bits {
 pub mod armor;
 #[cfg_attr(not(feature = "cbor"), allow(dead_code))]
 pub mod cbor;
+#[cfg_attr(not(feature = "cdr"), allow(dead_code))]
+pub mod cdr;
 pub mod seq;
 pub mod text;
 pub mod tlv;
@@ -10035,6 +10091,11 @@ const PACK_DIRECTIVES: &[(&str, usize, usize)] = &[
     // `layout sequential` stand before; where it stands, and the second
     // argument, are checked after the file
     ("inner", 1, 2),
+    // the cdr wire (engine-spec v0.61, ruling 10): one argument each, a line
+    // check; they may stand before the `wire` line, and the rest is checked
+    // after the file
+    ("cdr", 1, 1),
+    ("representation", 1, 1),
 ];
 
 /// The lines that stand after the `wire` line (ruling 5b of 0.11).
@@ -10086,6 +10147,8 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
         // of `as`, on any pack, is checked after the file (ruling 16)
         // engine-spec v0.33: `when <len> <values> at <n> [as <key>]`, likewise
         let most = if name == "when" && toks.len() > 3 && (toks[3] == "as" || toks[3] == "at") { usize::MAX } else { most };
+        // cdr (engine-spec v0.61): the transform of a field line may be left out
+        let least = if name == "field" && wire == Some(Wire::Cdr) { 2 } else { least };
         if n < least || n > most {
             let takes = match (least, most) {
                 (l, m) if l == m => l.to_string(),
@@ -10145,13 +10208,21 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                 sequential = true;
             }
             "field" => {
+                // cdr (engine-spec v0.61): `field <model-key> <type> [<transform>] [options]`
+                let explicit = wire != Some(Wire::Cdr) || (toks.len() > 3 && !cdr::is_option(&toks[3]));
+                let opts = cdr::options_from(&toks, explicit);
+                let toks = &opts;
                 // ruling 8 of 0.13: on tlv a transform that does not parse is
                 // `bad-directive`, checked after the file is read
-                let transform = match Transform::parse(&toks[3]) {
+                let parsed = if explicit { Transform::parse(&toks[3]) } else { Ok(Transform::Int) };
+                let transform = match parsed {
                     Err(_) if wire == Some(Wire::Tlv) => Transform::Hex,
                     // rulings 25 and 34 of 0.28: on cbor the whole transform
                     // check, parameters included, is after the file
                     Err(_) if wire == Some(Wire::Cbor) => Transform::CborText,
+                    // rulings 4 and 29 of 0.61: on cdr only an unknown name is a
+                    // line check; the parameters are checked after the file
+                    Err(e) if wire == Some(Wire::Cdr) && !e.msg.starts_with("unknown-transform:") => Transform::Hex,
                     t => t.map_err(|e| Error { msg: e.msg.replacen(": ", &format!(": line {}: ", ln), 1) })?,
                 };
                 // the locator form is step 8, after the transform (5b of 0.11)
@@ -10180,7 +10251,7 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                     implicit: false,
                     range: None,
                 };
-                field_options_at(&mut f, &toks, ln, true, false)?;
+                field_options_at(&mut f, toks, ln, true, false)?;
                 if let Some(w) = wire {
                     let bits_len = match (w, sequential) {
                         (Wire::Bits, true) => toks[2].parse::<u32>().ok(),
@@ -10188,9 +10259,9 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                         _ => None,
                     };
                     let decided = w != Wire::Bits || bits_len.map_or(false, |len| len <= 64);
-                    // text (ruling 16 of 0.10), tlv (ruling 10 of 0.13) and
-                    // cbor (0.28): `absent` does not fit the wire, checked after the file
-                    if decided && !matches!(w, Wire::Text | Wire::Tlv | Wire::Cbor) {
+                    // text (ruling 16 of 0.10), tlv (ruling 10 of 0.13), cbor (0.28)
+                    // and cdr (0.61): `absent` does not fit the wire, checked after the file
+                    if decided && !matches!(w, Wire::Text | Wire::Tlv | Wire::Cbor | Wire::Cdr) {
                         resolve_absent(w, &mut f, bits_len)?;
                     }
                 }
@@ -10318,7 +10389,8 @@ fn check_locator(wire: Option<Wire>, sequential: bool, loc: &str, ln: usize) -> 
         }
         // tlv (engine-spec v0.13): a path is checked after the file is read,
         // and its errors are `bad-directive`
-        Some(Wire::Text) | Some(Wire::Tlv) | None => {}
+        // cdr (engine-spec v0.61): the type is checked after the file is read
+        Some(Wire::Text) | Some(Wire::Tlv) | Some(Wire::Cdr) | None => {}
     }
     Ok(())
 }

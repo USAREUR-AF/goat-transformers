@@ -451,6 +451,9 @@ struct Parser<'a> {
     /// engine-spec v0.46: `charset` lines
     charsets: crate::charset::CharsetLines,
     uper_line: Option<usize>,
+    /// the first `cdr` or `representation` line (engine-spec v0.61): a line
+    /// of another wire, refused after the file (ruling 10)
+    cdr_line: Option<usize>,
     to_cot: BTreeMap<String, String>,
     from_cot: BTreeMap<String, String>,
 }
@@ -505,9 +508,11 @@ fn value_of(text: &str, len: u32, ln: usize) -> Result<u64, Error> {
     Ok(v)
 }
 
-const HEADER: [&str; 19] = [
+const HEADER: [&str; 21] = [
     "format", "version", "wire", "layout", "bit_order", "distribution", "source", "uses", "map", "typemap", "word_bytes", "root",
     "delimiter", "start", "checksum", "armor", "encoding", "framing", "charset",
+    // the cdr wire (engine-spec v0.61): a line of another wire here
+    "cdr", "representation",
 ];
 
 impl<'a> Parser<'a> {
@@ -636,6 +641,8 @@ impl<'a> Parser<'a> {
                         self.framing(toks, ln, !out.kinds.is_empty());
                     } else if d == "charset" {
                         self.charsets.record(toks, ln, !out.kinds.is_empty());
+                    } else if d == "cdr" || d == "representation" {
+                        self.cdr_line.get_or_insert(ln);
                     } else {
                         self.header(ln, toks)?;
                     }
@@ -2111,6 +2118,7 @@ pub fn parse(text: &str) -> Result<Pack, Error> {
         encoding: Default::default(),
         charsets: Default::default(),
         uper_line: None,
+        cdr_line: None,
         to_cot: BTreeMap::new(),
         from_cot: BTreeMap::new(),
     };
@@ -2164,6 +2172,10 @@ pub fn parse(text: &str) -> Result<Pack, Error> {
         return Err(e);
     }
     check_as(&body)?;
+    // engine-spec v0.61, ruling 10: `cdr` and `representation` on another wire
+    if let Some(ln) = p.cdr_line {
+        return bad(ln, "`cdr` and `representation` are valid only on the cdr wire");
+    }
     // engine-spec v0.56: `null` (json, geojson) and `implicit` (protobuf) do
     // not fit the bits wire, a check made after the file (ruling 10 of 0.10)
     let mut wire_opt: Option<usize> = None;
@@ -2249,6 +2261,7 @@ pub fn parse(text: &str) -> Result<Pack, Error> {
         text: crate::text::TextConf::default(),
         tlv: crate::tlv::TlvConf::default(),
         cbor: crate::cbor::CborConf::default(),
+        cdr: crate::cdr::CdrConf::default(),
         armor,
         gates: Vec::new(),
         elements: Vec::new(),

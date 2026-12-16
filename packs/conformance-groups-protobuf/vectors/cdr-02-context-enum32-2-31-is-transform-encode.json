@@ -1,0 +1,12 @@
+{
+  "name": "cdr-02-context-enum32-2-31-is-transform-encode",
+  "from": "conformance-groups-protobuf",
+  "to": "conformance-cdr",
+  "input": "0a0275313d0000c03f3d000080be",
+  "expect_error": "transform-encode",
+  "context": {
+    "probe.c1": "2147483648"
+  },
+  "source": "constructed",
+  "reference": "0.61 ruling 7: enum32 is signed; 2^31 is outside it"
+}

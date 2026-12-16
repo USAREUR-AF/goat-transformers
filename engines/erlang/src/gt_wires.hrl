@@ -46,11 +46,16 @@
 -else.
 -define(W_CBOR, true).
 -endif.
+-ifdef(no_wire_cdr).
+-define(W_CDR, false).
+-else.
+-define(W_CDR, true).
+-endif.
 
 %% Every wire in the build.
 -define(W_ALL, (?W_XML andalso ?W_GEOJSON andalso ?W_JSON andalso ?W_BITS
                 andalso ?W_PROTOBUF andalso ?W_TEXT andalso ?W_TLV
-                andalso ?W_CBOR)).
+                andalso ?W_CBOR andalso ?W_CDR)).
 
 -define(ABSENT(Wire), erlang:error({wire_not_in_build, Wire})).
 
@@ -100,6 +105,11 @@
 -define(CBOR(E), E).
 -else.
 -define(CBOR(E), ?ABSENT(cbor)).
+-endif.
+-if(?W_CDR).
+-define(CDR(E), E).
+-else.
+-define(CDR(E), ?ABSENT(cdr)).
 -endif.
 
 %% A dispatch clause of a wire left out keeps its head; its variables are

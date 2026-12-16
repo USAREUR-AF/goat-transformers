@@ -5,7 +5,7 @@
     python3 -I engines/python/reduced-build-check.py
     python3 -I engines/python/reduced-build-check.py --wires geojson   # another set
 
-1. Builds the engine twice with `build.py`: with all eight wires, and with
+1. Builds the engine twice with `build.py`: with all nine wires, and with
    `xml`, `json` and `geojson` only.
 2. In the reduced build (a fresh interpreter whose package is the reduced
    copy): the codec modules of the other wires are absent; every conversion
@@ -13,8 +13,9 @@
    pack on the three wires and every model module loaded; every load vector whose packs name only
    those wires (or no wire of the specification) gives the result it gives in
    a full build; one pack on `bits` (and one sequential `bits` pack), one on
-   `protobuf`, one on `text`, one on `tlv` and one on `cbor` are each `unknown-wire` with a
-   message that names the wire and says this build does not have it; a `wire`
+   `protobuf`, one on `text`, one on `tlv`, one on `cbor` and `conformance-cdr` on
+   `cdr` are each `unknown-wire` with a message that names the wire and says
+   this build does not have it; a `wire`
    value that is no wire is still `unknown-wire`, without that text.
 3. `model_keys` of every pack on the three wires, and the capability report of
    every pair a vector converts, are the same in both builds (ruling 1e).
@@ -33,9 +34,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 PACKS = os.path.join(ROOT, "packs")
 LOAD_VECTORS = os.path.join(PACKS, "conformance", "load-vectors")
-ALL = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor")
+ALL = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr")
 REDUCED = ("xml", "geojson", "json")  # the set "What pins it" names; `--wires` checks another
 OTHERS = tuple(w for w in ALL if w not in REDUCED)
+# The pack loaded for a wire the build lacks, where one is named; otherwise
+# the first pack on the wire in directory order.
+NAMED = {"cdr": "conformance-cdr"}  # ruling 30 of 0.61
 
 
 def _set_wires(wires):
@@ -182,7 +186,8 @@ def worker(src, mode, out_path, wires):
     # one pack on each wire the build lacks: unknown-wire, naming the wire
     chosen = []
     for w in OTHERS:
-        first = next((p for p in packs if p[2] == w), None)
+        first = next((p for p in packs if p[2] == w and p[0] == NAMED.get(w)), None) \
+            or next((p for p in packs if p[2] == w), None)
         if first is None:
             fail("no pack on %s to load" % w)
             continue

@@ -1515,10 +1515,10 @@ std::string bytes_to_hex(const std::string& data) {
 
 #endif  // GT_WIRE_HEX
 
-#if GT_WIRE_BITS || GT_WIRE_TLV || GT_WIRE_CBOR
+#if GT_WIRE_BITS || GT_WIRE_TLV || GT_WIRE_CBOR || GT_WIRE_CDR
 // UTF-8 and hex text of an item's value: the `utf8` and `hex` transforms of
-// tlv (0.13), of a UPER `octets` locator of bits (0.19), and a text string of
-// cbor (0.28).
+// tlv (0.13), of a UPER `octets` locator of bits (0.19), a text string of
+// cbor (0.28), and a string of cdr (0.61).
 bool utf8_is_valid(const std::string& s) {
     std::size_t i = 0;
     while (i < s.size()) {
@@ -1564,7 +1564,7 @@ bool hex_text_bytes(const std::string& s, std::string& out) {
     }
     return true;
 }
-#endif  // GT_WIRE_BITS || GT_WIRE_TLV || GT_WIRE_CBOR
+#endif  // GT_WIRE_BITS || GT_WIRE_TLV || GT_WIRE_CBOR || GT_WIRE_CDR
 
 #if GT_WIRE_XML || GT_WIRE_GEOJSON
 namespace {
@@ -2984,6 +2984,7 @@ std::shared_ptr<const PackPlan> build_plan(const Pack& p) {
         case Wire::Text:  // locators parsed when the pack was read (parse_text_locators)
         case Wire::Tlv:   // likewise (check_tlv_pack)
         case Wire::Cbor:  // paths checked when the pack was read (check_cbor_pack)
+        case Wire::Cdr:   // a field's place is its position (check_cdr_pack)
             break;
     }
     return plan;

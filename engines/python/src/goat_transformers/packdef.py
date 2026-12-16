@@ -28,8 +28,11 @@ if "tlv" in BUILD_WIRES:
     from . import wire_tlv
 if "cbor" in BUILD_WIRES:
     from . import wire_cbor
+if "cdr" in BUILD_WIRES:
+    from . import wire_cdr
 
-WIRES = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor")  # the wires of the specification
+# the wires of the specification (`cdr`: 0.61)
+WIRES = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr")
 # The checksum names of `checksum <name> <tag>` (0.13 and 0.27). The line
 # check reads them on every wire (ruling 2 of 0.27), so they live here and not
 # only in `wire_tlv`, which a build without the tlv wire leaves out (0.24).
@@ -53,6 +56,7 @@ PACK_DIRECTIVES = frozenset((
     "framing",  # sequential layouts (0.92)
     "inner",  # sequential layouts (0.34): a message of another pack
     "charset",  # 0.46
+    "cdr", "representation",  # the `cdr` wire (0.61, ruling 10); they may stand before `wire`
 ))
 # The lines that stand after the `wire` line (5b): before it, `missing-wire`.
 NEEDS_WIRE = frozenset((
@@ -63,7 +67,7 @@ NEEDS_WIRE = frozenset((
 # The number of arguments of each directive: (at least, at most or None). 5e
 # names the directives of exactly one argument.
 _ONE_ARG = ("format", "version", "distribution", "source", "uses", "wire", "root", "kind", "word_bytes",
-            "bit_order", "layout", "pad", "align", "delimiter", "start")
+            "bit_order", "layout", "pad", "align", "delimiter", "start", "cdr", "representation")
 ARG_COUNTS = dict({kw: (1, 1) for kw in _ONE_ARG}, **{
     "when": (2, 2), "const": (2, 2), "default": (2, 2), "map": (3, 3), "typemap": (2, 2), "presence": (2, 2),
     "end": (0, 0), "opt": (0, 0), "chain": (0, 0), "fx": (0, 0),
@@ -518,6 +522,7 @@ class Pack:
     tlv_checksum_alg: str = None  # tlv: `sum16` (0.13) or `crc32` (0.27)
     cbor_tag: int = None       # cbor: the tag `tag <n>` encloses the message in (0.28)
     cbor_top: str = "map"      # cbor: the type of the top item the paths decide, "map" or "array"
+    cdr: object = None         # cdr: the wire_cdr.CdrSpec of the pack (0.61)
     armor: str = "hex"         # bits: `hex` or `sixbit` (0.14)
     gates: list = dc_field(default_factory=list)     # the common gate blocks, at any depth, in line order (0.17)
     uper: bool = False         # bits, sequential: `encoding uper` (0.19)
@@ -2097,9 +2102,13 @@ def parse_pack_text(text, *, source="pack.def"):
     line order (`bad-directive`), the load-time `missing-root`, the missing
     `word_bytes`; then `missing-distribution`, `missing-source`. The checks
     against the loaded modules and `duplicate-format` are `Engine.add`'s."""
-    # A build without `bits` does not have the sequential parser; the pack is
-    # read below, where its `wire` line is `unknown-wire` (spec 0.24, ruling 1c).
-    if "bits" in BUILD_WIRES and _find_wire(text) == "bits" and _find_wire(text, "layout") == "sequential":
+    # A build without `bits` does not have the sequential parser, nor one
+    # without `cdr` the parser of `cdr` (0.61); the pack is read below, where
+    # its `wire` line is `unknown-wire` (spec 0.24, ruling 1c; ruling 30 of 0.61).
+    first_wire = _find_wire(text)
+    if "cdr" in BUILD_WIRES and first_wire == "cdr":
+        return wire_cdr.parse_cdr_pack_text(text, source=source)
+    if "bits" in BUILD_WIRES and first_wire == "bits" and _find_wire(text, "layout") == "sequential":
         from .seqdef import parse_seq_pack_text
         return parse_seq_pack_text(text, source=source)
     seen = {}            # the header values: `format`, `version`, `wire`, `distribution`
@@ -2398,6 +2407,9 @@ def parse_pack_text(text, *, source="pack.def"):
             elif kw == "uses":
                 if args[0] not in uses:
                     uses.append(args[0])
+            elif kw == "cdr" or kw == "representation":  # ruling 10 of 0.61
+                raise _Deferred(BadDirective("%r is a directive of the cdr wire, at %s" % (kw, where), format=fmt,
+                                             locator=kw))
             else:
                 typemap.append((lineno, args))
         except _Deferred as d:

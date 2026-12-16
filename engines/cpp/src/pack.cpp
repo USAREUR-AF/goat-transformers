@@ -172,6 +172,7 @@ const char* wire_name(Wire w) {
         case Wire::Text: return "text";
         case Wire::Tlv: return "tlv";
         case Wire::Cbor: return "cbor";
+        case Wire::Cdr: return "cdr";
     }
     return "?";
 }
@@ -186,13 +187,14 @@ bool wire_built(Wire w) {
         case Wire::Text: return GT_WIRE_TEXT;
         case Wire::Tlv: return GT_WIRE_TLV;
         case Wire::Cbor: return GT_WIRE_CBOR;
+        case Wire::Cdr: return GT_WIRE_CDR;
     }
     return false;
 }
 
 namespace {
 constexpr Wire kAllWires[] = {Wire::Xml, Wire::GeoJson, Wire::Json, Wire::Bits, Wire::Protobuf, Wire::Text, Wire::Tlv,
-                             Wire::Cbor};
+                             Wire::Cbor, Wire::Cdr};
 }  // namespace
 
 std::vector<std::string> built_wires() {
@@ -547,7 +549,8 @@ void check_parts(Pack& p) {
 
 void resolve_when(const Pack& p, WhenLine& w, const std::string& word) {
     if (w.part) return;  // v0.64: settled by check_parts
-    if (p.wire == Wire::Tlv || p.wire == Wire::Cbor) return;  // checked by detail::check_tlv_pack, check_cbor_pack
+    if (p.wire == Wire::Tlv || p.wire == Wire::Cbor || p.wire == Wire::Cdr)
+        return;  // checked by detail::check_tlv_pack, check_cbor_pack, check_cdr_pack
     const std::string where = p.source + ":" + std::to_string(w.line);
     if (p.wire == Wire::Bits) {
         detail::BitsLocator loc;
@@ -1010,7 +1013,8 @@ Wire locator_wire(const Pack& p, bool in_group) {
 bool scalar_item_wire(Wire w) { return w == Wire::Json || w == Wire::GeoJson || w == Wire::Protobuf; }
 
 void check_field(const Pack& p, const FieldLine& f, bool in_group) {
-    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor) return;  // checked by detail::check_text_pack
+    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor || p.wire == Wire::Cdr)
+        return;  // checked by detail::check_text_pack, check_cbor_pack, check_cdr_pack
     const bool is_bits = detail::transform_is_bits(f.transform);
     const bool is_pb = detail::transform_is_protobuf(f.transform);
     bool matches;
@@ -1029,7 +1033,8 @@ void check_field(const Pack& p, const FieldLine& f, bool in_group) {
 }
 
 void check_when(const Pack& p, const WhenLine& w, bool in_group) {
-    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor) return;  // checked by detail::check_text_pack, check_tlv_pack
+    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor || p.wire == Wire::Cdr)
+        return;  // checked by detail::check_text_pack, check_tlv_pack, check_cbor_pack, check_cdr_pack
     // `.` is the item itself: outside a group it is bad-directive, as earlier
     // versions state, not bad-locator (0.11 ruling 5a).
     if (w.locator == "." && scalar_item_wire(p.wire))
@@ -1055,7 +1060,8 @@ void check_when(const Pack& p, const WhenLine& w, bool in_group) {
 }
 
 void check_group_locators(const Pack& p, const GroupLine& g, bool in_group) {
-    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor) return;  // checked by detail::parse_text_locators
+    if (p.wire == Wire::Text || p.wire == Wire::Tlv || p.wire == Wire::Cbor || p.wire == Wire::Cdr)
+        return;  // checked by detail::parse_text_locators, check_cbor_pack, check_cdr_pack
     const Wire wire = locator_wire(p, in_group);
     bool ok = false;
     switch (wire) {
@@ -1079,7 +1085,8 @@ void check_group_locators(const Pack& p, const GroupLine& g, bool in_group) {
         case Wire::Protobuf: ok = detail::valid_locator(wire, g.locator); break;
         case Wire::Text:
         case Wire::Tlv:
-        case Wire::Cbor: ok = true; break;
+        case Wire::Cbor:
+        case Wire::Cdr: ok = true; break;
     }
     // A group whose locator is not one of its wire is a bad group line (0.21
     // ruling 8: `rest` is not a protobuf path).
@@ -1257,6 +1264,12 @@ Pack parse_pack(const std::string& text, const std::string& source) {
     // after the file is read (0.17 ruling 13).
     std::string gate_error, gate_error_locator;
     std::size_t first_element_line = 0;  // v0.18
+    // v0.61: `cdr` and `representation`, checked after the file (rulings 10 and 22).
+    std::size_t cdr_line = 0, representation_line = 0;
+    std::string cdr_error;
+    // A cdr field line whose transform token did not parse (ruling 29), or whose
+    // type is not one of the table, raised after the file.
+    std::string cdr_field_error, cdr_field_locator;
     auto cur_gate = [&]() -> int {
         return !gate_open.empty() && gate_open.back().second == open.size() ? gate_open.back().first : -1;
     };
@@ -1550,6 +1563,27 @@ Pack parse_pack(const std::string& text, const std::string& source) {
                 uper_line = lineno;
                 uper_kw = kw;
             }
+        } else if (kw == "cdr" || kw == "representation") {
+            // v0.61: one argument (a line check); the rest after the file.
+            arity(1);
+            auto defer = [&](const std::string& why) {
+                if (cdr_error.empty()) cdr_error = where + ": " + why;
+            };
+            const std::string& v = t[1];
+            if (kw == "cdr") {
+                if (cdr_line != 0) defer("a second 'cdr' line");
+                else if (v != "1" && v != "2") defer("'cdr' is 1 or 2, not '" + v + "'");
+                else p.cdr_version = v[0] - '0';
+                if (cdr_line == 0) cdr_line = lineno;
+            } else {
+                bool ok = v.size() == 4;
+                for (char ch : v) ok = ok && ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'));
+                if (representation_line != 0) defer("a second 'representation' line");
+                else if (!ok) defer("'representation' is four lowercase hex digits, not '" + v + "'");
+                else p.cdr_representation = static_cast<std::uint16_t>(std::stoul(v, nullptr, 16));
+                if (representation_line == 0) representation_line = lineno;
+            }
+            if (!p.kinds.empty()) defer("'" + kw + "' after the first 'kind'");
         } else if (kw == "bit_order") {
             arity(1);
             once(have_bit_order);
@@ -1700,6 +1734,83 @@ Pack parse_pack(const std::string& text, const std::string& source) {
                 p.kinds.back().requires_keys.push_back(term.key);
                 p.kinds.back().requires_terms.push_back(std::move(term));
             }
+#if GT_WIRE_CDR  // without the cdr wire a cdr pack stops at its `wire` line (0.61 ruling 30)
+        } else if (kw == "field" && p.wire == Wire::Cdr) {
+            // v0.61: `field <model-key> <type> [<transform>] [via <table>]`. The
+            // type is kept as the locator; its checks run after the file.
+            FieldLine f;
+            f.key = t[1];
+            f.locator = t[2];
+            f.line = lineno;
+            f.cdr_type = detail::parse_cdr_type(t[2]);
+            auto defer = [&](const std::string& why) {
+                if (cdr_field_error.empty()) {
+                    cdr_field_error = where + ": " + why;
+                    cdr_field_locator = f.locator;
+                }
+            };
+            if (f.cdr_type == CdrType::None) defer("'" + t[2] + "' is not a type of wire cdr");
+            const CdrType ty = f.cdr_type;
+            const bool is_float = ty == CdrType::Float32 || ty == CdrType::Float64;
+            f.transform = ty == CdrType::String ? Transform::String
+                        : ty == CdrType::Bool   ? Transform::Bool
+                        : is_float              ? Transform::Float
+                                                : Transform::Int;
+            std::size_t k = 3;
+            if (t.size() > 3 && !detail::cdr_option_word(t[3])) {
+                std::string terr;
+                FieldLine tf_line;
+                const int tf = detail::parse_any_transform(t[3], tf_line, terr);
+                if (tf == -2)
+                    throw Error(ErrorKind::UnknownTransform, p.format, f.locator,
+                                where + ": " + terr + " for field '" + f.key + "'");
+                if (tf != 0) {
+                    defer(terr + " for field '" + f.key + "'");
+                } else if (ty != CdrType::None) {
+                    const Transform got = tf_line.transform;
+                    const bool scale = got == Transform::Uscale || got == Transform::Sscale;
+                    const bool scalable = ty == CdrType::Int8 || ty == CdrType::Uint8 || ty == CdrType::Int16 ||
+                                          ty == CdrType::Uint16 || ty == CdrType::Int32 || ty == CdrType::Uint32 ||
+                                          ty == CdrType::Int64 || ty == CdrType::Uint64 || ty == CdrType::Octet;
+                    if (scale && !scalable)
+                        defer("transform '" + t[3] + "' applies to an integer type, not " + t[2]);
+                    else if (scale && tf_line.scale_places >= 0)  // 0.55's <places>: rulings 31 and 33
+                        defer("transform '" + t[3] + "': a <places> argument is not available on wire cdr");
+                    else if (!scale && (got != f.transform || t[3].find(':') != std::string::npos))
+                        defer("transform '" + t[3] + "' is not the default of " + t[2] + " or a scale");
+                    else if (scale) {
+                        const std::size_t line_no = f.line;
+                        const std::string key = f.key, locator = f.locator;
+                        f = tf_line;
+                        f.key = key;
+                        f.locator = locator;
+                        f.line = line_no;
+                        f.cdr_type = ty;
+                    }
+                }
+                k = 4;
+            }
+            // Only `via` and `with` (ruling 13); every other option, those of 0.56
+            // and 0.64 included, is refused after the file (ruling 31).
+            for (; k < t.size(); ++k) {
+                const std::string& o = t[k];
+                if (o == "via") {
+                    f.via = t[++k];
+                } else if (o == "with") {
+                    f.with = t[++k];
+                } else {
+                    defer("option '" + o + "' is not available on wire cdr");
+                    if (o == "absent" || o == "stop") {
+                        ++k;
+                    } else if (o == "range") {
+                        FieldLine scratch;
+                        std::string why;
+                        detail::parse_output_option(t, k, scratch, why);  // past <min> <max> [wrap]
+                    }
+                }
+            }
+            cur_fields().push_back(std::move(f));
+#endif
         } else if (kw == "field") {
             if (t.size() < 4)
                 throw Error(ErrorKind::BadDirective, p.format, "",
@@ -1813,6 +1924,20 @@ Pack parse_pack(const std::string& text, const std::string& source) {
     // Line errors that need the whole file: a block left open, where a directive
     // is allowed, and what a `when` value and a bits length may be.
     if (!as_error.empty()) throw Error(ErrorKind::BadDirective, p.format, "", as_error);
+    // v0.61: the header lines and the field lines of a cdr pack, and either
+    // header line on another wire (rulings 10, 22 and 29).
+    if (have_wire && p.wire == Wire::Cdr) {
+        if (!cdr_error.empty()) throw Error(ErrorKind::BadDirective, p.format, "", cdr_error);
+        if (cdr_line == 0) throw Error(ErrorKind::BadDirective, p.format, "", source + ": wire cdr requires 'cdr'");
+        if (representation_line == 0)
+            throw Error(ErrorKind::BadDirective, p.format, "", source + ": wire cdr requires 'representation'");
+        if (!cdr_field_error.empty())
+            throw Error(ErrorKind::BadDirective, p.format, cdr_field_locator, cdr_field_error);
+    } else if (have_wire && (cdr_line != 0 || representation_line != 0)) {
+        throw Error(ErrorKind::BadDirective, p.format, "",
+                    source + ":" + std::to_string(cdr_line != 0 ? cdr_line : representation_line) +
+                        ": 'cdr' and 'representation' apply to wire cdr only");
+    }
     if (pending_transform)  // set on wire tlv (0.13 ruling 8) and cbor (0.28 ruling 25) only
         throw Error(ErrorKind::BadDirective, p.format, pending_locator,
                     pending_detail + " (on wire " + wire_name(p.wire) + ", a transform not in the wire's table)");
@@ -2032,6 +2157,9 @@ Pack parse_pack(const std::string& text, const std::string& source) {
 #endif
 #if GT_WIRE_CBOR
         if (p.wire == Wire::Cbor) detail::check_cbor_pack(p);
+#endif
+#if GT_WIRE_CDR
+        if (p.wire == Wire::Cdr) detail::check_cdr_pack(p);
 #endif
         check_fields_through_groups(p);
     }

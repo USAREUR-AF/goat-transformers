@@ -641,6 +641,9 @@ Pack parse_seq_pack(const std::string& text, const std::string& source) {
     std::size_t encoding_line = 0, uper_line = 0;
     std::string encoding_error, uper_what;
     std::size_t framing_line = 0;  // v0.92
+    // v0.61: the first `cdr` or `representation` line, refused after the file (rulings 10 and 34).
+    std::size_t cdr_header_line = 0;
+    std::string cdr_header_kw;
     // v0.30: the first syntax error of a `when ... as` line (ruling 16).
     std::string as_error;
     // v0.34: the first `inner` line, and the first one under a block other
@@ -817,6 +820,12 @@ Pack parse_seq_pack(const std::string& text, const std::string& source) {
             throw bad("'" + kw + "' applies to wire text only");
         } else if (kw == "tag" || kw == "key") {
             throw bad("'" + kw + "' applies to wire tlv only");
+        } else if (kw == "cdr" || kw == "representation") {
+            // 0.61 rulings 10 and 34: accepted as the line is read, refused after the file.
+            if (cdr_header_line == 0) {
+                cdr_header_line = lineno;
+                cdr_header_kw = kw;
+            }
         } else if (kw == "root") {
             throw bad("'root' applies to wire xml only");
         } else if (kw == "armor") {
@@ -1590,6 +1599,10 @@ Pack parse_seq_pack(const std::string& text, const std::string& source) {
     check_common_when(stack[0]);
     if (have_wire && p.wire != Wire::Bits)
         throw Error(ErrorKind::BadDirective, p.format, "", source + ": 'layout sequential' applies to wire bits only");
+    if (cdr_header_line != 0 && p.wire != Wire::Cdr)
+        throw Error(ErrorKind::BadDirective, p.format, "",
+                    source + ":" + std::to_string(cdr_header_line) + ": '" + cdr_header_kw +
+                        "' applies to wire cdr only");
     if (!armor_error.empty()) throw Error(ErrorKind::BadDirective, p.format, "", armor_error);
     if (p.armor_sixbit && p.bit_order != BitOrder::Msb)
         throw Error(ErrorKind::BadDirective, p.format, "",

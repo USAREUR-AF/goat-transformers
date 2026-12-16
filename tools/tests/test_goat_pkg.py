@@ -581,6 +581,11 @@ class WireSwitch(unittest.TestCase):
         self.assertEqual(got["zig"], "zig build cli -Dwires=xml,bits")
         self.assertIn("-DGT_WIRES=xml,bits", got["cpp"])
 
+    def test_cbor_and_cdr_are_named(self):
+        got = pkg.wire_switch("rust", {"json", "cbor", "cdr"})
+        self.assertEqual(got, "cargo build --release --no-default-features --features json,cbor,cdr")
+        self.assertEqual(pkg.wire_switch("go", {"cdr"}), "go build -tags goat_wires,goat_wire_cdr ./cmd/goat-xf")
+
     def test_every_wire_needs_no_switch(self):
         self.assertIsNone(pkg.wire_switch("rust", set(pkg.WIRES)))
 

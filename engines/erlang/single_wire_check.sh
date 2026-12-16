@@ -1,7 +1,7 @@
 #!/bin/sh
 # The single-wire check (engine-spec Version 0.24, ruling 1).
 # From the repository root:  engines/erlang/single_wire_check.sh
-#   GOAT_WIRES="tlv cbor"    only these wires (default: all eight)
+#   GOAT_WIRES="tlv cbor"    only these wires (default: all nine)
 #
 # For each wire, under engines/erlang/_build/single/ (ebin/ is left alone):
 #   - builds the engine with that wire alone and with every wire but it; a
@@ -16,7 +16,7 @@
 # The build with every wire but one is compiled and its calls checked; its
 # vectors are not run.
 #
-# The wire is tested alone on all eight, without json. The vectors are JSON,
+# The wire is tested alone on all nine, without json. The vectors are JSON,
 # and a build without json and geojson has no gt_json or gt_test, so the runner
 # is compiled on its own, with its modules renamed (gt_json to gt_sw_json,
 # gt_test to gt_sw_test): an engine module that calls gt_json in a build without
@@ -25,7 +25,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 packs=${1:-$here/../../packs}
 models=${2:-$packs/../model}
-all="xml geojson json bits protobuf text tlv cbor"
+all="xml geojson json bits protobuf text tlv cbor cdr"
 wires=${GOAT_WIRES:-$all}
 work=$here/_build/single
 

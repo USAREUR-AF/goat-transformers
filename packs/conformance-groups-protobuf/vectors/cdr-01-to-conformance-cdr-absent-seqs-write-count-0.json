@@ -1,0 +1,12 @@
+{
+  "name": "cdr-01-to-conformance-cdr-absent-seqs-write-count-0",
+  "from": "conformance-groups-protobuf",
+  "to": "conformance-cdr",
+  "input": "0a0275313d0000c03f3d000080be",
+  "expect": "000000000100000000000000000000000000000000000000000000000000000375310000fffffff9000000000007000000000000000000003fc00000be800000",
+  "context": {
+    "probe.c1": "-7"
+  },
+  "source": "constructed",
+  "reference": "0.61 ruling 6: absent seqs write a count of 0; ruling 3: when 1 1 writes probe.x = 1; Reading and writing step 3: absent keys write zero bits; enum32 -7 is fffffff9"
+}

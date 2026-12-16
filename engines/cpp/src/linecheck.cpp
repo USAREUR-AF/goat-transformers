@@ -55,7 +55,10 @@ const std::set<std::string>& pack_directives() {
                                          // v0.92, `framing self`
                                          "framing",
                                          // v0.46: what it holds and its place are checked after the file.
-                                         "charset"};
+                                         "charset",
+                                         // v0.61, the cdr wire: their values, their wire and a
+                                         // second line are checked after the file is read.
+                                         "cdr", "representation"};
     return s;
 }
 
@@ -87,7 +90,9 @@ const std::set<std::string>& one_argument() {
                                          // v0.20 ruling 39
                                          "switch", "case",
                                          // v0.28: `tag <n>` on cbor, and the `tag` of tlv (0.13)
-                                         "tag"};
+                                         "tag",
+                                         // v0.61 ruling 10
+                                         "cdr", "representation"};
     return s;
 }
 
@@ -181,6 +186,9 @@ void check_locator(const LineChecker& c, Wire wire, bool sequential, bool in_gro
             if (!cbor_path_valid(loc)) bad("not a cbor path of integer keys, text keys and [i] positions");
 #endif
             return;
+        case Wire::Cdr:
+            // 0.61: a cdr line has no locator; its type and `when <n>` are checked after the file.
+            return;
         case Wire::Text: {
 #if GT_WIRE_TEXT
             TextLocator t;
@@ -238,6 +246,49 @@ void check_group_locator(const LineChecker& c, Wire wire, bool in_group, const s
         default: return;
     }
 }
+
+#if GT_WIRE_CDR
+// v0.61: a `field` line of a cdr pack, `field <key> <type> [<transform>]
+// [options]`. 7: an unknown transform name only; a known transform and its
+// parameters are checked after the file, as on tlv and cbor (ruling 33).
+// 9: the form of the options, every field option of the language included
+// (rulings 26 and 32). Which options a cdr field may take, and the type, are
+// checked after the file (rulings 10, 13 and 31).
+void check_cdr_field_line(const LineChecker& c, const std::vector<std::string>& t) {
+    const std::string& loc = t[2];
+    std::size_t k = 3;
+    if (t.size() > 3 && !cdr_option_word(t[3])) {
+        FieldLine named;
+        std::string err;
+        if (parse_any_transform(t[3], named, err) == -2)
+            c.fail(ErrorKind::UnknownTransform, err + " for field '" + t[1] + "'", loc);
+        k = 4;
+    }
+    FieldLine f;  // the options of 0.56, for their form
+    bool via = false, with = false, absent = false, stop = false, swap = false, trim = false, optional = false,
+         unlisted = false;
+    for (; k < t.size(); ++k) {
+        const std::string& o = t[k];
+        {
+            std::string why;
+            const int r = parse_output_option(t, k, f, why);  // `null`, `implicit`, `range <min> <max> [wrap]`
+            if (r < 0) c.fail(ErrorKind::BadDirective, why, loc);
+            if (r > 0) continue;
+        }
+        bool* seen = o == "via" ? &via : o == "with" ? &with : o == "absent" ? &absent : o == "stop" ? &stop
+                   : o == "swap" ? &swap : o == "trim" ? &trim : o == "optional" ? &optional
+                   : o == "unlisted" ? &unlisted : nullptr;
+        if (!seen || *seen) c.fail(ErrorKind::BadDirective, "'" + o + "' is not a field option, or is given twice", loc);
+        *seen = true;
+        if (o == "via" || o == "with" || o == "absent" || o == "stop") {
+            if (k + 1 >= t.size() || ((o == "via" || o == "with") && t[k + 1].empty()))
+                c.fail(ErrorKind::BadDirective, "'" + o + "' takes one argument, once", loc);
+            ++k;
+        }
+    }
+}
+
+#endif  // GT_WIRE_CDR
 
 }  // namespace
 
@@ -303,6 +354,7 @@ void check_pack_lines(const std::string& text, const std::string& source) {
             // v0.13: `checksum sum16 <tag>`, v0.27 (ruling 2): `checksum crc32 <tag>`;
             // whether the wire is tlv is checked after the file.
         } else if (one_argument().count(kw)) count(nargs == 1, "exactly one argument");
+        else if (kw == "field" && wire == Wire::Cdr) count(nargs >= 2, "a key and a type");
         else if (kw == "field") count(nargs >= 3, "a key, a locator and a transform");
         // v0.30: `when <loc> <values> as ...`; whether `as` is allowed, and its
         // key, are checked after the file (ruling 16).
@@ -388,6 +440,12 @@ void check_pack_lines(const std::string& text, const std::string& source) {
             continue;
         }
         if (kw != "field") continue;
+#if GT_WIRE_CDR  // without the cdr wire a cdr pack stops at its `wire` line (0.61 ruling 30)
+        if (wire == Wire::Cdr) {
+            check_cdr_field_line(c, t);
+            continue;
+        }
+#endif
 
         // 7. the transform's name and its parameters
         FieldLine f;

@@ -741,6 +741,8 @@ class Engine:
         data = self._text(pack, data)
         if pack.seq is not None:
             return wire_seq.decode(pack, data, limit, self, discard, exact)
+        if pack.wire == "cdr":  # 0.61: lines in order, no locator; its own reader (`wire_cdr`)
+            return _CODECS["cdr"].decode(pack, data, limit)
         wire = pack.wire
         codec = _CODECS[wire]
         if wire == "geojson":
@@ -1059,6 +1061,9 @@ class Engine:
     def _encode_pack(self, pack, entity, ref):
         if pack.seq is not None:
             return wire_seq.encode(pack, entity, ref, self).encode("utf-8")
+        if pack.wire == "cdr":  # 0.61: the kind as on every wire (0.5, 0.34), then its own writer (`wire_cdr`)
+            kind = self._select_encode_kind(pack, entity, ref) if pack.kinds else None
+            return _CODECS["cdr"].encode(pack, entity, kind).encode("utf-8")
         wire = pack.wire
         codec = _CODECS[wire]
         kind = self._select_encode_kind(pack, entity, ref) if pack.kinds else None

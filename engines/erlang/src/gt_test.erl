@@ -56,11 +56,12 @@ run(PacksDir, ModelsDir) ->
     NFail = run_named_load(PacksDir, ModelsDir),
     {MPass0, MFail0} = run_malformed(Engine, PacksDir),
     {RPass, RFail} = run_ruling_cases(Engine),
+    {BPass, BFail} = run_cdr_bytes(Engine, PacksDir),
     {UPass0, UFail0} = run_unit_checks(),
     {PPass, PFail} = run_profile_checks(),
     {CostPass, CostFail} = run_cost_check(),
     {UPass, UFail} = {UPass0 + PPass + CostPass, UFail0 + PFail + CostFail},
-    {MPass, MFail} = {MPass0 + RPass, MFail0 + RFail},
+    {MPass, MFail} = {MPass0 + RPass + BPass, MFail0 + RFail + BFail},
     {KPass, KFail} = run_concurrent(PacksDir, ModelsDir),
     io:format("vectors: ~p/~p passed~n", [Pass, Pass + Fail]),
     io:format("load vectors: ~p/~p passed~n", [LPass, LPass + LFail]),
@@ -721,7 +722,7 @@ self_contained(Pack, PackFiles) ->
 %% The input of the first ?PER_PACK conversion vectors of each pack, and of
 %% every vector of the packs `conformance-malformed-*`, `conformance-tlv*`,
 %% `conformance-armor*`, `conformance-sixbit*`, `conformance-uper*` (0.19)
-%% and `conformance-cbor*` (0.28),
+%% `conformance-cbor*` (0.28) and `conformance-cdr*` (0.61),
 %% is cut short at prefixes and has
 %% single bytes replaced, and each result is converted as the vector
 %% converts. A case passes when convert returns bytes or fails with a
@@ -753,7 +754,8 @@ run_malformed(Engine, PacksDir) ->
                                      orelse lists:prefix("conformance-armor", Pack)
                                      orelse lists:prefix("conformance-sixbit", Pack)
                                      orelse lists:prefix("conformance-uper", Pack)
-                                     orelse lists:prefix("conformance-cbor", Pack) of
+                                     orelse lists:prefix("conformance-cbor", Pack)
+                                     orelse lists:prefix("conformance-cdr", Pack) of
                                  true -> malformed_vector(Engine, Pack, File, Index);
                                  false -> {0, 0}
                              end,
@@ -1350,7 +1352,7 @@ malformed_case(Engine, From, To, Input, Context) ->
 run_reduced(PacksDir, ModelsDir, Wires0) ->
     Wires = [list_to_binary(W) || W <- Wires0],
     SpecWires = [<<"xml">>, <<"geojson">>, <<"json">>, <<"bits">>, <<"protobuf">>,
-                 <<"text">>, <<"tlv">>, <<"cbor">>],
+                 <<"text">>, <<"tlv">>, <<"cbor">>, <<"cdr">>],
     Models = lists:foldl(fun({_F, Bin}, E) -> gt_engine:load_model(E, Bin) end,
                          gt_engine:new(), gt_engine:model_texts(ModelsDir)),
     {ok, Entries} = file:list_dir(PacksDir),
@@ -1500,3 +1502,69 @@ why(Other) -> io_lib:format("~tp", [Other]).
 %% Long messages are shown from a little before their first difference.
 clip(Bin) when byte_size(Bin) =< 2000 -> Bin;
 clip(Bin) -> <<(binary:part(Bin, 0, 2000))/binary, " ... (", (integer_to_binary(byte_size(Bin)))/binary, " bytes)">>.
+
+%% ---- the `cdr` wire (0.61): cases on the bytes, not the hex text ----
+%% For every vector of the packs `conformance-cdr*` whose input is hex
+%% text: the input cut at every byte length; every byte replaced by each of
+%% 00, 01, 7f, 80 and ff; and 64 inputs of a fixed pseudo-random sequence,
+%% the header of the vector's input followed by 0 to 95 random bytes. Each
+%% is converted as the vector converts, and passes as a malformed case does.
+%% A build without the cdr wire has no such pack loaded and runs no case.
+-if(?W_CDR).
+run_cdr_bytes(Engine, PacksDir) ->
+    lists:foldl(
+      fun({Pack, File}, {P, F}) ->
+              case lists:prefix("conformance-cdr", Pack) of
+                  false -> {P, F};
+                  true ->
+                      {P1, F1} = cdr_bytes_vector(Engine, Pack, File),
+                      {P + P1, F + F1}
+              end
+      end, {0, 0}, vector_files(PacksDir)).
+
+cdr_bytes_vector(Engine, Pack, File) ->
+    try
+        {ok, Bin} = file:read_file(File),
+        Obj = gt_json:parse(Bin),
+        {ok, From} = gt_json:get(Obj, <<"from">>),
+        {ok, To} = gt_json:get(Obj, <<"to">>),
+        {ok, Input} = gt_json:get(Obj, <<"input">>),
+        Packs = gt_engine:packs(Engine),
+        true = maps:is_key(From, Packs) andalso maps:is_key(To, Packs),
+        {From, To, gt_hex:hex_to_bytes(Input)}
+    of
+        {From1, To1, Bytes} ->
+            N = byte_size(Bytes),
+            Cuts = [binary:part(Bytes, 0, L) || L <- lists:seq(0, N - 1)],
+            Subs = [<<B:Pos/binary, V, A/binary>>
+                    || Pos <- lists:seq(0, N - 1), V <- [0, 1, 16#7f, 16#80, 16#ff],
+                       <<B:Pos/binary, Old, A/binary>> <- [Bytes], Old =/= V],
+            Seed = rand:seed_s(exsss, {N, 43, erlang:phash2(File)}),
+            Head = binary:part(Bytes, 0, min(4, N)),
+            {Rand, _} = lists:foldl(
+                          fun(_, {Acc, S0}) ->
+                                  {Len, S1} = rand:uniform_s(96, S0),
+                                  {Rnd, S2} = rand_bytes(Len - 1, S1, []),
+                                  {[<<Head/binary, Rnd/binary>> | Acc], S2}
+                          end, {[], Seed}, lists:seq(1, 64)),
+            Cases = Cuts ++ Subs ++ Rand,
+            Bad = [{C, Why} || C <- Cases,
+                               {error, Why} <- [malformed_case(Engine, From1, To1,
+                                                               gt_hex:bytes_to_hex(C), none)]],
+            case Bad of
+                [] -> {length(Cases), 0};
+                [{C, Why} | _] ->
+                    io:format("FAIL ~s/~s: cdr bytes ~s: ~0P~n",
+                              [Pack, filename:basename(File), gt_hex:bytes_to_hex(C), Why, 12]),
+                    {length(Cases) - length(Bad), length(Bad)}
+            end
+    catch _:_ -> {0, 0}
+    end.
+
+rand_bytes(0, S, Acc) -> {list_to_binary(Acc), S};
+rand_bytes(K, S0, Acc) ->
+    {V, S1} = rand:uniform_s(256, S0),
+    rand_bytes(K - 1, S1, [V - 1 | Acc]).
+-else.
+run_cdr_bytes(_Engine, _PacksDir) -> {0, 0}.
+-endif.
