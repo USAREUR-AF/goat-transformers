@@ -508,6 +508,8 @@ fn value_of(text: &str, len: u32, ln: usize) -> Result<u64, Error> {
 const HEADER: [&str; 19] = [
     "format", "version", "wire", "layout", "bit_order", "distribution", "source", "uses", "map", "typemap", "word_bytes", "root",
     "delimiter", "start", "checksum", "armor", "encoding", "framing", "charset",
+    // the cdr wire (engine-spec v0.43): a line of another wire here
+    "cdr", "representation",
 ];
 
 impl<'a> Parser<'a> {
@@ -2249,6 +2251,7 @@ pub fn parse(text: &str) -> Result<Pack, Error> {
         text: crate::text::TextConf::default(),
         tlv: crate::tlv::TlvConf::default(),
         cbor: crate::cbor::CborConf::default(),
+        cdr: crate::cdr::CdrConf::default(),
         armor,
         gates: Vec::new(),
         elements: Vec::new(),
