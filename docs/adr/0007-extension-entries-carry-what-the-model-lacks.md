@@ -1,0 +1,143 @@
+# ADR 0007: Extension entries carry a value the shared model lacks, typed, bounded and counted
+
+Status: Proposed (2026-12-16)
+
+Related: ADR 0006 decision 8 (the shared model widens only together with an
+output that writes the value).
+
+## Changes
+
+`model/core.def`: list `extensions` added; each item holds the keys below.
+`model/core.def`: key `ext_key` added, `string`, `-`.
+`model/core.def`: key `ext_type` added, `string`, `-` (`text`, `int`, `float`).
+`model/core.def`: key `ext_text` added, `string`, `-`.
+`model/core.def`: key `ext_int` added, `int`, `-`.
+`model/core.def`: key `ext_float` added, `float`, `-`.
+`model/core.def`: key `ext_unit` added, `string`, `-`.
+`model/core.def`: key `ext_source` added, `string`, `-`.
+`model/core.def`: key `ext_producer` added, `string`, `-`.
+`model/core.def`: version 0.3.0 → 0.4.0.
+`spec/engine-spec.md`: the pack directive `extend` and its load checks.
+`docs/extension-register.md`: new; one row per extension key.
+No key is renamed or retyped.
+
+## Context
+
+A sensor sometimes sends a value that no output can write, and a user needs
+that value on the other side of a conversion within minutes, not after a model
+change. Today the value stops at the decode. Either no module has a key for it,
+and the pack lists it under "Not carried"; or a format module holds it but no
+output pack maps that key; or the engine keeps it in `residue`, which is
+written back only when the target is the same format (spec/shared-model.md,
+Residue).
+
+Example: the `remote-id` pack decodes the operator's position from the ASTM
+F3411 System message into `rid.operator_lat` and `rid.operator_lon`
+(packs/remote-id/pack.def, lines 100-101). No other pack maps a `rid` key, so a
+Remote ID track converted to CoT arrives without the operator's position. A
+unit that must show it on a counter-UAS display can wait for `core` or `track`
+keys, which under ADR 0006 decision 8 come with the output that writes them,
+or go without.
+
+A free-text field ("notes") would carry the value, but nothing could count,
+review or bound what rides in it, and a consumer would start parsing it. The
+list must stay a short, visible path, never a second model.
+
+## Decision
+
+1. **The model gains one list, `core.extensions`, for values no output can
+   write today.** Each item is one typed entry: `ext_key` names it, `ext_type` says
+   which of `ext_text`, `ext_int` or `ext_float` holds the value (exactly one
+   is present), and `ext_unit` gives the unit where the value has one. The
+   list is in `core` because any entity can need it, not only a track.
+
+2. **Every entry names where it came from.** `ext_source` is the source
+   format, kind and locator the value was read from (`remote-id/system/0:16:32`);
+   `ext_producer` is the pack and its version that wrote the entry
+   (`remote-id@0.1.0`). The engine fills both from the `extend` line that
+   produced the entry; a pack cannot write them by hand, and a context key
+   (`--set`) cannot add an entry.
+
+3. **A pack writes an entry with one directive.** `extend <ext_key> <locator>
+   <text|int|float> [unit <unit>] [<transform>]` reads the locator like a
+   `field` line and appends one entry on decode. A `field` line of the same
+   pack may read the same locator into a module key; both are kept. On encode
+   the directive does nothing. Load checks refuse:
+   - an `ext_key` that is not `[a-z][a-z0-9_]*`, longer than 48 characters, or
+     equal to a declared model key (`extension-shadows-key`: when the model has
+     the key, the pack maps it with `field`);
+   - more than 16 `extend` lines in one pack (`extension-limit`);
+   - the same `ext_key` twice in one kind (`duplicate-key`).
+
+4. **Entries are size-bounded.** An entity holds at most 16 entries, and an
+   `ext_text` value at most 256 bytes of UTF-8. A decoded text value longer
+   than that fails the decode with `extension-too-large`: the pack is wrong,
+   and a vector or a shadow run shows it on the first message, where a cut
+   value would pass unseen.
+
+5. **No core consumer reads an entry.** Inside the library no `derive`,
+   `requires`, `when`, `via` or typemap line names an `ext_` key, and no
+   `field` line maps one; the load check is `extension-read`. An output writes
+   the list whole, as name and value pairs, only where its format has a
+   generic name/value container; the first is `cot-xml`, under
+   `detail`. Every other output drops the list, and the capability report and
+   the loss report (spec 0.30) name it. Outside the library, goat-processors
+   and the open-billie translator pass entries through and decide nothing on
+   them.
+
+6. **Usage is counted.** The open-billie translator counts every entry it
+   passes as `goat_transformers_extension_entries_total` with the labels
+   `ext_key` and `ext_producer`, so a dashboard shows which keys are in use, by
+   which pack, at what rate. The library exposes the entries; the runtime that
+   hosts it counts them.
+
+7. **Every key seen is reviewed to an end state.** `docs/extension-register.md`
+   holds one row per `ext_key`, in this repository's packs, in an overlay's,
+   or seen in the counter: the producer, the first date seen, and one outcome,
+   either "model key `<module>.<key>` (ADR NNNN)" or "declined: <reason>". A
+   check in CI fails when a pack in this repository has an `extend` line whose
+   key has no row. A key that becomes a model key moves to `field` lines in
+   the same change that adds the key, and its `extend` lines are removed.
+
+8. **The list is the urgent path, not a substitute for decision 8 of ADR
+   0006.** A value that is needed only later waits for a model key and the
+   output that writes it. A value carried in `extensions` is a request to
+   extend the model, recorded in the register.
+
+## What is built and what is not
+
+| Piece | Status |
+|---|---|
+| This decision | Written |
+| `core.extensions` and its item keys | Designed, not built |
+| `extend` directive and load checks, in the spec and the seven engines | Designed, not built |
+| CoT output of the list | Designed, not built |
+| `docs/extension-register.md` and its CI check | Designed, not built |
+| `goat_transformers_extension_entries_total` in the open-billie translator | Designed, not built |
+
+## Consumers re-measured
+
+The model files change in the implementing pull request, not in this one. That
+pull request runs each consumer's comparison (docs/consumer-proofs.md) at its
+commit and fills in this table.
+
+| Project | Library commit | Result before | Result after | Differences |
+|---|---|---|---|---|
+| open-billie | the implementing commit | to be measured | to be measured | expected none: no pack in its pin has an `extend` line |
+| open-entity-gateway | the implementing commit | to be measured | to be measured | expected none |
+| first-bite | the implementing commit | to be measured | to be measured | expected none |
+| goatstuff | the implementing commit | to be measured | to be measured | expected none |
+| octo-pod | the implementing commit | to be measured | to be measured | expected none |
+
+## Consequences
+
+- A value the model lacks reaches a CoT consumer the day a pack adds an
+  `extend` line, here or in an overlay, without a model change.
+- Every entry says which pack wrote it and from which source field, so a
+  reader of a converted track can trace the value back.
+- The register turns usage into model work: an entry in the counter with no
+  register row is a key to review.
+- Packs, engines and outputs that use no `extend` line see no change; an
+  entity with no entries has no `extensions` list.
+- A format with no name/value container cannot carry entries; it lists
+  `extensions` as dropped.
