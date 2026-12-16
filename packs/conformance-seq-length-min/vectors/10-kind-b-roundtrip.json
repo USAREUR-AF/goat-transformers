@@ -1,0 +1,13 @@
+{
+  "name": "kind-b-roundtrip",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "0207",
+  "expect": "0207",
+  "model": {
+    "@kind": "b",
+    "probe.n": "7"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.8, kinds by when lines: first byte 2 selects kind b, n in 8 bits. A min in another kind does not change it."
+}

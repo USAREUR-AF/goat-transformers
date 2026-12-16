@@ -1,0 +1,9 @@
+{
+  "name": "payload-of-8-bytes-below-min",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "0100080000001100001234",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: the stated extent is compared with m before any line of the block is read; an extent below m is malformed-wire. Kind a, stated length 8 with 8 bytes present (x and y), min 12 (the 0.60 Example: a payload of 8 bytes). Without min z would start at the extent end and read as absent (0.8 ruling 7)."
+}

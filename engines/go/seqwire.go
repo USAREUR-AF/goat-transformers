@@ -456,6 +456,12 @@ func (r *seqReader) node(n *seqNode) error {
 		if err != nil {
 			return err
 		}
+		// The stated extent, in the block's units, below its min is
+		// malformed-wire before any line of the block is read, whatever the
+		// input holds after it (0.60 Decode, rulings 2, 4 and 6).
+		if n.minOn && uint64(size) < n.min {
+			return r.malformed("the length block on line %d states an extent of %d, below its min of %d", n.line, size, n.min)
+		}
 		if !n.bits {
 			size *= 8
 		}
@@ -2039,6 +2045,12 @@ func (w *seqWriter) emit(nodes []*seqNode, sc seqScope, chain bool) error {
 					w.alloc(8 - rem)
 				}
 				size = int64(w.pos-start) / 8
+			}
+			// A written block shorter than its min, in its units and after
+			// the padding of a block in bytes, is transform-encode, before
+			// the length field is filled in (0.60 Encode, ruling 5).
+			if n.minOn && uint64(size) < n.min {
+				return w.fail("the length block on line %d is %d unit(s) long, below its min of %d; the output would not decode", n.line, size, n.min)
 			}
 			if err := w.closeExtent(); err != nil {
 				return err

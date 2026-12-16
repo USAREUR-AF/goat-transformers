@@ -1,0 +1,9 @@
+{
+  "name": "to-enc-block-of-1-byte",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min-enc",
+  "input": "01000c0000000500001234ffffffff",
+  "expect_error": "transform-encode",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Encode: a written block shorter than m units is transform-encode, checked before the length field is filled in. Target conformance-seq-length-min-enc: length 8 bytes min 3 around x (8 bits) and a rest group of one byte per item; y and z have no line there. x = 5 and no items: a block of 1 byte, below 3."
+}

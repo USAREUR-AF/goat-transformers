@@ -1,0 +1,9 @@
+{
+  "name": "short-extent-in-selected-kind-not-no-kind",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "01000400000011",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, ruling 4: min takes no part in kind selection; kind a is selected by its when line (01) and its stated extent 4, below min 12, is malformed-wire, not no-kind."
+}

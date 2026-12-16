@@ -1,0 +1,9 @@
+{
+  "name": "block-2-zero-bits-below-min",
+  "from": "conformance-seq-length-min-units",
+  "to": "conformance-seq-length-min-units",
+  "input": "010311220002ab90",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: block 2 counted in bits, stated 0 bits, below min 5: malformed-wire. Without min z would start at the extent end and read as absent (0.8 ruling 7), and the message would decode. Layout: n | length 8 bytes plus 1 min 2 (x, y) | length 6 bits min 5 (z) | align 8 | length 8 bytes min 2 (c1 8 bits, w 4 bits)."
+}

@@ -1,0 +1,21 @@
+# Conformance probe pack for a minimum length (spec 0.60) on encode, most
+# significant bit first. Public. No kinds.
+#
+#   block       an 8-bit length in bytes, at least 3 (`min 3`): x in 8 bits,
+#               then a group of one byte per item that runs to the end of the
+#               extent. A block of x and fewer than two items is shorter than
+#               3 bytes.
+format       conformance-seq-length-min-enc
+version      0.60.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+uses         probe
+wire         bits
+layout       sequential
+bit_order    msb
+length  8  bytes  min  3
+  field  probe.x  8  uint
+  group  probe.nums  rest
+    field  probe.val  8  uint
+  end
+end

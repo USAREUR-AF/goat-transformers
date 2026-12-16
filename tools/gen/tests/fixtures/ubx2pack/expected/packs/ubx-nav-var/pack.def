@@ -18,7 +18,7 @@ when  8  1
 kind  nav_text
 when  8  82
 requires  ubxnav.nav_text_code
-length  16  bytes
+length  16  bytes  min  2
   field  ubxnav.nav_text_code  16  uint
   group  ubxnav.nav_text_text  rest
     field  ubxnav.nav_text_text_byte  8  uint
@@ -28,7 +28,7 @@ end
 kind  nav_rest
 when  8  83
 requires  ubxnav.nav_rest_itow
-length  16  bytes
+length  16  bytes  min  4
   field  ubxnav.nav_rest_itow  32  uint
   group  ubxnav.nav_rest_sv  rest
     field  ubxnav.nav_rest_sv_svid  8  uint
@@ -41,7 +41,7 @@ end
 kind  nav_midcount
 when  8  84
 requires  ubxnav.nav_midcount_tail
-length  16  bytes
+length  16  bytes  min  3
   count  n_numsv  8
   group  ubxnav.nav_midcount_sv  count @n_numsv
     field  ubxnav.nav_midcount_sv_svid  8  uint

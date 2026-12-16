@@ -1,0 +1,9 @@
+{
+  "name": "extent-at-least-min-past-input",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "0100140000001100001234ffffffff0708",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, ruling 2: a stated extent of at least m that runs past the end of the input is as 0.8 states. Stated 20, 14 bytes present: x, y, z and items 7 and 8 are read; bits remain in the extent, so the rest group (0.21) reads a third item past the input, and reading past the end of the input is malformed-wire (0.8 Errors; 0.21 ruling 5)."
+}

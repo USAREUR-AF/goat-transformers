@@ -18,7 +18,7 @@ when  8  16
 kind  esf_meas
 when  8  2
 requires  ubxesf.esf_meas_timetag
-length  16  bytes
+length  16  bytes  min  8
   field  ubxesf.esf_meas_timetag  32  uint
   field  ubxesf.esf_meas_timemarksent  2  uint
   field  ubxesf.esf_meas_timemarkedge  1  uint
@@ -39,7 +39,7 @@ end
 kind  esf_raw
 when  8  3
 requires  ubxesf.esf_raw_reserved1
-length  16  bytes
+length  16  bytes  min  4
   field  ubxesf.esf_raw_reserved1  32  uint
   group  ubxesf.esf_raw_data  rest
     field  ubxesf.esf_raw_data_data  32  uint

@@ -70,8 +70,9 @@ pub enum SeqLine {
     /// the parts between `fx` lines; `ends_fx`: the last line of the chain is `fx`
     Chain { parts: Vec<Vec<SeqLine>>, ends_fx: bool },
     /// `units`: `length @<name> units <u>` (engine-spec v0.83), the id of its
-    /// `count` line and the bits of one unit; `len` and `plus` are then 0
-    Length { len: u32, in_bits: bool, plus: i64, body: Vec<SeqLine>, units: Option<(usize, u32)> },
+    /// `count` line and the bits of one unit; `len`, `plus` and `min` are then 0
+    /// `min`: `length … min <m>` (engine-spec v0.60), the least extent, 0 without it
+    Length { len: u32, in_bits: bool, plus: i64, min: i128, body: Vec<SeqLine>, units: Option<(usize, u32)> },
     /// `length ... whole`: the length of the whole message in bytes plus `plus`
     Whole { len: u32, plus: i64 },
     /// `ext` (engine-spec v0.19): a SEQUENCE with an extension marker
@@ -1246,7 +1247,7 @@ impl<'a> Parser<'a> {
             }
             "length" => {
                 if toks.len() < 2 {
-                    return bad(ln, "length needs <len> [bytes|bits] [plus <n>] [whole]");
+                    return bad(ln, "length needs <len> [bytes|bits] [plus <n>] [whole] [min <m>]");
                 }
                 // `length @<name> units <u>` (engine-spec v0.83)
                 if toks[1].starts_with('@') {
@@ -1260,10 +1261,12 @@ impl<'a> Parser<'a> {
                     };
                     let id = self.count_ref(&toks[1], &toks[1][1..], ln)?;
                     let body = self.block(ln, "length")?;
-                    return Ok(Some(SeqLine::Length { len: 0, in_bits: u % 8 != 0, plus: 0, body, units: Some((id, u)) }));
+                    return Ok(Some(SeqLine::Length { len: 0, in_bits: u % 8 != 0, plus: 0, min: 0, body, units: Some((id, u)) }));
                 }
                 let len = value_len(&toks[1], ln)?;
                 let (mut unit, mut plus, mut whole): (Option<bool>, Option<i64>, bool) = (None, None, false);
+                // `min <m>` (engine-spec v0.60); a value past u128 is above every extent
+                let mut min: Option<u128> = None;
                 let mut i = 2;
                 while i < toks.len() {
                     match toks[i].as_str() {
@@ -1278,18 +1281,36 @@ impl<'a> Parser<'a> {
                                 None => return bad(ln, "`plus` needs an integer"),
                             });
                         }
+                        // an unsigned decimal integer (ruling 2 of 0.11)
+                        "min" if min.is_none() => {
+                            i += 1;
+                            min = Some(match toks.get(i) {
+                                Some(t) if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) => t.parse::<u128>().unwrap_or(u128::MAX),
+                                _ => return bad(ln, "`min` needs an unsigned decimal integer"),
+                            });
+                        }
                         o => return bad(ln, format!("unknown or repeated length option `{}`", o)),
                     }
                     i += 1;
                 }
                 let (in_bits, plus) = (unit.unwrap_or(false), plus.unwrap_or(0));
+                if whole && min.is_some() {
+                    return bad(ln, "`min` is not taken with `whole`");
+                }
+                // the largest extent the field can state, 2^len - 1 - n (engine-spec v0.60)
+                let largest = (1i128 << len) - 1 - plus as i128;
+                let min = match min {
+                    None => 0,
+                    Some(m) if m <= i128::MAX as u128 && (m as i128) <= largest => m as i128,
+                    Some(m) => return bad(ln, format!("`min {}` is above {}, the largest extent the field can state", m, largest)),
+                };
                 if whole {
                     if in_bits {
                         return bad(ln, "`length ... whole` counts the message in bytes");
                     }
                     SeqLine::Whole { len, plus }
                 } else {
-                    SeqLine::Length { len, in_bits, plus, body: self.block(ln, "length")?, units: None }
+                    SeqLine::Length { len, in_bits, plus, min, body: self.block(ln, "length")?, units: None }
                 }
             }
             "group" => {
@@ -2703,8 +2724,13 @@ fn decode_lines(lines: &[SeqLine], r: &mut Reader, d: &mut Decoded) -> Result<()
                 }
                 r.block(body, stop as u64, if *in_bits { 1 } else { 8 }, d)?;
             }
-            SeqLine::Length { len, in_bits, plus, body, units: None } => {
+            SeqLine::Length { len, in_bits, plus, min, body, units: None } => {
                 let stated = r.read(*len, "a `length`")? as i128 - *plus as i128;
+                // the stated extent below `min`, before any line of the block
+                // and whatever the input holds after it (engine-spec v0.60)
+                if stated < *min {
+                    return Err(r.short(format!("a `length` states {} {}, below its `min {}`", stated, if *in_bits { "bits" } else { "bytes" }, min)));
+                }
                 let unit: i128 = if *in_bits { 1 } else { 8 };
                 let stop = r.pos as i128 + stated * unit;
                 if stated < 0 || stop > r.limit() as i128 {
@@ -3953,7 +3979,7 @@ fn encode_lines(lines: &[SeqLine], tail: &[SeqLine], ent: &Entity, defs: Default
                     w.put(1, 0);
                 }
             }
-            SeqLine::Length { len, in_bits, plus, body, units } => {
+            SeqLine::Length { len, in_bits, plus, min, body, units } => {
                 let at = w.pos;
                 w.zeros(*len as u64);
                 let start = w.pos;
@@ -3978,6 +4004,11 @@ fn encode_lines(lines: &[SeqLine], tail: &[SeqLine], ent: &Entity, defs: Default
                     continue;
                 }
                 let size = (w.pos - start) / if *in_bits { 1 } else { 8 };
+                // after the padding to a whole byte, before the field is filled in
+                // (engine-spec v0.60, ruling 5)
+                if (size as i128) < *min {
+                    return Err(w.fail(format!("a `length` block of {} {} is shorter than its `min {}`", size, if *in_bits { "bits" } else { "bytes" }, min)));
+                }
                 let stated = size as i128 + *plus as i128;
                 if stated < 0 || (*len < 64 && stated >> *len != 0) {
                     return Err(w.fail(format!("a length of {} does not fit its {} bits", stated, len)));

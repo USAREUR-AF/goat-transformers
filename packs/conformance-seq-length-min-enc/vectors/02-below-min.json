@@ -1,0 +1,9 @@
+{
+  "name": "below-min",
+  "from": "conformance-seq-length-min-enc",
+  "to": "conformance-seq-length-min-enc",
+  "input": "020507",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: stated extent 2 is below min 3: malformed-wire. Without min it would decode as x = 5 and one item."
+}

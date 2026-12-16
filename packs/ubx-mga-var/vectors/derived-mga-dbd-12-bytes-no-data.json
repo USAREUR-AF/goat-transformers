@@ -1,0 +1,12 @@
+{
+  "name": "ubx-mga-var-mga-dbd-12-bytes-no-data",
+  "from": "ubx-mga-var",
+  "to": "ubx-mga-var",
+  "input": "b56213800c000102030405060708090a0b0c",
+  "expect": "b56213800c000102030405060708090a0b0c",
+  "model": {
+    "@kind": "mga_dbd"
+  },
+  "source": "constructed",
+  "reference": "kind mga_dbd at its minimum, 12 bytes and no data item, decodes and encodes back to the same frame (spec 0.60 Example)"
+}

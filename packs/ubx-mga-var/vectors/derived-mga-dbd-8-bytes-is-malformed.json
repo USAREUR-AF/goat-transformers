@@ -1,0 +1,9 @@
+{
+  "name": "ubx-mga-var-mga-dbd-8-bytes-is-malformed",
+  "from": "ubx-mga-var",
+  "to": "ubx-mga-var",
+  "input": "b562138008000102030405060708",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "kind mga_dbd has 12 bytes of fields before its data and states min 12 (spec 0.60): a stated payload length of 8 is malformed-wire"
+}

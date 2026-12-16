@@ -1,0 +1,16 @@
+{
+  "name": "to-enc-block-of-3-bytes",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min-enc",
+  "input": "01000e0000000500001234ffffffff0708",
+  "expect": "03050708",
+  "model": {
+    "@kind": "a",
+    "probe.x": "5",
+    "probe.nums.#": "2",
+    "probe.nums[0].probe.val": "7",
+    "probe.nums[1].probe.val": "8"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Encode: a written block shorter than m units is transform-encode, checked before the length field is filled in. Target conformance-seq-length-min-enc: length 8 bytes min 3 around x (8 bits) and a rest group of one byte per item; y and z have no line there. x = 5 and items 7, 8: a block of 3 bytes (05 07 08), not below 3; the length field 03 is written before it."
+}

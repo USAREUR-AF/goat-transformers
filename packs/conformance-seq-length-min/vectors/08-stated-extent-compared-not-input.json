@@ -1,0 +1,9 @@
+{
+  "name": "stated-extent-compared-not-input",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "0100080000001100001234ffffffff07",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, ruling 2: the extent compared is the one the field states, whatever the input holds after it. Stated length 8 is below min 12 although 13 bytes follow (x, y, z and one item)."
+}

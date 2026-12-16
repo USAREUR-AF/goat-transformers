@@ -1,0 +1,15 @@
+{
+  "name": "at-min-roundtrip",
+  "from": "conformance-seq-length-min-enc",
+  "to": "conformance-seq-length-min-enc",
+  "input": "03050708",
+  "expect": "03050708",
+  "model": {
+    "probe.x": "5",
+    "probe.nums.#": "2",
+    "probe.nums[0].probe.val": "7",
+    "probe.nums[1].probe.val": "8"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode and Encode: stated extent 3 equals min 3; x then two items of the rest group (0.21); encode writes the same 3-byte block."
+}

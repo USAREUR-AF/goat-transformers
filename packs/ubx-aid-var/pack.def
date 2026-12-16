@@ -18,7 +18,7 @@ when  8  11
 kind  aid_alm
 when  8  48
 requires  ubxaid.aid_alm_svid
-length  16  bytes
+length  16  bytes  min  8
   field  ubxaid.aid_alm_svid  32  uint
   field  ubxaid.aid_alm_week  32  uint
   group  ubxaid.aid_alm_optblock  rest
@@ -29,7 +29,7 @@ end
 kind  aid_eph
 when  8  49
 requires  ubxaid.aid_eph_svid
-length  16  bytes
+length  16  bytes  min  8
   field  ubxaid.aid_eph_svid  32  uint
   field  ubxaid.aid_eph_how  32  uint
   group  ubxaid.aid_eph_sf  rest

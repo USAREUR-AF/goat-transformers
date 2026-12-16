@@ -1,0 +1,9 @@
+{
+  "name": "no-kind",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "0307",
+  "expect_error": "no-kind",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.8, kinds by when lines: a first byte of 3 holds for neither kind a (1) nor kind b (2): no-kind."
+}
