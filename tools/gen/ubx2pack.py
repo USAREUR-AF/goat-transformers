@@ -1154,6 +1154,14 @@ def var_vector_files(cp):
         files.append(("rt-%02x%02x-%s.json" % (k.ident[0], k.ident[1], k.name), vector_text([
             ("name", "%s-roundtrip-%s" % (cp.var_format, k.name)), ("from", cp.var_format),
             ("to", cp.var_format), ("input", data), ("expect", data), ("model", model)])))
+        if not any(n.startswith("err-") for n, _ in files) and payload:
+            # the first kind's frame cut by its last payload byte: the payload's
+            # `length 16 bytes` extent ends beyond the input (engine-spec 0.8)
+            files.append(("err-%02x%02x-%s-truncated.json" % (k.ident[0], k.ident[1], k.name), vector_text([
+                ("name", "%s-%s-truncated-is-malformed" % (cp.var_format, k.name)), ("from", cp.var_format),
+                ("to", cp.var_format), ("input", data[:-2]), ("expect_error", "malformed-wire"),
+                ("reference", "a %s frame whose payload length states %d bytes and which holds %d: the "
+                              "length extent ends beyond the input (engine-spec 0.8)" % (k.name, len(payload), len(payload) - 1))])))
     return files
 
 
@@ -1224,7 +1232,9 @@ def var_pack_md(cp, sha, tag, nvec):
         o += ["", "Definitions with no kind:", "", "| Definition | Mode | Identity | Reason |", "|---|---|---|---|"]
         o += ["| %s | %s | %s | %s |" % (d, mode, ident_text(ident), why) for mode, d, ident, why in cp.not_built]
     o += ["", "%d round-trip vectors `rt-*`, written by the generator's serializer from the definitions;" % nvec,
-          "each group holds %d items. Vectors `derived-*`, where present, were derived by hand from" % VAR_ITEMS,
+          "each group holds %d items. One vector `err-*`, the first kind's frame without its last" % VAR_ITEMS,
+          "payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input",
+          "(engine-spec 0.8). Vectors `derived-*`, where present, were derived by hand from",
           "the definitions, independently of the generator and of every engine; the generator keeps them.", "",
           "Do not edit `pack.def`, `PROVENANCE.md`, the module or the vectors by hand: change the",
           "generator or its inputs and run it again."]
@@ -1351,6 +1361,29 @@ def vector_text(pairs):
     return json.dumps(collections.OrderedDict(pairs), indent=2) + "\n"
 
 
+def truncated_vector(cp):
+    """One frame of the pack cut one byte short of its last field: a kind of
+    fixed length with no group whose selecting bytes (class, id, payload length
+    and any payload byte that selects it) all lie before the cut, so the kind is
+    still selected and a field lies beyond the input. The input must reach every
+    field bit (engine-spec 0.5, bits wire): malformed-wire."""
+    for i, k in enumerate(cp.kinds):
+        if k.group:
+            continue
+        end = (max(l.pos + l.bits for l in k.lines) - PAYLOAD_BIT0 + 7) // 8    # payload bytes the fields reach
+        keep = end - 1
+        if keep < 0 or any(j >= keep for j, _ in k.fixed):
+            continue
+        values = {l.leaf.name: sample(l.leaf, k.mid * 31 + j * 7 + i * 3 + 3) for j, l in enumerate(k.lines) if l.leaf}
+        data = frame(k, payload_of(k, values), False)[:6 + keep].hex()
+        return [("err-%02x%02x-%s-truncated.json" % (k.cls, k.mid, k.name), vector_text([
+            ("name", "%s-%s-truncated-is-malformed" % (cp.format, k.name)), ("from", cp.format),
+            ("to", cp.format), ("input", data), ("expect_error", "malformed-wire"),
+            ("reference", "a %s frame whose payload length states %d bytes and which holds %d: its last field "
+                          "lies beyond the input (engine-spec 0.5, bits wire)" % (k.name, k.size, keep))]))]
+    return []
+
+
 def vector_files(cp):
     files = []
     for i, k in enumerate(cp.kinds):
@@ -1368,6 +1401,7 @@ def vector_files(cp):
             files.append(("rt-%02x%02x-%s%s.json" % (k.cls, k.mid, k.name, suffix), vector_text([
                 ("name", "%s-roundtrip-%s%s" % (cp.format, k.name, suffix)), ("from", cp.format), ("to", cp.format),
                 ("input", data), ("expect", data), ("model", model)])))
+    files += truncated_vector(cp)
     by_name = {(k.mode, k.defname): k for k in cp.kinds}
     for n, (name, given, expect) in enumerate(CROSS, 1):
         k = by_name.get(("GET", name))
@@ -1524,6 +1558,15 @@ def check_vectors(pack, vectors, fmt):
     n, seen = 0, set()
     for fn, text in vectors:
         vec = json.loads(text)
+        if "expect_error" in vec:
+            try:
+                decode(pack, bytes.fromhex(vec["input"]))
+            except CodecError as e:
+                if str(e) != vec["expect_error"]:
+                    raise GenError("%s/%s: decode gives %s, vector expects %s" % (fmt, fn, e, vec["expect_error"]))
+                n += 1
+                continue
+            raise GenError("%s/%s: decodes, vector expects %s" % (fmt, fn, vec["expect_error"]))
         try:
             kname, ent = decode(pack, bytes.fromhex(vec["input"]))
             for key, want in vec.get("model", {}).items():
@@ -1725,6 +1768,11 @@ def pack_md(cp, sha, tag, nvec):
     a("`vectors/rt-<class><id>-<kind>.json`: one same-format round trip per kind, the")
     a("frame written by a UBX serializer in the generator from sample values; a kind")
     a("with a counted group has one with two items and one with none (`-no-items`).")
+    if any(n.startswith("err-") for n, _ in truncated_vector(cp)):
+        a("")
+        a("`vectors/err-<class><id>-<kind>-truncated.json`: one frame cut one byte short of")
+        a("its last field, its stated payload length unchanged, is `malformed-wire`: the input")
+        a("must reach every field (engine-spec 0.5, bits wire).")
     if any(k.mode == "GET" and k.defname == name for k in cp.kinds for name, _, _ in CROSS):
         a("")
         a("`vectors/x-*-to-geojson.json`: a frame converted to GeoJSON; the expected text")
@@ -1888,8 +1936,8 @@ def run(args, out):
         out.write(pdir + "/pack.def", var_pack_text(cp, sha, tag))
         vecs = var_vector_files(cp)
         keep = {n for n, _ in vecs}
-        for old in out.listdir(pdir + "/vectors"):     # rt-* only: derived-* vectors are kept
-            if old.startswith("rt-") and old.endswith(".json") and old not in keep:
+        for old in out.listdir(pdir + "/vectors"):     # rt-* and err-*: derived-* vectors are kept
+            if old.startswith(("rt-", "err-")) and old.endswith(".json") and old not in keep:
                 out.remove("%s/vectors/%s" % (pdir, old))
         for n, t in vecs:
             out.write("%s/vectors/%s" % (pdir, n), t)
@@ -1898,10 +1946,11 @@ def run(args, out):
         model.add(track_text, "model/track.def")
         model.add(out.read("model/%s.def" % cp.module), "model/%s.def" % cp.module)
         gtcheck.load_pack(out.read(pdir + "/pack.def"), model, pdir + "/pack.def")
-        out.write(pdir + "/pack.md", var_pack_md(cp, sha, tag, len(vecs)))
+        nrt = sum(1 for n, _ in vecs if n.startswith("rt-"))
+        out.write(pdir + "/pack.md", var_pack_md(cp, sha, tag, nrt))
         out.write(pdir + "/PROVENANCE.md", provenance_md(cp, sha, tag, table).replace(
             "# Provenance: %s" % cp.format, "# Provenance: %s" % cp.var_format))
-        nvar += len(vecs)
+        nvar += nrt
     nb = collections.Counter(re.sub(r"`[^`]*`", "`…`", w) for cp in plans for _, _, _, w in cp.not_built)
     return ["tag             %s (commit %s)" % (tag, sha),
             "classes         %d, packs %d%s" % (len(plans), len(built), "".join(
