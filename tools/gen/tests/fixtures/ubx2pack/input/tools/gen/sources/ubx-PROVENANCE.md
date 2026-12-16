@@ -18,8 +18,8 @@ document, and takes no description text from them.
 | Path | SHA-256 |
 |---|---|
 | `LICENSE` | `22fe51d899b103dee41b3aad5cb5f8be999a9f93493ec8ce514af634804dd480` |
-| `src/pyubx2/ubxtypes_core.py` | `7968ae9fc18a21c5c069a0e1eca4cdcf75a12da9557953ea732f26a09eca3044` |
-| `src/pyubx2/ubxtypes_get.py` | `028627f38cd0c33ec99b9504857f36cc5f5939552bc0de6347c71f0582223aa5` |
+| `src/pyubx2/ubxtypes_core.py` | `e5c09776d6be57e3aafadff9edd920b3f73863ff6cf880e2ed93509193aa631c` |
+| `src/pyubx2/ubxtypes_get.py` | `5e75c3054310599a0c788648c303c2a5f64145a97175d6c8c6f4ec4c5910c9f7` |
 | `src/pyubx2/ubxtypes_set.py` | `f8879c9c3f01ad9b95ead0df38a76ce8956084f96f8c394f30bea83cbd20a97c` |
 | `src/pyubx2/ubxtypes_poll.py` | `11108d491f2b5c6e94e6695022a5f5784550c0c4620e0957d197d730ca5679ff` |
 | `src/pyubx2/ubxvariants.py` | `d6fe4ac3133b89e9a0038874f1acf648be420b8b36733ef9a1c969ad36c0a9dd` |

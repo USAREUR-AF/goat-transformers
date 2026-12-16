@@ -14,3 +14,4 @@
 | date read | 2026-11-19 |
 | what the pack takes | message names and identities; field names, types, scales, bit widths and repeat counts; no description text |
 | generator | `tools/gen/ubx2pack.py` |
+| copied | no source file is copied into this tree; the licence text is quoted in `tools/gen/sources/ubx-PROVENANCE.md` |

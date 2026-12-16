@@ -1,0 +1,11 @@
+{
+  "name": "ubx-nav-var-roundtrip-nav_text",
+  "from": "ubx-nav-var",
+  "to": "ubx-nav-var",
+  "input": "b562015204008b236035",
+  "expect": "b562015204008b236035",
+  "model": {
+    "@kind": "nav_text",
+    "ubxnav.nav_text_text.#": "2"
+  }
+}

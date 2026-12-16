@@ -37,6 +37,8 @@ UBX_MSGIDS = {
     b"\x01\x50": "NAV-MIXED",
     b"\x01\x51": "NAV-COUNTED",
     b"\x01\x52": "NAV-TEXT",
+    b"\x01\x53": "NAV-REST",
+    b"\x01\x54": "NAV-MIDCOUNT",
     b"\x01\x53": "NAV-VARIANT",
     b"\x13\x40\x00": "MGA-INI-POS",
     b"\x66\x66": "FOO-BAR",

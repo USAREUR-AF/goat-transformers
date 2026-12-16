@@ -1,0 +1,16 @@
+{
+  "name": "ubx-mon-var-derived-mon-ver-two-extensions",
+  "from": "ubx-mon-var",
+  "to": "ubx-mon-var",
+  "input": "b5620a046400524f4d2053504720352e31302028376232303265290000000000000000003030304130303030000050524f545645523d33342e313000000000000000000000000000000000004750533b474c4f3b47414c3b424453000000000000000000000000000000",
+  "expect": "b5620a046400524f4d2053504720352e31302028376232303265290000000000000000003030304130303030000050524f545645523d33342e313000000000000000000000000000000000004750533b474c4f3b47414c3b424453000000000000000000000000000000",
+  "model": {
+    "@kind": "mon_ver",
+    "ubxmon.mon_ver_swversion": "ROM SPG 5.10 (7b202e)",
+    "ubxmon.mon_ver_hwversion": "000A0000",
+    "ubxmon.mon_ver_ext.#": "2",
+    "ubxmon.mon_ver_ext[1].ubxmon.mon_ver_ext_extension": "GPS;GLO;GAL;BDS"
+  },
+  "source": "synthetic: values chosen for this vector, in the layout of MON-VER (class 0x0A, id 0x04) in pyubx2 v1.4.1 src/pyubx2/ubxtypes_get.py; frame without its checksum; derived by hand with a standalone Python program, no engine run",
+  "reference": "pyubx2 MON-VER: swVersion C30, hwVersion C10, ext_grp VARIABLE of extension C30. engine-spec 0.5 ascii: encode NUL-pads the text to len/8 bytes, decode removes trailing NULs; ruling 3 of 0.21 rest group to the end of the length extent; length 16 bytes in lsb order is little-endian (0x0064 = 100 = 30 + 10 + 2 x 30)"
+}
