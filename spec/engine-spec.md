@@ -8280,7 +8280,9 @@ from a pack with either line to a pack with an `extensions` line carries
 `extensions[]`; to any other pack it is dropped and the capability report
 lists it among `dropped`. `extend` does not make a pack a target for the list:
 `convert` to a pack whose only touch of the list is `extend` drops the
-entries.
+entries. The per-conversion loss report that ADR 0007 decision 5
+also names is not yet in this specification; when it is, it lists
+`extensions[]` where the capability report drops it.
 
 ## Error kinds added in 0.62
 

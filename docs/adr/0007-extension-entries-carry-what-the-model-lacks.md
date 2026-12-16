@@ -65,8 +65,9 @@ list must stay a short, visible path, never a second model.
    pack may read the same locator into a module key; both are kept. On encode
    the directive does nothing. Load checks refuse:
    - an `ext_key` that is not `[a-z][a-z0-9_]*`, longer than 48 characters, or
-     equal to a declared model key (`extension-shadows-key`: when the model has
-     the key, the pack maps it with `field`);
+     equal to the name of a `core` key or list (`extension-shadows-key`: when
+     the model has the key, the pack maps it with `field`). A key of another
+     module is written `<module>.<name>` and cannot equal an `ext_key`;
    - more than 16 `extend` lines in one pack (`extension-limit`);
    - the same `ext_key` twice in one kind (`duplicate-extension`).
 
@@ -100,7 +101,8 @@ list must stay a short, visible path, never a second model.
    directive is refused at load (`extension-wire`). `extension-read` exempts
    only this directive. The first pack to carry it is `cot-xml`, as
    `extensions detail/goat_extensions`. Every other output drops the list,
-   and the capability report and the loss report (spec 0.30) name it.
+   and the capability report names it; the per-conversion loss report
+   names it too once that report is specified.
    Outside the library, goat-processors and the open-billie translator pass
    entries through and decide nothing on them.
 
