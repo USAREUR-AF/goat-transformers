@@ -471,9 +471,20 @@ func (d *decodeState) finishEntries() error {
 		items = append(items, it)
 	}
 	if len(items) > 0 {
-		d.ent.SetList(ExtList, items)
+		d.top.SetList(ExtList, items)
+		d.ent.Lists = d.top.Lists
 	}
 	return nil
+}
+
+// innerEntries makes the entries of an inner decode when it finishes (0.62
+// ruling 18), unless one of its lines failed: that failure joins the outer
+// ones and is reported instead.
+func (sub *decodeState) innerEntries() error {
+	if len(sub.unforgiven(0, len(sub.failed))) > 0 {
+		return nil
+	}
+	return sub.finishEntries()
 }
 
 // extEncode checks each entry of a list by the rules of Decode and returns
