@@ -757,6 +757,12 @@ final class SeqCodec extends BitsWire<byte[]> {
             throw malformed("the " + (lim - start) / 8 + " bytes of the inner line of " + n.name + " go on after the end of its message");
         }
         Entity got = layer.entity;
+        // ruling 18 of 0.62: the inner pack's extend entries are made when the inner decode finishes, as a decode of
+        // the inner pack alone makes them, and join the outer entity as its extensions
+        if (layer.stopped == null && inner.pack.hasExtend) {
+            Pack.Kind ik = inner.pack.hasKinds ? inner.pack.kind(got.kindName()) : inner.pack.kinds.get(0);
+            if (ik != null) Ext.finishDecode(inner.pack, ik, got);
+        }
         r.fails.addInner(layer.fails, got, e);
         r.fails.joined = e;
         for (Map.Entry<String, Object> kv : got.fields().entrySet()) {
@@ -769,7 +775,7 @@ final class SeqCodec extends BitsWire<byte[]> {
             if (e.list(l.getKey()) != null) continue;   // the outer list read first is kept whole
             e.putList(l.getKey(), l.getValue());
             r.innerLists.add(l.getKey());
-            kept += deepCount(l.getValue());
+            if (!l.getKey().equals(Ext.LIST)) kept += deepCount(l.getValue());   // entries are not list items (0.62)
         }
         // the entity holds the inner items kept and no other (7g of 0.11)
         if (before >= 0) setItemsLeft(Math.max(0, before - kept));
