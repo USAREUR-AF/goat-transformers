@@ -322,7 +322,11 @@ line({opt, Body}, Ext, D) ->
     end;
 line({chain, First, Parts, EndsFx}, Ext, D) ->
     parts(Parts, EndsFx, Ext, lines(First, Ext, D));
-line({len, Len, Unit, Plus, Body}, Ext, #d{pos = Pos} = D) ->
+%% 0.60: the extent the field states, in the block's units, is compared with
+%% Min before any line of the block is read (and before an inner pack reads
+%% it, ruling 6), whatever the input holds after it (ruling 2). A block at the
+%% end of its enclosing extent is absent and Min is not checked (ruling 3).
+line({len, Len, Unit, Plus, Min, Body}, Ext, #d{pos = Pos} = D) ->
     case need(Pos, Len, Ext, D) of
         absent -> absent_block(Body, D);
         ok ->
@@ -334,6 +338,11 @@ line({len, Len, Unit, Plus, Body}, Ext, #d{pos = Pos} = D) ->
                           end,
             case Count < 0 of
                 true -> malformed(D, "the length at bit ~p states less than nothing", [Pos]);
+                false -> ok
+            end,
+            case Count < Min of
+                true -> malformed(D, "the length at bit ~p states an extent of ~p ~p, below its min ~p",
+                                  [Pos, Count, Unit, Min]);
                 false -> ok
             end,
             block(Body, Start, End, Unit, Ext, D)
@@ -1287,7 +1296,7 @@ eline({chain, First, Parts, EndsFx}, _Rest, Src, E) ->
     eparts(Parts, EndsFx, Src, elines(First, Src, E));
 eline({scount, Id, Len, Plus}, _Rest, _Src, #e{pos = Pos, segs = Segs, counts = Cs} = E) ->
     E#e{pos = Pos + Len, segs = [{count, Pos, Len, Plus} | Segs], counts = Cs#{Id => Pos}};
-eline({len, Len, Unit, Plus, Body}, _Rest, Src, #e{pos = Pos, pack = Pack, unit = OUnit, starts = OStarts} = E) ->
+eline({len, Len, Unit, Plus, Min, Body}, _Rest, Src, #e{pos = Pos, pack = Pack, unit = OUnit, starts = OStarts} = E) ->
     Start = Pos + Len,
     E1 = elines(Body, Src, E#e{pos = Start, unit = Unit, starts = [], rest_hit = false}),
     Bits = E1#e.pos - Start,
@@ -1295,6 +1304,14 @@ eline({len, Len, Unit, Plus, Body}, _Rest, Src, #e{pos = Pos, pack = Pack, unit 
                 bits -> Bits;
                 bytes -> (Bits + 7) div 8       % padded with zero bits to a whole byte
             end,
+    %% 0.60: the written block, in its own units and after its padding to a
+    %% whole byte (ruling 5), is compared with Min before the length field is
+    %% filled in
+    case Count < Min of
+        true -> gt_engine:conv_error('transform-encode', Pack,
+                                     "a length block of ~p ~p is shorter than its min ~p", [Count, Unit, Min]);
+        false -> ok
+    end,
     End = case Unit of
               bits -> E1#e.pos;
               bytes -> Start + Count * 8
@@ -1924,7 +1941,7 @@ has1({sgroup, List, _, _}, #{lists := Lists}, _Pack) ->
     end;
 has1({ifb, _, Body}, Src, Pack) -> has(Body, Src, Pack);
 has1({opt, Body}, Src, Pack) -> has(Body, Src, Pack);
-has1({len, _, _, _, Body}, Src, Pack) -> has(Body, Src, Pack);
+has1({len, _, _, _, _, Body}, Src, Pack) -> has(Body, Src, Pack);
 has1({lenref, _, _, Body}, Src, Pack) -> has(Body, Src, Pack);
 has1({chain, First, Parts, _}, Src, Pack) -> has(lists:append([First | Parts]), Src, Pack);
 has1({switch, Key, Ref, Cases, Else}, Src, Pack) ->
@@ -1980,7 +1997,7 @@ sim({opt, Body}, Src, Pack) ->
         true -> sims(Body, Src, Pack);
         false -> Src
     end;
-sim({len, _, _, _, Body}, Src, Pack) -> sims(Body, Src, Pack);
+sim({len, _, _, _, _, Body}, Src, Pack) -> sims(Body, Src, Pack);
 sim({lenref, _, _, Body}, Src, Pack) -> sims(Body, Src, Pack);
 sim({chain, First, Parts, _}, Src, Pack) -> sim_parts(Parts, sims(First, Src, Pack), Pack);
 sim({switch, Key, Ref, Cases, Else}, Src, Pack) ->
@@ -2027,7 +2044,7 @@ scan1({uext, Body}, Src, Id, Pack, Acc) -> scan(Body, Src, Id, Pack, Acc);
 scan1({uchoice, _, _, Alts}, Src, Id, Pack, Acc) ->
     {_, Body} = chosen(Alts, Src, Pack),
     scan(Body, Src, Id, Pack, Acc);
-scan1({len, _, _, _, Body}, Src, Id, Pack, Acc) -> scan(Body, Src, Id, Pack, Acc);
+scan1({len, _, _, _, _, Body}, Src, Id, Pack, Acc) -> scan(Body, Src, Id, Pack, Acc);
 scan1({lenref, _, _, Body}, Src, Id, Pack, Acc) -> scan(Body, Src, Id, Pack, Acc);
 scan1({chain, First, Parts, _}, Src, Id, Pack, Acc) ->
     scan(lists:append([First | Parts]), Src, Id, Pack, Acc);

@@ -713,6 +713,11 @@ class _Reader:
                 raise MalformedWire(
                     "a length states %d, less than its 'plus %d'" % (count + nd.plus, nd.plus), format=self.pack.name
                 )
+            if count < nd.least:  # 0.60: the stated extent, before any line of the block is read (ruling 2)
+                raise MalformedWire(
+                    "a length states an extent of %d %s, below its 'min %d'" % (count, nd.unit, nd.least),
+                    format=self.pack.name,
+                )
             end = self.pos + (count * 8 if nd.unit == "bytes" else count)
             if end > self.limit():
                 raise self.short("the block a length states")
@@ -1511,6 +1516,8 @@ class _Writer:
                     self.pos += (-size) % 8
                     size = (self.pos - start) // 8
                 self.check_extent(self.extents.pop(), self.pos)
+                if size < nd.least:  # 0.60: in the block's units, after padding (ruling 5), before the field
+                    raise self.fail("a block of %d %s is below its 'min %d'" % (size, nd.unit, nd.least), nd)
                 stated = size + nd.plus
                 if not 0 <= stated < (1 << nd.length):
                     raise self.fail("a length of %d does not fit its %d bit(s)" % (stated, nd.length), nd)

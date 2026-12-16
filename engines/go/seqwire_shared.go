@@ -6,6 +6,8 @@ package goatxf
 
 import (
 	"fmt"
+	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -169,6 +171,8 @@ type seqNode struct {
 	g     *Group
 	bits  bool            // length: the block is counted in bits
 	plus  int64           // length, whole: what the field holds beyond the length
+	min   uint64          // length: the least extent accepted, in the block's units (0.60)
+	minOn bool            // length: the line states `min <m>` (0.60)
 	ext   bool            // choice: extensible
 	rng   []numRange      // when: the listed values and ranges (0.20)
 	sw    *seqSwitch      // switch
@@ -928,14 +932,15 @@ func (sp *seqParser) line(kw string, args []string, n int) error {
 			sp.unitsLine(args, n, top.nodes)
 			break
 		}
-		// length <len> [bytes|bits] [plus <n>] [whole], the words after the
-		// length in any order (0.8 ruling 8).
+		// length <len> [bytes|bits] [plus <n>] [whole] [min <m>], the words
+		// after the length in any order and each at most once (0.8 ruling 8,
+		// 0.60 ruling 1).
 		ln, err := sp.bitLen(kw, args[0], 64, n)
 		if err != nil {
 			return err
 		}
 		node := &seqNode{op: seqLength, n: ln}
-		unit, plus, whole := "", false, false
+		unit, plus, whole, minText := "", false, false, ""
 		for i := 1; i < len(args); i++ {
 			switch a := args[i]; {
 			case (a == "bytes" || a == "bits") && unit == "":
@@ -949,11 +954,38 @@ func (sp *seqParser) line(kw string, args []string, n int) error {
 				plus, node.plus = true, v
 			case a == "whole" && !whole:
 				whole = true
+			case a == "min" && !node.minOn && i+1 < len(args):
+				// min <m>: an unsigned decimal integer (0.60, 0.11 ruling 2).
+				i++
+				if !isDigits(args[i]) {
+					return sp.bad(n, "", "length: `min` takes an unsigned decimal integer, got %q", args[i])
+				}
+				node.minOn, minText = true, args[i]
 			default:
-				return sp.bad(n, "", "length is `length <len> [bytes|bits] [plus <n>] [whole]`: unknown, repeated or incomplete word %q", a)
+				return sp.bad(n, "", "length is `length <len> [bytes|bits] [plus <n>] [whole] [min <m>]`: unknown, repeated or incomplete word %q", a)
 			}
 		}
 		node.bits = unit == "bits"
+		if node.minOn {
+			if whole {
+				return sp.bad(n, "", "length: `min` with `whole` is not allowed (0.60)")
+			}
+			// m is at most the largest extent the field can state,
+			// 2^len - 1 - n (0.60 Load errors).
+			m, _ := new(big.Int).SetString(minText, 10)
+			most := new(big.Int).Lsh(big.NewInt(1), uint(ln))
+			most.Sub(most, big.NewInt(1))
+			most.Sub(most, big.NewInt(node.plus))
+			if m.Cmp(most) > 0 {
+				return sp.bad(n, "", "length: `min %s` is above the largest extent a %d-bit field with plus %d can state, %s", minText, ln, node.plus, most.String())
+			}
+			// An m beyond 64 bits is above every extent a decode accepts.
+			if m.IsUint64() {
+				node.min = m.Uint64()
+			} else {
+				node.min = math.MaxUint64
+			}
+		}
 		if whole {
 			if node.bits {
 				return sp.bad(n, "", "length: `whole` counts bytes; `bits` with `whole` is not allowed")

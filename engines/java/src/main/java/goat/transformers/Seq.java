@@ -98,6 +98,8 @@ final class Seq {
         /** {@code length}: counted in bits, not bytes; and the {@code plus} value (also of a {@code count} line). */
         boolean inBits;
         long plus;
+        /** {@code length <len> ... min <m>} (engine-spec 0.60): the least extent, in the block's units; null without min. */
+        java.math.BigInteger min;
         /** {@code inner <format> partial} (engine-spec 0.34): bytes after the inner message are ignored. */
         boolean partial;
         /** {@code inner <format> run} (engine-spec 0.92): a run of messages. */
@@ -911,10 +913,13 @@ final class Seq {
                         push('L', "length", ln, n, n.body);
                         break;
                     }
-                    if (args.isEmpty()) throw bad(format, null, where + ": length is length <len> [bytes|bits] [plus <n>] [whole]");
+                    String lengthForm = "length is length <len> [bytes|bits] [plus <n>] [whole] [min <m>]";
+                    if (args.isEmpty()) throw bad(format, null, where + ": " + lengthForm);
                     int len = bitLength(args.get(0), 1, 64, "length", where, format);
                     boolean bytes = false, bits = false, whole = false;
                     Long plus = null;
+                    String min = null;
+                    // the words after <len>, in any order and each at most once (ruling 1 of 0.60, amending 0.8 ruling 8)
                     for (int i = 1; i < args.size(); i++) {
                         String o = args.get(i);
                         if (o.equals("bytes") && !bytes && !bits) bytes = true;
@@ -923,15 +928,32 @@ final class Seq {
                         else if (o.equals("plus") && plus == null && i + 1 < args.size() && Transform.INT_TEXT.matcher(args.get(i + 1)).matches()
                                 && args.get(i + 1).replaceFirst("^-?0*", "").length() <= 18) {
                             plus = Transform.parseInt(args.get(++i));   // integer text (ruling 2c of 0.11)
+                        } else if (o.equals("min") && min == null && i + 1 < args.size() && Transform.UNSIGNED.matcher(args.get(i + 1)).matches()) {
+                            min = args.get(++i);   // an unsigned decimal integer (ruling 2 of 0.11)
+                        } else if (o.equals("min")) {
+                            throw bad(format, null, where + ": " + (min != null ? "a second min" : "min takes an unsigned decimal integer")
+                                    + "; " + lengthForm);
                         } else {
-                            throw bad(format, null, where + ": length is length <len> [bytes|bits] [plus <n>] [whole], got \"" + o + "\"");
+                            throw bad(format, null, where + ": " + lengthForm + ", got \"" + o + "\"");
                         }
                     }
                     if (whole && bits) throw bad(format, null, where + ": length ... whole counts bytes; bits with whole is not allowed");
+                    if (whole && min != null) throw bad(format, null, where + ": length ... whole takes no min");
+                    java.math.BigInteger least = null;
+                    if (min != null) {
+                        // engine-spec 0.60: m is at most the largest extent the field can state, 2^len - 1 - n
+                        least = new java.math.BigInteger(min);
+                        java.math.BigInteger largest = java.math.BigInteger.ONE.shiftLeft(len).subtract(java.math.BigInteger.ONE)
+                                .subtract(java.math.BigInteger.valueOf(plus == null ? 0 : plus));
+                        if (least.compareTo(largest) > 0) {
+                            throw bad(format, null, where + ": min " + least + " is above the largest extent the field can state, " + largest);
+                        }
+                    }
                     Node n = new Node(whole ? Op.WHOLE : Op.LENGTH, ln);
                     n.len = len;
                     n.inBits = bits;
                     n.plus = plus == null ? 0 : plus;
+                    n.min = least;
                     f.lines.add(n);
                     if (!whole) {
                         n.body = new ArrayList<>();

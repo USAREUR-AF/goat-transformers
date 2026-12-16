@@ -574,6 +574,7 @@ struct SeqNode {
     Repeat repeat = Repeat::Count;     // group
     bool unit_bits = false;            // length: the block is counted in bits, not bytes
     std::int64_t plus = 0;             // length: `plus <n>`
+    std::uint64_t min = 0;             // length: `min <m>` (0.60), the least extent in its units; 0 when none
     SeqBody inner;                     // if, opt, chain, length, ext, alt: the block; group: one item; choice: its alts
     // v0.19. field: the UPER locator form, with `lb` and `ub` (int:<lb>:<ub>,
     // int:<lb>:, chars and octets with `bounded`; enum: 0 and n - 1). group

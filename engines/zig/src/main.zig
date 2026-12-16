@@ -12533,6 +12533,9 @@ const SNode = struct {
     // in `cnt`; 0: another length
     units: u32 = 0,
     plus: i64 = 0, // length, whole
+    // `length <len> … min <m>` (Version 0.60): the least extent, in the
+    // block's units; 0 states none
+    min: i128 = 0,
     // Version 0.19: a field's UPER locator; `choice <n> ext` (n in `value`,
     // the alts in `body`); an `alt`'s index in `value`; `group … size
     // <lb> <ub>`
@@ -13407,13 +13410,16 @@ const SParser = struct {
             if (toks.len != 1 or self.top().tag != .chain) return self.err(bd, "an fx line outside a chain", .{});
             try self.add(.{ .tag = .fx, .lineno = self.lineno });
         } else if (is(kw, "length")) {
-            // length <len> [bytes|bits] [plus <n>] [whole]
+            // length <len> [bytes|bits] [plus <n>] [whole] [min <m>], the
+            // words after <len> in any order, each at most once (ruling 1 of
+            // 0.60)
             if (toks.len < 2) return self.err(bd, "length takes a bit length", .{});
             if ((toks[1].len > 0 and toks[1][0] == '@') or listHolds(toks[1..], "units")) return self.unitsLine(toks);
             var n = SNode{ .tag = .length, .lineno = self.lineno, .len = try self.bitLen(toks[1], kw, 64) };
             var unit = false;
             var plus = false;
             var whole = false;
+            var has_min = false;
             var oi: usize = 2;
             while (oi < toks.len) : (oi += 1) {
                 const o = toks[oi];
@@ -13430,7 +13436,20 @@ const SParser = struct {
                 } else if (is(o, "whole")) {
                     if (whole) return self.err(bd, "length: whole is given twice", .{});
                     whole = true;
+                } else if (is(o, "min")) {
+                    // Version 0.60: an unsigned decimal integer (0.11 ruling 2)
+                    oi += 1;
+                    if (has_min or oi >= toks.len) return self.err(bd, "length: min takes one number, once", .{});
+                    has_min = true;
+                    if (!allDigits(toks[oi])) return self.err(bd, "length: min {s} is not an unsigned decimal integer", .{toks[oi]});
+                    n.min = std.fmt.parseInt(i128, toks[oi], 10) catch return self.err(bd, "length: min {s} is too large", .{toks[oi]});
                 } else return self.err(bd, "length: unknown word {s}", .{o});
+            }
+            if (has_min) {
+                if (whole) return self.err(bd, "length: `min` with `whole`", .{});
+                // the largest extent the field can state, 2^len - 1 - n
+                const largest: i128 = (@as(i128, 1) << @intCast(n.len)) - 1 - n.plus;
+                if (n.min > largest) return self.err(bd, "length: min {d} is above the largest extent {d} the field can state", .{ n.min, largest });
             }
             if (whole) {
                 if (n.in_bits) return self.err(bd, "length: `bits` with `whole`", .{});
@@ -14446,6 +14465,10 @@ const SDec = struct {
                 const stated: i128 = self.take(n.len);
                 const count = stated - n.plus;
                 if (count < 0) return bad(self.diag, alloc, mw, "the stated length {d} is below its `plus {d}`", .{ stated, n.plus });
+                // Version 0.60: the stated extent against `min`, before any
+                // line of the block is read and whatever the input holds
+                // after it (ruling 2)
+                if (count < n.min) return bad(self.diag, alloc, mw, "the stated extent {d} is below the block's `min {d}`", .{ count, n.min });
                 const nbits = if (n.in_bits) count else count * 8;
                 if (nbits > @as(i128, self.left())) {
                     return bad(self.diag, alloc, mw, "a length extent of {d} bits at bit {d} runs past the end at bit {d}", .{ nbits, self.pos, self.limit() });
@@ -16277,7 +16300,12 @@ const SEnc = struct {
                     if (self.ccur.get(n.cnt.?)) |ci| self.cpend.items[ci].value = @as(i128, size / n.units) + n.cnt.?.plus;
                     return;
                 }
-                const stated: i128 = @as(i128, if (n.in_bits) size else size / 8) + n.plus;
+                const units: i128 = if (n.in_bits) size else size / 8;
+                // Version 0.60: the written block, padded to a whole byte when
+                // counted in bytes (ruling 5), against `min` in its own
+                // units, before the length field is filled in
+                if (units < n.min and !self.dry) return bad(self.diag, alloc, te, "a block of {d} {s} is shorter than its `min {d}`", .{ units, @as([]const u8, if (n.in_bits) "bits" else "bytes"), n.min });
+                const stated: i128 = units + n.plus;
                 if (stated < 0 or stated > std.math.maxInt(u64) or !fitsBits(@intCast(stated), n.len)) {
                     return bad(self.diag, alloc, te, "the length {d} does not fit its {d} bits", .{ stated, n.len });
                 }

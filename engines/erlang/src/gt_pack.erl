@@ -452,7 +452,7 @@ with_named(K) -> [{K, requires}].
 %% stands in (`if`, `opt`, `length`, `chain`).
 seq_bodies({ifb, _, Body}) -> [Body];
 seq_bodies({opt, Body}) -> [Body];
-seq_bodies({len, _, _, _, Body}) -> [Body];
+seq_bodies({len, _, _, _, _, Body}) -> [Body];
 seq_bodies({lenref, _, _, Body}) -> [Body];
 seq_bodies({chain, First, Rest, _}) -> [First | Rest];
 seq_bodies({uext, Body}) -> [Body];
@@ -2477,7 +2477,8 @@ scan_bare(Bin, 0) ->
 %%   {presence, Id, Size :: pos_integer() | fx}
 %%   {ifb, [{Id, Bit, Negated}], Body} | {opt, Body}
 %%   {chain, FirstPart, [Part], EndsWithFx}   each later part follows an fx bit
-%%   {len, Len, bytes | bits, Plus, Body} | {lenwhole, Len, Plus}
+%%   {len, Len, bytes | bits, Plus, Min, Body} | {lenwhole, Len, Plus}
+%%     Min (0.60): the least extent in the block's units, 0 when not stated
 %%   {lenref, Count, Units, Body}   (0.83) a block of a count's units of Units
 %%        bits; Count its name, the count's id once resolved
 %%   {sgroup, List, {count, Len} | while | more | fx,
@@ -2598,12 +2599,23 @@ seq_apply([<<"length">>, <<"@", Name/binary>> | Rest], P) ->
     end;
 seq_apply([<<"length">>, LenS | Rest], P) ->
     Len = seq_len(LenS, 1, 64),
-    {Unit, Plus, Whole} = seq_length_opts(Rest, {undefined, undefined, false}),
-    case {Whole, Unit} of
-        {true, bits} -> load_error('bad-directive', "length ... bits whole", []);
-        {true, _} -> seq_add({lenwhole, Len, default(Plus, 0)}, late(no_whole, P));
-        {false, _} -> seq_push(#{type => length,
-                                 hdr => {Len, default(Unit, bytes), default(Plus, 0)}}, P)
+    {Unit, Plus, Whole, Min} = seq_length_opts(Rest, {undefined, undefined, false, undefined}),
+    case {Whole, Unit, Min} of
+        {true, bits, _} -> load_error('bad-directive', "length ... bits whole", []);
+        {true, _, undefined} -> seq_add({lenwhole, Len, default(Plus, 0)}, late(no_whole, P));
+        {true, _, _} -> load_error('bad-directive', "length ... whole takes no min (0.60)", []);
+        {false, _, _} ->
+            %% 0.60: m is at most the largest extent the field can state,
+            %% 2^len - 1 - n; a line with no min is not checked here
+            N = default(Plus, 0),
+            M = default(Min, 0),
+            case Min =:= undefined orelse M =< (1 bsl Len) - 1 - N of
+                true -> ok;
+                false -> load_error('bad-directive',
+                                    "length ~p plus ~p min ~p: m is above the largest extent the field can state",
+                                    [Len, N, M])
+            end,
+            seq_push(#{type => length, hdr => {Len, default(Unit, bytes), N, M}}, P)
     end;
 seq_apply([<<"group">>, List, <<"size">> | SizeToks], P) ->
     Mode = case SizeToks of
@@ -2895,17 +2907,26 @@ seq_cond(Tok) ->
         _ -> load_error('bad-directive', "if ~s is not <name>.<i>", [Tok])
     end.
 
-%% `[bytes|bits] [plus <n>] [whole]`, in any order, each at most once.
+%% `[bytes|bits] [plus <n>] [whole] [min <m>]`, in any order, each at most
+%% once (ruling 1 of 0.60); m is an unsigned decimal integer (0.11 ruling 2).
 seq_length_opts([], Acc) -> Acc;
-seq_length_opts([<<"bytes">> | R], {undefined, P, W}) -> seq_length_opts(R, {bytes, P, W});
-seq_length_opts([<<"bits">> | R], {undefined, P, W}) -> seq_length_opts(R, {bits, P, W});
-seq_length_opts([<<"whole">> | R], {U, P, false}) -> seq_length_opts(R, {U, P, true});
-seq_length_opts([<<"plus">>, NS | R], {U, undefined, W}) ->
+seq_length_opts([<<"bytes">> | R], {undefined, P, W, M}) -> seq_length_opts(R, {bytes, P, W, M});
+seq_length_opts([<<"bits">> | R], {undefined, P, W, M}) -> seq_length_opts(R, {bits, P, W, M});
+seq_length_opts([<<"whole">> | R], {U, P, false, M}) -> seq_length_opts(R, {U, P, true, M});
+seq_length_opts([<<"plus">>, NS | R], {U, undefined, W, M}) ->
     N = case gt_num:int_text(NS) of
             {ok, I} -> I;
             error -> load_error('bad-directive', "length plus ~s is not integer text", [NS])
         end,
-    seq_length_opts(R, {U, N, W});
+    seq_length_opts(R, {U, N, W, M});
+seq_length_opts([<<"min">>, MS | R], {U, P, W, undefined}) ->
+    M = case uint(MS) of
+            I when is_integer(I) -> I;
+            error -> load_error('bad-directive', "length min ~s is not an unsigned decimal integer", [MS])
+        end,
+    seq_length_opts(R, {U, P, W, M});
+seq_length_opts([<<"min">>], _) ->
+    load_error('bad-directive', "length: min with no <m>", []);
 seq_length_opts([Tok | _], _) ->
     load_error('bad-directive', "length: ~s is not expected here", [Tok]).
 
@@ -2961,8 +2982,8 @@ seq_close(#{type := choice, hdr := {N, Ext}} = F0) ->
     end;
 seq_close(#{type := length, hdr := {ref, Name, U}, lines := Ls}) ->
     {lenref, Name, U, lists:reverse(Ls)};
-seq_close(#{type := length, hdr := {Len, Unit, Plus}, lines := Ls}) ->
-    {len, Len, Unit, Plus, lists:reverse(Ls)};
+seq_close(#{type := length, hdr := {Len, Unit, Plus, Min}, lines := Ls}) ->
+    {len, Len, Unit, Plus, Min, lists:reverse(Ls)};
 seq_close(#{type := chain, lines := Ls}) ->
     EndsFx = case Ls of [fx | _] -> true; _ -> false end,
     [First | Rest] = seq_parts(lists:reverse(Ls), [], []),
@@ -3140,7 +3161,7 @@ inner_lines(Lines) -> [F || {F, _Mode} <- inner_modes(Lines)].
 inner_modes(Lines) ->
     lists:append([case L of
                       {inner, F, Mode, _} -> [{F, Mode}];
-                      {len, _, _, _, Body} -> inner_modes(Body);
+                      {len, _, _, _, _, Body} -> inner_modes(Body);
                       {lenref, _, _, Body} -> inner_modes(Body);
                       _ -> []
                   end || L <- Lines]).
@@ -3164,7 +3185,7 @@ framing_walk(Lines, Whole) ->
                          "framing self: group ~s rest runs to the end of the message with no length ... whole before it",
                          [List]);
          ({sgroup, _, _, _}, W) -> W;
-         ({len, _, _, _, _}, W) -> W;
+         ({len, _, _, _, _, _}, W) -> W;
          ({lenref, _, _, _}, W) -> W;
          %% the parts of a chain are one block
          ({chain, First, Parts, _}, W) -> framing_walk(lists:append([First | Parts]), W), W;
@@ -3185,7 +3206,7 @@ inner_reach(Common, Kinds) ->
     Set = fun Set(Lines, Keys) ->
                   [case L of
                        {inner, F, Partial, _} -> {inner, F, Partial, Keys};
-                       {len, Len, Unit, Plus, Body} -> {len, Len, Unit, Plus, Set(Body, Keys)};
+                       {len, Len, Unit, Plus, Min, Body} -> {len, Len, Unit, Plus, Min, Set(Body, Keys)};
                        {lenref, Id, U, Body} -> {lenref, Id, U, Set(Body, Keys)};
                        _ -> L
                    end || L <- Lines]
@@ -3376,9 +3397,9 @@ seq_res([{uchoice, N, Ext, Alts} | Rest], Env, Decl, St, Acc) ->
                                           {{I, Body1}, S1}
                                   end, St, Alts),
     seq_res(Rest, Env, Decl, St1, [{uchoice, N, Ext, Alts1} | Acc]);
-seq_res([{len, Len, Unit, Plus, Body} | Rest], Env, Decl, St, Acc) ->
+seq_res([{len, Len, Unit, Plus, Min, Body} | Rest], Env, Decl, St, Acc) ->
     {Body1, St1} = seq_res_block(Body, Env, St),
-    seq_res(Rest, Env, Decl, St1, [{len, Len, Unit, Plus, Body1} | Acc]);
+    seq_res(Rest, Env, Decl, St1, [{len, Len, Unit, Plus, Min, Body1} | Acc]);
 %% a `length @` names a count as a group does (ruling 1 of 0.83)
 seq_res([{lenref, Name, U, Body} | Rest], Env, Decl, St, Acc) ->
     Id = count_id("length", Name, Env),
@@ -4008,7 +4029,7 @@ rest_block([L | Rest], After0, Ctx) ->
         %% group is (0.34)
         {inner, Format, _, _} when After ->
             load_error('bad-directive', "inner ~s is not the last line of its extent", [Format]);
-        {len, _, _, _, Body} -> rest_block(Body, false, top);
+        {len, _, _, _, _, Body} -> rest_block(Body, false, top);
         {lenref, _, _, Body} -> rest_block(Body, false, top);
         {chain, First, Parts, EndsFx} ->
             N = length(Parts),

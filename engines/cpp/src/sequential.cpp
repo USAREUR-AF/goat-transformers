@@ -1323,7 +1323,9 @@ Pack parse_seq_pack(const std::string& text, const std::string& source) {
                 continue;
             }
             n.len = small_len(t[1], "a length field");
-            bool unit = false, plus = false, whole = false;
+            // v0.60 ruling 1: the words after the bit length in any order, each
+            // at most once; `min <m>` an unsigned decimal integer (0.11 ruling 2).
+            bool unit = false, plus = false, whole = false, min = false;
             for (std::size_t k = 2; k < t.size(); ++k) {
                 if ((t[k] == "bytes" || t[k] == "bits") && !unit) {
                     unit = true;
@@ -1333,10 +1335,32 @@ Pack parse_seq_pack(const std::string& text, const std::string& source) {
                     ++k;
                 } else if (t[k] == "whole" && !whole) {
                     whole = true;
+                } else if (t[k] == "min" && !min && k + 1 < t.size() && parse_u64(t[k + 1], n.min)) {
+                    min = true;
+                    ++k;
                 } else {
-                    throw bad("after its bit length a 'length' takes 'bytes' or 'bits', 'plus <n>' and 'whole', each once; got '" +
+                    throw bad("after its bit length a 'length' takes 'bytes' or 'bits', 'plus <n>', 'whole' and "
+                              "'min <m>', each once; got '" +
                               t[k] + "'");
                 }
+            }
+            if (min && whole) throw bad("'min' is not allowed with 'whole'");
+            if (min) {
+                // v0.60 Load errors: <m> at most the largest extent the field
+                // can state, 2^len - 1 - n.
+                const std::uint64_t top = n.len >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << n.len) - 1;
+                bool fits = true;
+                if (n.plus >= 0) {
+                    const std::uint64_t pl = static_cast<std::uint64_t>(n.plus);
+                    fits = pl <= top && n.min <= top - pl;
+                } else {
+                    // 2^len - 1 + |n|; when that passes 64 bits every <m> fits.
+                    const std::uint64_t add = static_cast<std::uint64_t>(-(n.plus + 1)) + 1;
+                    fits = top > ~std::uint64_t{0} - add || n.min <= top + add;
+                }
+                if (!fits)
+                    throw bad("'min " + std::to_string(n.min) +
+                              "' is above the largest extent the length field can state");
             }
             if (whole) {
                 if (n.unit_bits) throw bad("'length ... whole' counts bytes; 'bits' is not allowed with it");
@@ -2637,6 +2661,11 @@ void decode_node(SeqIn& in, const SeqNode& n, Item& out, Decoder& d) {
             if (!stated_units(stated, n.plus, units) || units > (kNoExtent >> 4))
                 in.malformed("the stated length " + std::to_string(stated) + " is below 'plus " +
                              std::to_string(n.plus) + "', or too large");
+            // v0.60: the stated extent, whatever the input holds after it
+            // (ruling 2), before any line of the block, `inner` included (ruling 6).
+            if (units < n.min)
+                in.malformed("the stated extent of " + std::to_string(units) + (n.unit_bits ? " bits" : " bytes") +
+                             " is below 'min " + std::to_string(n.min) + "'");
             const std::uint64_t bits = n.unit_bits ? units : units * 8;
             const std::uint64_t outer = in.ext != kNoExtent ? in.ext : in.have;
             // Also against the input, which a whole length inside the block
@@ -3645,6 +3674,12 @@ void encode_node(SeqOut& out, const std::vector<SeqNode>& lines, std::size_t ind
                 return;
             }
             const std::uint64_t units = n.unit_bits ? out.cur - start : (out.cur - start) / 8;
+            // v0.60: the written block, after its padding (ruling 5), in its own
+            // units, before the length field is filled in.
+            if (units < n.min)
+                throw Error(ErrorKind::TransformEncode, p.format, "",
+                            "the block of " + std::to_string(units) + (n.unit_bits ? " bits" : " bytes") +
+                                " is shorter than 'min " + std::to_string(n.min) + "'");
             const std::int64_t stated = static_cast<std::int64_t>(units) + n.plus;
             if (stated < 0 || (n.len < 64 && (static_cast<std::uint64_t>(stated) >> n.len) != 0))
                 throw Error(ErrorKind::TransformEncode, p.format, "",
