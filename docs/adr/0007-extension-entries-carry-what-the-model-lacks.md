@@ -163,8 +163,8 @@ commit and fills in this table.
 - Every entry says which pack wrote it and from which source field, so a
   reader of a converted track can trace the value back. For an entry read
   from a container, the source and producer are the sending node's claim.
-- The register turns usage into model work: an entry in the counter with no
-  register row is a key to review.
+- The register turns usage into model work: an unregistered key in the
+  translator's log is a key to review.
 - Packs, engines and outputs that use no `extend` line see no change; an
   entity with no entries has no `extensions` list.
 - A format with no name/value container cannot carry entries; it lists

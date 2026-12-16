@@ -8112,3 +8112,244 @@ does not equal the bytes the collection takes is `malformed-wire`.
     another wire is accepted as the line is read and refused after the
     file, whatever the pack's layout: a `bits` pack with `layout
     sequential` included.
+
+---
+
+# Version 0.62: extension entries
+
+Status: Draft. A value that no output can write today rides in one list of
+the `core` module, `extensions`, as typed entries (ADR 0007). A pack writes an
+entry from one of its own fields with the directive `extend`; a pack whose
+format has a generic name/value container carries the whole list with the
+directive `extensions`. No other line of the library reads an entry.
+
+## Model additions
+
+`model/core.def` gains the list `extensions` and the keys `ext_key`,
+`ext_type`, `ext_text`, `ext_int`, `ext_float`, `ext_unit`, `ext_source` and
+`ext_producer` (types in ADR 0007, Changes); its version becomes 0.4.0. An
+item of `extensions` is one **entry**:
+
+| Key | Holds |
+|---|---|
+| `ext_key` | the entry's name: `[a-z][a-z0-9_]*`, at most 48 bytes |
+| `ext_type` | `text`, `int` or `float` |
+| `ext_text`, `ext_int`, `ext_float` | the value; exactly the one `ext_type` names is present |
+| `ext_unit` | the unit, at most 32 bytes; absent when the value has none |
+| `ext_source` | where the value was read, at most 128 bytes |
+| `ext_producer` | the pack that wrote the entry, at most 64 bytes |
+
+An entity holds at most 16 entries, and an `ext_text` value at most 256 bytes
+of UTF-8. An entity with no entries has no `extensions` list: decode never
+gives a present, empty `extensions`.
+
+## `extend`
+
+`extend` and `extensions` join the directives of a pack (ruling 5 of 0.11,
+`unknown-directive`).
+
+```
+extend <ext_key> <locator> <text|int|float> [unit <unit>] [<transform>]
+```
+
+An `extend` line stands among the common lines or in a kind, where a `field`
+line of the entity may stand. It reads its locator as a `field` line of the
+same place reads it, through the transform, and appends one entry on decode.
+
+- **Transform.** Without one, the transform is `string` for `text`, `int` for
+  `int` and `float` for `float`. The transform must yield the type the line
+  names: `string` for `text`, `int` for `int`, `float` for `float`
+  (`key-type-mismatch` otherwise, as for a `field` line). A transform the
+  wire does not have is `bad-directive` (ruling 5 of 0.11), the default
+  transform included: an `extend` on `bits` names its transform.
+- **The entry.** `ext_key` and `ext_type` are the line's; the value is the
+  decoded value; `ext_unit` is the `unit` argument, absent without one.
+  `ext_source` is `<format>/<kind>/<locator>`, or `<format>/<locator>` in a
+  pack without kinds, with the locator as the line writes it, unquoted.
+  `ext_producer` is `<format>@<version>` from the pack's `format` and
+  `version` lines. A pack cannot set either.
+- **Absent.** A locator that is absent on the wire gives no entry. A
+  transform that fails is `transform-decode`, as for a `field` line.
+- **Other lines of the same locator.** A `field` line may read the same
+  locator into a model key; both are kept. An `extend` line does not count as
+  mapping its locator for residue: where the locator is otherwise unmapped,
+  its text stays in residue as before, so a same-format round trip is
+  unchanged by adding an `extend` line.
+- **Encode.** `extend` writes nothing.
+
+### Load checks
+
+| Check | Error kind |
+|---|---|
+| `ext_key` matches `[a-z][a-z0-9_]*` and is at most 48 bytes | `bad-directive` |
+| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is at most 32 bytes | `bad-directive` |
+| the line is not inside a `group` block, and the pack is not of `layout sequential` | `bad-directive` |
+| `ext_key` is not the name of a key or list of `core` (a pack writes those bare, so they are the model keys an `ext_key` can equal) | `extension-shadows-key` |
+| the pack has at most 16 `extend` lines | `extension-limit` |
+| the line's `ext_source` is at most 128 bytes and the pack's `ext_producer` at most 64 | `extension-limit` |
+| an `ext_key` appears once among the common lines and one kind together | `duplicate-extension` |
+
+`extension-shadows-key` says the pack should map the value with `field`: the
+model already has a key for it. A key of another module is written
+`<module>.<name>` and never equals an `ext_key`: the `remote-id` example below
+reads `rid.operator_lat` with `field` and the same bits as entry
+`operator_lat` with `extend`.
+
+## `extensions`
+
+```
+extensions <locator>
+```
+
+One `extensions` line may stand among the common lines or in a kind; a second
+in one scope (common lines plus one kind) is `bad-directive`, as is one inside
+a `group`. The pack's wire must be `xml` or `json` (`extension-wire`
+otherwise). The locator is a group locator of the wire (0.7): an element path
+on `xml`, a member path on `json`. The engine, not the pack, lays out the
+items:
+
+| Wire | Container | An item is | Members |
+|---|---|---|---|
+| `xml` | the element at the path | each child element `entry` | attributes `key`, `type`, `value`, `unit`, `source`, `producer` |
+| `json` | the member at the path, an array | each array element, an object | members `key`, `type`, `value`, `unit`, `source`, `producer` |
+
+`value` holds the entry's `ext_text`, `ext_int` or `ext_float`. On `xml` it is
+the attribute text: as is for `text`, in the grammar of the `int` and `float`
+transforms for the others (ruling 2 of 0.11). On `json` it is a string for
+`text` and a number for `int` and `float`, an `int` value an integer within the
+64-bit signed range. `unit` is left out when the entry has none; every other
+member is required.
+
+### Decode
+
+When the container is present, each item becomes one entry, in wire order,
+with its `source` and `producer` unchanged: an entry keeps its first source
+and producer across hops. An absent container, a `json` `null`, and a
+container with no items give no entries. The container and its items are not
+residue.
+
+A container's items come from any sender, so each is checked as strictly as an
+`extend` line. An item fails the decode with `extension-invalid` when: `key`
+does not follow the rules of `ext_key`; `type` is not `text`, `int` or
+`float`; `value` does not parse as that type; a required member is missing; a
+member or attribute other than the six is present; on `xml`, the container
+holds a child element that is not `entry`, or an `entry` holds an element or
+text; on `json`, the container is not an array, an item is not an object, or a
+member has the wrong JSON type. An item whose `unit` is over 32 bytes, `source`
+over 128 or `producer` over 64, or whose text value is over 256 bytes, fails
+with `extension-too-large`.
+
+### Encode
+
+When the entity has `extensions`, the engine writes one item per entry, in
+order, at the locator: on `xml` at the position a `group` line at that place
+would take (0.7, Encode), on `json` an array at the member. Attributes and
+members are written in the order of the table above. Each entry is checked by
+the rules of Decode before it is written: a failing entry is
+`extension-invalid` or `extension-too-large`, and nothing is written. An
+entity with no `extensions` writes nothing; there is no empty container.
+
+## The entries of one decode
+
+The entries of an entity are, in this order: the items of the `extensions`
+container, then one entry per `extend` line that gave a value, in line order,
+common lines before the kind's. Two entries may share an `ext_key` when one
+comes from a container. The 17th entry fails the decode with
+`extension-too-large`, whichever line or item gave it.
+
+Entries are checked after every `field`, `group` and `when` of the decode has
+been read: a decode that fails for another reason reports that failure. Among
+the entries, the first failure in the order above is the error of the decode.
+Entries are not list items under the limit of ruling 7 of 0.11; their own
+bound is 16.
+
+## No line reads an entry
+
+No `field`, `also`, `group`, `requires`, `default`, `when`, `via` or `typemap`
+line of a pack, and no `derive` line of a module, names `extensions` or an
+`ext_` key of `core`: `extension-read` at load. `convert` with context that
+names one of them is `extension-read`, checked where 0.6 checks a context key
+against the model. `extend` and `extensions` are the only lines that touch the
+list.
+
+## Capability
+
+An `extend` line and an `extensions` line each add the entry `extensions[]` to
+`model_keys` at their place (ruling 6 of 0.11), once per pack. A conversion
+from a pack with either line to a pack with an `extensions` line carries
+`extensions[]`; to any other pack it is dropped and the capability report
+lists it among `dropped`. `extend` does not make a pack a target for the list:
+`convert` to a pack whose only touch of the list is `extend` drops the
+entries.
+
+## Error kinds added in 0.62
+
+| Kind | Raised by | When |
+|---|---|---|
+| `extension-shadows-key` | load of a pack | `extend` names an `ext_key` the model has |
+| `extension-limit` | load of a pack | more than 16 `extend` lines; an `ext_source` over 128 bytes or an `ext_producer` over 64 |
+| `duplicate-extension` | load of a pack | one `ext_key` twice among the common lines and one kind |
+| `extension-read` | load of a pack or a module; `convert` with context | a line other than `extend` and `extensions`, or a context key, names `extensions` or an `ext_` key |
+| `extension-wire` | load of a pack | `extensions` on a wire other than `xml` and `json` |
+| `extension-too-large` | `decode`, `encode`, `convert` | a 17th entry; a value or member over its bound |
+| `extension-invalid` | `decode`, `encode`, `convert` | an entry or container item that breaks a rule of Decode |
+
+The line checks of `extend` (`bad-directive`) run in the order of ruling 5b of
+0.11: the argument count, then the transform, then the locator form, then the
+key and type words. After the file is read, the new load kinds follow
+`key-type-mismatch` in the order of the table above, each over every line
+before the next starts.
+
+## Example
+
+The `remote-id` pack reads the operator's position from the System message
+into `rid.operator_lat` and `rid.operator_lon`, and no output writes them. Two
+lines in its `system` kind
+
+```
+extend  operator_lat  0:16:32  float  unit deg  sscale:1/10000000
+extend  operator_lon  0:48:32  float  unit deg  sscale:1/10000000
+```
+
+give each System message two entries, `ext_source`
+`remote-id/system/0:16:32` and `remote-id/system/0:48:32`, `ext_producer`
+`remote-id@<version>`. The `cot-xml` pack's line
+
+```
+extensions  detail/goat_extensions
+```
+
+writes them into the event as
+
+```
+<detail><goat_extensions>
+  <entry key="operator_lat" type="float" value="…" unit="deg" source="remote-id/system/0:16:32" producer="remote-id@…"/>
+  …
+</goat_extensions></detail>
+```
+
+and a node that decodes that event gets the same two entries back, with their
+first source and producer.
+
+## Vectors
+
+- `conformance-ext-xml` and `conformance-ext-json`: `extend` lines of each
+  type, with and without `unit` and a transform, a locator read by a `field`
+  line too, an absent locator, residue kept for an unmapped locator; an
+  `extensions` container decoded and encoded, with entries from both, and
+  each `extension-invalid` and `extension-too-large` case of Decode and
+  Encode, the 17th entry among them;
+- `conformance-ext-bits`: `extend` on a fixed layout with a named transform;
+  conversion to `conformance-ext-xml` carries the entries, to a pack without
+  `extensions` drops them;
+- capability vectors for `extensions[]` carried and dropped;
+- load vectors `extension-01` onward: each load kind above, each
+  `bad-directive` of the line, `extend` in a group and in a sequential layout,
+  `extensions` on `bits`, and context naming `ext_key`.
+
+## Not in 0.62
+
+`extend` in a sequential layout, and an `extensions` container on a wire
+other than `xml` and `json`. The register of extension keys
+(`docs/extension-register.md`) and the counter of entries are ADR 0007's, not
+the engines'.
