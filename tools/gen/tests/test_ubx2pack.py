@@ -179,7 +179,7 @@ class Layout(UbxCase):
         self.assertIn("layout        sequential\n", var)
         self.assertIn("when  8  181\nwhen  8  98\nwhen  8  1\n", var)
         # text to the end of the payload: a rest group of bytes
-        self.assertIn("kind  nav_text\nwhen  8  82\nrequires  ubxnav.nav_text_code\nlength  16  bytes\n"
+        self.assertIn("kind  nav_text\nwhen  8  82\nrequires  ubxnav.nav_text_code\nlength  16  bytes  min  2\n"
                       "  field  ubxnav.nav_text_code  16  uint\n  group  ubxnav.nav_text_text  rest\n"
                       "    field  ubxnav.nav_text_text_byte  8  uint\n  end\nend\n", var)
         # a group repeated to the end, its bit field's unnamed bits a pad
