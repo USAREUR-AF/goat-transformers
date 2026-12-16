@@ -4,5 +4,6 @@
   "to": "ubx-log",
   "input": "b56221116400ab02301c0770eb5cdec3b58c633a11029662924c6db616e04405a0774e01b528255539fcfca8bdcfd3fc4123aa50c63681a44a0a58f8ce1d2f4c53f106a0d7c4ddf35b18b447e0eb8b9b647f62efe85239431097e7ea754dbe3efa2095927e746ce602",
   "expect_error": "malformed-wire",
-  "reference": "a log_batch frame whose payload length states 100 bytes and which holds 99: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-2111-log_batch.json, written by tools/gen/ubx2pack.py from sample values, cut after 99 payload bytes",
+  "reference": "a frame of log_batch whose payload length states 100 bytes and which holds 99: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

@@ -4,5 +4,6 @@
   "to": "ubx-rxm-var",
   "input": "b56202840200bf",
   "expect_error": "malformed-wire",
-  "reference": "a rxm_meas20 frame whose payload length states 2 bytes and which holds 1: the length extent ends beyond the input (engine-spec 0.8)"
+  "source": "synthetic: the input of vectors/rt-0284-rxm_meas20.json, written by tools/gen/ubx2pack.py from sample values, without its last byte",
+  "reference": "a frame of rxm_meas20 whose payload length states 2 bytes and which holds 1: the length extent ends beyond the input (engine-spec 0.83, ruling 17)"
 }

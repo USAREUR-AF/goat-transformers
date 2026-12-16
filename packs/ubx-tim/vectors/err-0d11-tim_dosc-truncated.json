@@ -4,5 +4,6 @@
   "to": "ubx-tim",
   "input": "b5620d110800ab82745e59c8e2",
   "expect_error": "malformed-wire",
-  "reference": "a tim_dosc frame whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-0d11-tim_dosc.json, written by tools/gen/ubx2pack.py from sample values, cut after 7 payload bytes",
+  "reference": "a frame of tim_dosc whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }

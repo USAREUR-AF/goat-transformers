@@ -4,5 +4,6 @@
   "to": "ubx-nav",
   "input": "b5620107340055c4ac772c055f360f4b000d63cfd3e4b65327bb0ad8fa925e5cce69b2e021400665f5175ae9c8eead6d1cc501f2ef9c5573a9",
   "expect_error": "malformed-wire",
-  "reference": "a nav_pvt frame whose payload length states 52 bytes and which holds 51: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+  "source": "synthetic: the input of vectors/rt-0107-nav_pvt.json, written by tools/gen/ubx2pack.py from sample values, cut after 51 payload bytes",
+  "reference": "a frame of nav_pvt whose payload length states 52 bytes and which holds 51: its last field lies beyond the input (engine-spec 0.5, bits wire)"
 }
