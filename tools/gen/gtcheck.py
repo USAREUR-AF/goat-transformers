@@ -713,14 +713,14 @@ class Node:
     __slots__ = ("d", "line", "args", "body", "kinds", "key", "loc", "tr", "targs", "via",
                  "opts", "also", "value", "mode", "count", "item", "conds", "name", "bits",
                  "unit", "plus", "whole", "start", "path", "absent", "fields", "col", "size", "gate", "with_", "uper",
-                 "values", "ranges", "until", "stop", "as_key", "names", "at", "optional", "part", "range")
+                 "values", "ranges", "until", "stop", "as_key", "names", "at", "optional", "part", "range", "min")
 
     def __init__(self, d, line, args):
         self.d, self.line, self.args = d, line, args
         self.body = self.kinds = self.key = self.loc = self.tr = self.targs = self.via = None
         self.opts = self.also = self.value = self.mode = self.count = self.item = None
         self.conds = self.name = self.bits = self.unit = self.plus = self.whole = None
-        self.range = None
+        self.range = self.min = None
         self.start = self.path = self.absent = self.fields = self.col = self.size = self.gate = self.with_ = self.uper = None
         self.values = self.ranges = None
         self.until = self.stop = None
@@ -2224,6 +2224,7 @@ class _Loader:
         if not a or not _UINT.match(a[0]) or not 1 <= int(a[0]) <= 64:
             self.bad(node, "`length` takes a field length of 1 to 64 bits")
         node.bits, node.unit, node.plus, node.whole = int(a[0]), None, None, False
+        node.min = None
         i = 1
         while i < len(a):
             word = a[i]
@@ -2234,11 +2235,20 @@ class _Loader:
                 i += 1
             elif word == "whole" and not node.whole:
                 node.whole = True
+            elif word == "min" and node.min is None and i + 1 < len(a) and _UINT.match(a[i + 1]):
+                # spec 0.60: `min <m>`, an unsigned decimal integer, at most once
+                node.min = int(a[i + 1])
+                i += 1
             else:
                 self.bad(node, "`length` argument `%s` is unknown, repeated or incomplete" % word)
             i += 1
         if node.whole and node.unit == "bits":
             self.bad(node, "`length ... bits whole`")
+        if node.min is not None:
+            if node.whole:
+                self.bad(node, "`length ... whole` with `min` (spec 0.60)")
+            if node.min > 2 ** node.bits - 1 - (node.plus or 0):
+                self.bad(node, "`min %d` above the largest extent the field can state (spec 0.60)" % node.min)
         if node.whole and self.pack.armor == "sixbit":
             self.bad(node, "`length ... whole` in a pack with `armor sixbit` (ruling 3 of 0.14)")
         node.unit, node.plus = node.unit or "bytes", node.plus or 0
