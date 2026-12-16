@@ -8265,8 +8265,8 @@ bound is 16.
 
 ## No line reads an entry
 
-No `field`, `also`, `group`, `requires`, `default`, `when`, `via` or `typemap`
-line of a pack, and no `derive` line of a module, names `extensions` or an
+No `field`, `also`, `group`, `requires`, `default` or `when` line of a pack,
+and no `derive` line of a module, names `extensions` or an
 `ext_` key of `core`: `extension-read` at load. `convert` with context that
 names one of them is `extension-read`, checked where 0.6 checks a context key
 against the model. `extend` and `extensions` are the only lines that touch the
@@ -8374,6 +8374,28 @@ first source and producer.
    with `type` `int` gives `ext_int`, and so on; the other two value keys are
    absent. On encode, an entry whose `ext_type` names a value key that is
    absent, or that also holds another value key, is `extension-invalid`.
+
+6. **Before the `wire` line.** `extend` and `extensions` have locators and
+   stand after the `wire` line, as `field` does (ruling 5b of 0.11): either
+   before it is `missing-wire`.
+7. **Gate blocks.** On a fixed layout `extend` may stand inside a gate block
+   (0.17), where a `field` line may; the gate decides whether it is read.
+8. **Order of checks.** Ruling 1 is checked before the per-line model checks
+   of 0.4. An `extend` line's `key-type-mismatch` is found in line order among
+   the `field` lines. Within one container item, `extension-invalid` is
+   reported before `extension-too-large`; the count of 16 is checked before
+   the item's own members, so a 17th item is `extension-too-large` whatever
+   it holds.
+9. **Strict entries.** On encode, an entry that holds a key other than the
+   eight is `extension-invalid`. On decode and encode, an empty `unit` is
+   `extension-invalid`: an entry with no unit has no `unit` member.
+10. **`bits` length.** On a fixed layout the bits an `extend` line reads count
+    toward the message length as a `field` line's do: decode requires them,
+    and encode writes a message of that length, with the bits no line writes
+    zero, as for any unmapped bits.
+11. **A common `extend` line in a pack with kinds** names the kind the decode
+    selected in its `ext_source`. The load bound of 128 bytes is checked with
+    the longest kind name of the pack.
 
 ## Not in 0.62
 
