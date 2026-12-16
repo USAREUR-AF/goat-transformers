@@ -126,6 +126,20 @@ the work list for this record.
    A decoded value no output writes is listed under "Not carried" with the
    reason "no shared-model key exists", not given a key in advance.
 
+## Decisions recorded on 2026-12-16
+
+The maintainers decided these questions for the first consumers to move,
+open-billie and the sensor-edge TypeScript workspace. Each applies a decision
+above; open-billie ADR 0001 records the same five.
+
+| Question | Decision | Where it applies |
+|---|---|---|
+| Do the nodes of the private sensor-edge TypeScript workspace move to the open-billie runtime? | Yes. Their vendor radar packs live in the overlay | Decision 4 |
+| Which formats does a node write itself? | All four: CoT, CAT062, SAPIENT and ISA. open-billie's own SAPIENT encoder stays until spec 0.58 is built and its comparison reaches 719 of 719 fields | Decision 7 |
+| How far does the shared model widen now? | Only by keys an output can carry today | Decision 8 |
+| What does a Remote ID kid do with a track it judges spoofed? | Publishes it with its spoof verdict and reasons, like every other track; the processor tier drops | Decision 4: the kid selects the `remote-id` packs and adds its verdict, it does not filter |
+| Is a sensor link captured? | Yes, by default; off is an exception a kid declares (open-billie ADR 0002). Captures stay out of this repository; recorded frames become conformance vectors only in the overlay | Decision 2 |
+
 ## What is built and what is not
 
 | Piece | Status |
