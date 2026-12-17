@@ -376,7 +376,8 @@ def build_files(out):
         keep.setdefault(d, set()).add(name)
     for d in ["packs/gdl90/vectors"] + sorted({k for k in keep if k != "packs/gdl90/vectors"}):
         for old in out.listdir(d):
-            ours = d == "packs/gdl90/vectors" or old.startswith("to-gdl90-")
+            # golden-*.json in packs/gdl90/vectors are written by tools/gen/golden-gdl90.py
+            ours = (d == "packs/gdl90/vectors" and not old.startswith("golden-")) or old.startswith("to-gdl90-")
             if ours and old not in keep.get(d, set()):
                 out.remove(d + "/" + old)
     return {"gdl90": len(vecs)}
