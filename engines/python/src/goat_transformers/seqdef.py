@@ -1011,10 +1011,6 @@ def parse_seq_pack_text(text, *, source="pack.def"):
         where = "%s:%d" % (source, lineno)
         prev_field, last_field = last_field, None
         try:
-            if kw == "extensions":  # 0.62 ruling 12: a line check, on a sequential layout too
-                from .errors import ExtensionWire
-                raise ExtensionWire("'extensions' is a line of the xml and json wires, not bits, at %s" % where,
-                                    format=fmt, locator=args[0])
             if kw == "extend":  # 0.62: not in a sequential layout
                 raise bad("'extend' in a sequential layout", lineno, args[1])
             if wired is None and kw in NEEDS_WIRE and kw != "layout":

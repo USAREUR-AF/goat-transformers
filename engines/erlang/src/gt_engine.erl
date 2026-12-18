@@ -989,7 +989,7 @@ ext_items(xml, {ok, {element, _, _, Children, Text}}, {Bytes, Loc}, Fail) ->
                      case lists:all(fun(C) -> lists:member(C, " \t\r\n") end, binary_to_list(Text)) of
                          true -> none;
                          false ->
-                             case gt_xml:text_position(Bytes, lists:droplast(Loc)) of
+                             case ?XML(gt_xml:text_position(Bytes, lists:droplast(Loc))) of
                                  P when is_integer(P), P < length(Children) -> P + 1;
                                  _ -> 1
                              end
@@ -1074,11 +1074,11 @@ ext_json_item({object, Ms}) ->
                         [] ->
                             TypeW = Get(<<"type">>),
                             Raw = Get(<<"value">>),
-                            IsNum = (not is_binary(Raw)) andalso gt_json:is_num(Raw),
+                            IsNum = (not is_binary(Raw)) andalso ?JSON(gt_json:is_num(Raw)),
                             Value = case TypeW of
                                         <<"text">> when is_binary(Raw) -> {ok, Raw};
-                                        <<"int">> when IsNum -> gt_json:num_int(Raw);
-                                        <<"float">> when IsNum -> gt_json:num_float(Raw);
+                                        <<"int">> when IsNum -> ?JSON(gt_json:num_int(Raw));
+                                        <<"float">> when IsNum -> ?JSON(gt_json:num_float(Raw));
                                         <<"text">> -> error;
                                         <<"int">> -> error;
                                         <<"float">> -> error;

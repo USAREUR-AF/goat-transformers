@@ -1938,6 +1938,7 @@ enum ExtRaw<'a> {
     Int(i64),
     Num(f64),
     /// a JSON value of another type
+    #[cfg(feature = "json")]
     Other,
 }
 
@@ -8794,7 +8795,10 @@ pub mod jsonwire {
             Ok(())
         }
         walk(&root, "", &mapped, sel.ext_cont.map(|c| c.locator.as_str()), &p.format, &mut d.ent.residue)?;
+        #[cfg_attr(not(feature = "json"), allow(unused_mut))]
         let mut ent = d.finish(p, &sel)?;
+        // geojson shares this code and has no container (ruling 12)
+        #[cfg(feature = "json")]
         if let Some(c) = sel.ext_cont {
             container_entries(p, c, &root, &mut ent)?;
         }
@@ -8803,6 +8807,7 @@ pub mod jsonwire {
 
     /// The items of an `extensions` container (engine-spec v0.62), after
     /// every other line of the decode: each element of the array is one.
+    #[cfg(feature = "json")]
     fn container_entries(p: &Pack, c: &ExtCont, root: &Json, ent: &mut Entity) -> Result<(), Error> {
         let items = match lookup(root, &c.locator) {
             None | Some(Json::Null) => return Ok(()),
@@ -8977,6 +8982,7 @@ pub mod jsonwire {
             lines.push((g.line, &g.locator, jv, false));
         }
         // engine-spec v0.62: the entries as an array, each checked first; none, nothing
+        #[cfg(feature = "json")]
         if let Some(c) = sel.ext_cont {
             let items = ent.lists.get("extensions").map(|v| v.as_slice()).unwrap_or(&[]);
             let mut arr = Vec::with_capacity(items.len());

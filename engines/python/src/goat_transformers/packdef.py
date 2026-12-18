@@ -688,7 +688,8 @@ def line_head(raw, source, lineno, seen, directives=PACK_DIRECTIVES, arg_counts=
     the number of arguments (`bad-directive`), a line that needs the `wire`
     line before it (`missing-wire`), a repeated header line (`bad-directive`),
     the `wire` value (`unknown-wire`) and the `distribution` value
-    (`bad-directive`). `seen` holds the header values read so far and is
+    (`bad-directive`); then whether the wire takes an `extensions` or `extend`
+    line (rulings 12 and 20 of 0.62). `seen` holds the header values read so far and is
     updated. -> (directive, arguments), or None for a line with no token."""
     toks = tokenize(raw, source=source, lineno=lineno)
     if not toks:
@@ -717,6 +718,12 @@ def line_head(raw, source, lineno, seen, directives=PACK_DIRECTIVES, arg_counts=
         )
     if kw in NEEDS_WIRE and "wire" not in seen:
         raise MissingWire("the line %r stands before the 'wire' line, at %s" % (kw, where), format=fmt)
+    if kw == "extensions" and seen["wire"] not in ("xml", "json"):  # 0.62 ruling 12
+        raise ExtensionWire("'extensions' is a line of the xml and json wires, not %s, at %s" % (seen["wire"], where),
+                            format=fmt, locator=args[0])
+    if kw == "extend" and seen["wire"] == "cdr":  # 0.62 ruling 20: before the line's words
+        raise BadDirective("'extend' is not a line of the cdr wire, whose field lines have no locator, at %s" % where,
+                           format=fmt, locator=args[1])
     if kw in HEADER_ONCE:
         if kw in seen:
             raise BadDirective("a second %r line at %s" % (kw, where), format=fmt)
@@ -2303,16 +2310,6 @@ def parse_pack_text(text, *, source="pack.def"):
         where = "%s:%d" % (source, lineno)
         if kw == "wire":
             wire = args[0]
-        if kw == "extensions" and wire not in ("xml", "json"):  # 0.62 ruling 12: a line check
-            raise ExtensionWire(
-                "'extensions' is a line of the xml and json wires, not %s, at %s" % (wire, where), format=fmt,
-                locator=args[0],
-            )
-        if kw == "extend" and wire == "cdr":  # 0.62 ruling 20: a line check, before the line's words
-            raise BadDirective(
-                "'extend' is not a line of the cdr wire, whose field lines have no locator, at %s" % where,
-                format=fmt, locator=args[1],
-            )
         if kw in ("tag", "key") or (kw == "checksum" and len(args) == 2) or (kw == "length" and wire == "tlv"):
             # a line of the tlv wire (0.13): its form, its place and its wire
             # are checked after the file is read
