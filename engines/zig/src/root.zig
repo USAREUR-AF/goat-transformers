@@ -59,6 +59,7 @@ test "the module loads two packs and converts" {
 test {
     _ = @import("licence.zig");
     _ = @import("controlled_test.zig");
+    _ = @import("ext_test.zig");
 }
 
 // Version 0.29, ruling 3: the library loader with a profile.

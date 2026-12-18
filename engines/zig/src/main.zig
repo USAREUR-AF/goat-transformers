@@ -247,6 +247,14 @@ const EngineError = error{
     @"transform-decode",
     @"malformed-wire",
     @"bad-directive",
+    // Version 0.62
+    @"extension-shadows-key",
+    @"extension-limit",
+    @"duplicate-extension",
+    @"extension-read",
+    @"extension-wire",
+    @"extension-too-large",
+    @"extension-invalid",
     // Version 0.29: a licence file that cannot be read as ruling 1 says, or
     // a profile name that is not one of the three
     @"bad-licence",
@@ -297,6 +305,9 @@ const Diag = struct {
     // `from` different from `to`: the chosen kind must hold one of its
     // keys. Taken by that encode, so an inner encode is not checked.
     held_check: bool = false,
+    // Version 0.62: the entries an encode wrote, checked after the rest of
+    // the encode succeeded (ruling 17)
+    ext_check: ?[]const Entity = null,
 };
 
 // `run`: one message of a run, which ends where its own decode ends.
@@ -532,7 +543,12 @@ const CodeSet = struct {
 
 const max_positions = 16;
 
-const LineTag = enum { field, when, constant, group, element };
+// Version 0.62: `extend` (an entry from one locator) and `extensions` (the
+// container of entries) stand among the lines, at their place.
+const LineTag = enum { field, when, constant, group, element, extend, extensions };
+
+// Version 0.62: the type word of an `extend` line, and of an entry.
+const ExtType = enum { text, int, float };
 
 // One row of a value table: `map <table> <native> <model>`.
 const TableEntry = struct { native: []const u8, model: []const u8 };
@@ -781,6 +797,9 @@ const Line = struct {
     // (`none`: not a type), and the 1-based common line a `when` names
     cdr_ty: CdrTy = .none,
     cdr_n: usize = 0,
+    // Version 0.62: an `extend` line's type word and `unit` argument
+    ext_type: ExtType = .text,
+    ext_unit: ?[]const u8 = null,
 
     fn isField(self: *const Line) bool {
         return self.tag == .field;
@@ -812,7 +831,7 @@ const Line = struct {
     // Does the line map its locator (so the member is not residue)? A
     // `when <locator> present` on a text wire does not (ruling 27 of 0.5).
     fn maps(self: *const Line) bool {
-        if (self.tag == .element) return false;
+        if (self.tag == .element or self.tag == .extend or self.tag == .extensions) return false;
         return !(self.tag == .when and self.wpresent);
     }
     // Version 0.18: is the line suppressed by `with` for this entity or
@@ -1004,6 +1023,8 @@ const Kind = struct {
     // common lines then this kind's lines
     scope: Scope = .{},
     gates: std.ArrayListUnmanaged(*Gate) = .{},
+    // Version 0.62: the line of this kind's `extensions` line; 0: none
+    ext_line: usize = 0,
 };
 
 // A key named by a `field` (with its transform) or a `requires` line, in file
@@ -1013,7 +1034,9 @@ const KeyUse = struct {
     tkind: ?TKind,
     via: []const u8 = "",
     // `as_`: the key a sequential `when … as <key>` binds (Version 0.30)
-    use: enum { field, group, requires, default, with, as_ } = .field,
+    use: enum { field, group, requires, default, with, as_, extend, extensions } = .field,
+    // Version 0.62: an `extend` line's type word
+    etype: ExtType = .text,
     // a `requires <key>=…` term (Version 0.20)
     eq: bool = false,
     // the innermost group the line is in: `model_keys` lists a key inside a
@@ -1030,6 +1053,13 @@ const Pack = struct {
     format: []const u8,
     version: []const u8,
     wire: Wire,
+    // Version 0.62: the first `extend` line, the first `extensions` line, the
+    // common `extensions` line, and a second `extensions` line of one scope
+    // (0: none)
+    ext_extend_line: usize = 0,
+    ext_container_line: usize = 0,
+    ext_common_line: usize = 0,
+    ext_second_line: usize = 0,
     root: []const u8 = "",
     word_bytes: usize = 0,
     // the bit order (`lsb`, `msb`, and `msb-lsb` of Version 0.22)
@@ -1212,13 +1242,28 @@ fn modelKeys(alloc: std.mem.Allocator, p: *const Pack) ![]const []const u8 {
     for (p.key_uses.items) |ku| {
         // `requires` and `default` keys are not mapped keys; a `when … as`
         // key is (rulings 5 and 24 of 0.30)
-        if (ku.use != .field and ku.use != .group and ku.use != .as_) continue;
-        const name = try mkName(alloc, ku.grp, ku.key, ku.use == .group);
+        const name = (try useName(alloc, ku)) orelse continue;
         if (seen.contains(name)) continue;
         try seen.put(name, {});
         try out.append(name);
     }
     return out.toOwnedSlice();
+}
+
+// The model_keys entry of one key use; null: the use maps no key. Version
+// 0.62: an `extend` and an `extensions` line each give `extensions[]`.
+fn useName(alloc: std.mem.Allocator, ku: KeyUse) !?[]const u8 {
+    return switch (ku.use) {
+        .field, .group, .as_ => try mkName(alloc, ku.grp, ku.key, ku.use == .group),
+        .extend, .extensions => "extensions[]",
+        else => null,
+    };
+}
+
+// Version 0.62: a pack with an `extensions` line is a target for the list.
+fn carriesExtensions(p: *const Pack) bool {
+    for (p.key_uses.items) |ku| if (ku.use == .extensions) return true;
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -3097,6 +3142,14 @@ fn finalizeLines(alloc: std.mem.Allocator, p: *Pack, lines: []Line, in_group: bo
     for (lines) |*ln| {
         if (ln.tag == .group) {
             try finalizeGroup(alloc, p, ln.grp.?, in_group, diag);
+        } else if (ln.tag == .extensions) {
+            // Version 0.62: a member path on json
+            if (p.wire == .json) ln.segs = try splitSegs(alloc, ln.locator, '.');
+        } else if (ln.tag == .extend) {
+            // Version 0.62: read as a `field` line of the same place reads
+            ln.tag = .field;
+            defer ln.tag = .extend;
+            try finalizeLine(alloc, p, ln, in_group, diag);
         } else {
             try finalizeLine(alloc, p, ln, in_group, diag);
         }
@@ -3529,7 +3582,7 @@ fn fixedLen(loc: []const u8) ?u64 {
 }
 
 // The directives of a pack (ruling 5 of 0.11).
-const PackDir = enum { format, version, distribution, source, uses, wire, root, field, when, @"const", kind, requires, default, map, typemap, group, end, word_bytes, bit_order, layout, also, pad, @"align", presence, @"if", opt, chain, fx, length, delimiter, start, checksum, tag, key, armor, element, encoding, ext, choice, alt, @"switch", case, @"else", count, inner, framing, charset, cdr, representation };
+const PackDir = enum { format, version, distribution, source, uses, wire, root, field, when, @"const", kind, requires, default, map, typemap, group, end, word_bytes, bit_order, layout, also, pad, @"align", presence, @"if", opt, chain, fx, length, delimiter, start, checksum, tag, key, armor, element, encoding, ext, choice, alt, @"switch", case, @"else", count, inner, framing, charset, cdr, representation, extend, extensions };
 
 // The header lines a pack has given so far, for the line checks.
 const HeaderSeen = struct {
@@ -3541,13 +3594,15 @@ const HeaderSeen = struct {
     wire_line: bool = false,
     // the `wire` line names `cdr` (Version 0.61: a field line has no locator)
     cdr_wire: bool = false,
+    // the wire the `wire` line named (Version 0.62, ruling 12)
+    wire_kind: ?Wire = null,
 };
 
 // Does the directive stand after the `wire` line (ruling 5b of 0.11)?
 fn needsWire(d: PackDir) bool {
     return switch (d) {
         // Version 0.34: `inner` stands after `wire` and `layout sequential`
-        .root, .field, .when, .@"const", .group, .end, .word_bytes, .bit_order, .layout, .also, .pad, .@"align", .presence, .@"if", .opt, .chain, .fx, .length, .inner, .framing => true,
+        .root, .field, .when, .@"const", .group, .end, .word_bytes, .bit_order, .layout, .also, .pad, .@"align", .presence, .@"if", .opt, .chain, .fx, .length, .inner, .framing, .extend, .extensions => true,
         else => false,
     };
 }
@@ -3607,11 +3662,20 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
         .presence => n == 2,
         .also => n == 1 or n == 3,
         .end, .opt, .chain, .fx, .ext, .@"else" => n == 0,
+        // Version 0.62: `extend <ext_key> <locator> <type> [unit <u>]
+        // [<transform>]`, `extensions <locator>`
+        .extend => n >= 3 and n <= 6,
+        .extensions => n == 1,
     };
     if (!ok) return lineBad(diag, alloc, bd, "line {d}: {s} takes another number of arguments", .{ lineno, kw });
     if (needsWire(d) and !hdr.wire) {
         return lineBad(diag, alloc, E.@"missing-wire", "line {d}: {s} stands before the wire line", .{ lineno, kw });
     }
+    // Version 0.62, ruling 12: `extensions` on a wire other than xml and
+    // json, before its locator form is checked
+    if (d == .extensions) if (hdr.wire_kind) |w| if (w != .xml and w != .json) {
+        return lineBad(diag, alloc, E.@"extension-wire", "line {d}: extensions on wire {s}; it is for the xml and json wires", .{ lineno, @tagName(w) });
+    };
     const slot: ?*bool = switch (d) {
         .format => &hdr.format,
         .version => &hdr.version,
@@ -3631,6 +3695,7 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
         if (!wireBuilt(w)) {
             return lineBad(diag, alloc, E.@"unknown-wire", "line {d}: wire {s} is a wire of the specification that this build does not have", .{ lineno, toks[1] });
         }
+        hdr.wire_kind = w;
     }
     if (d == .wire) hdr.cdr_wire = std.mem.eql(u8, toks[1], "cdr");
     if (d == .distribution) _ = parseDist(toks[1]) catch |err|
@@ -3662,6 +3727,110 @@ const FState = struct {
     lineno: usize = 0,
 };
 
+// Version 0.62: the eight keys of an entry, with their types (Model additions).
+const ExtKey = struct { name: []const u8, ty: KeyType };
+const ext_keys = [_]ExtKey{
+    .{ .name = "ext_key", .ty = .string },
+    .{ .name = "ext_type", .ty = .string },
+    .{ .name = "ext_text", .ty = .string },
+    .{ .name = "ext_int", .ty = .int },
+    .{ .name = "ext_float", .ty = .float },
+    .{ .name = "ext_unit", .ty = .string },
+    .{ .name = "ext_source", .ty = .string },
+    .{ .name = "ext_producer", .ty = .string },
+};
+
+// Version 0.62: does the model key name the list `extensions` of core or one
+// of its eight keys?
+fn namesExtension(key: []const u8) bool {
+    const ref = splitKey(key);
+    if (!std.mem.eql(u8, ref.module, "core")) return false;
+    if (std.mem.eql(u8, ref.name, "extensions")) return true;
+    for (ext_keys) |ek| if (std.mem.eql(u8, ek.name, ref.name)) return true;
+    return false;
+}
+
+// Version 0.62: does the text follow the rules of `ext_key`?
+fn extKeyOk(k: []const u8) bool {
+    if (k.len == 0 or k.len > 48) return false;
+    if (k[0] < 'a' or k[0] > 'z') return false;
+    for (k) |c| {
+        if (!((c >= 'a' and c <= 'z') or (c >= '0' and c <= '9') or c == '_')) return false;
+    }
+    return true;
+}
+
+// Version 0.62: the transform an `extend` line of the type yields.
+fn extYields(t: ExtType) KeyType {
+    return switch (t) {
+        .text => .string,
+        .int => .int,
+        .float => .float,
+    };
+}
+
+// Version 0.62: `extend <ext_key> <locator> <text|int|float> [unit <u>]
+// [<transform>]`. The line checks run in the order of ruling 5b of 0.11:
+// the transform, then the locator form, then the key and type words.
+fn extendLine(st: *FState, toks: []const []const u8, cur_gate: ?*Gate) anyerror!void {
+    const alloc = st.alloc;
+    const diag = st.diag;
+    const p = st.p;
+    const lineno = st.lineno;
+    const bd = E.@"bad-directive";
+    const eq = std.mem.eql;
+    const ty: ?ExtType = std.meta.stringToEnum(ExtType, toks[3]);
+    // the arguments after the type word: `unit <u>` then a transform
+    var unit: ?[]const u8 = null;
+    var unit_missing = false;
+    var t_text: ?[]const u8 = null;
+    var extra = false;
+    var i: usize = 4;
+    if (i < toks.len and eq(u8, toks[i], "unit")) {
+        if (i + 1 < toks.len) {
+            unit = toks[i + 1];
+            i += 2;
+        } else {
+            unit_missing = true;
+            i += 1;
+        }
+    }
+    if (i < toks.len) {
+        t_text = toks[i];
+        i += 1;
+    }
+    if (i < toks.len) extra = true;
+    const default_t: []const u8 = if (ty) |t| switch (t) {
+        .text => "string",
+        .int => "int",
+        .float => "float",
+    } else "string";
+    const t = parseTransform(alloc, t_text orelse default_t) catch |err| {
+        if (err == error.OutOfMemory) return err;
+        switch (err) {
+            error.@"unknown-transform" => return lineBad(diag, alloc, err, "line {d}: unknown transform {s}", .{ lineno, t_text.? }),
+            else => return lineBad(diag, alloc, err, "line {d}: the parameters of transform {s} are not valid", .{ lineno, t_text.? }),
+        }
+    };
+    if (isW(p.wire, .cbor)) {
+        if (!cborLocOk(toks[2], false)) return lineBad(diag, alloc, E.@"bad-locator", "line {d}: locator {s} of an extend line is not a cbor path", .{ lineno, toks[2] });
+    } else if (!locatorFormOk(p.wire, false, toks[2], false)) {
+        return lineBad(diag, alloc, E.@"bad-locator", "line {d}: locator {s} does not have the form of a field on the {s} wire", .{ lineno, toks[2], @tagName(p.wire) });
+    }
+    if (!extKeyOk(toks[1])) return lineBad(diag, alloc, bd, "line {d}: extend {s}: an ext_key is [a-z][a-z0-9_]* of at most 48 bytes", .{ lineno, toks[1] });
+    if (ty == null) return lineBad(diag, alloc, bd, "line {d}: extend {s}: the type word {s} is not text, int or float", .{ lineno, toks[1], toks[3] });
+    if (unit_missing) return lineBad(diag, alloc, bd, "line {d}: extend {s}: unit takes a unit", .{ lineno, toks[1] });
+    if (extra) return lineBad(diag, alloc, bd, "line {d}: extend {s}: too many arguments", .{ lineno, toks[1] });
+    if (unit) |u| if (u.len > 32 or u.len == 0) return lineBad(diag, alloc, bd, "line {d}: extend {s}: the unit is over 32 bytes", .{ lineno, toks[1] });
+    // the line stands where a `field` line may; not in a sequential layout
+    // (that pack is read by the sequential parser)
+    if (p.ext_extend_line == 0) p.ext_extend_line = lineno;
+    var ln = Line{ .tag = .extend, .key = toks[1], .locator = toks[2], .transform = t, .lineno = lineno, .gate = cur_gate, .ext_type = ty.?, .ext_unit = unit };
+    if (p.wire == .bits) ln.blen = @intCast(@min(fixedLen(toks[2]) orelse 0, 1 << 20));
+    try curLines(p, false, &st.gtmp).append(ln);
+    try p.key_uses.append(.{ .key = toks[1], .tkind = t.kind, .use = .extend, .etype = ty.? });
+}
+
 // One line of a fixed-layout pack, after the line checks of steps 1 to 6.
 fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
     const alloc = st.alloc;
@@ -3682,7 +3851,8 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
     const gtstack = &st.gtstack;
     const cur_gate: ?*Gate = if (gtstack.items.len > 0) gtstack.items[gtstack.items.len - 1] else null;
     // inside a gate block: `field`, `const`, `default`, a nested `if` and `end` only
-    if (cur_gate != null and !(is(kw, "field") or is(kw, "const") or is(kw, "default") or is(kw, "if") or is(kw, "end"))) {
+    // (Version 0.62, ruling 7: and `extend`)
+    if (cur_gate != null and !(is(kw, "field") or is(kw, "const") or is(kw, "default") or is(kw, "if") or is(kw, "end") or is(kw, "extend"))) {
         return bad(diag, alloc, E.@"bad-directive", "line {d}: {s} inside a gate block", .{ lineno, kw });
     }
     // inside a group: `field`, `const`, `default`, `group`, `if` and `end` only
@@ -4076,6 +4246,26 @@ fn fixedLine(st: *FState, toks: []const []const u8) anyerror!void {
         const tkind: ?TKind = if (cdr and (cdr_ty == .none or t_err != null)) null else t.kind;
         try p.key_uses.append(.{ .key = toks[1], .tkind = tkind, .via = ln.via_name, .grp = if (in_group) gstack.items[gstack.items.len - 1] else null, .rmin = ln.rng_min_raw, .rmax = ln.rng_max_raw });
         if (ln.with_key) |wk| try p.key_uses.append(.{ .key = wk, .tkind = null, .use = .with });
+    } else if (is(kw, "extend")) {
+        try extendLine(st, toks, cur_gate);
+    } else if (is(kw, "extensions")) {
+        // Version 0.62: the wire was checked as the line was read (ruling 12)
+        if (!groupLocatorFormOk(p.wire, toks[1])) {
+            return lineBad(diag, alloc, E.@"bad-locator", "line {d}: extensions locator {s} is not a group locator of the wire", .{ lineno, toks[1] });
+        }
+        // a second `extensions` line in one scope: after the file (ruling 19)
+        const common_has = p.ext_common_line != 0;
+        const kind_has = p.kinds.items.len > 0 and p.kinds.items[p.kinds.items.len - 1].ext_line != 0;
+        if ((common_has or kind_has) and p.ext_second_line == 0) p.ext_second_line = lineno;
+        if (p.kinds.items.len == 0) {
+            if (p.ext_common_line == 0) p.ext_common_line = lineno;
+        } else {
+            const k = &p.kinds.items[p.kinds.items.len - 1];
+            if (k.ext_line == 0) k.ext_line = lineno;
+        }
+        if (p.ext_container_line == 0) p.ext_container_line = lineno;
+        try curLines(p, in_group, gtmp).append(.{ .tag = .extensions, .locator = toks[1], .lineno = lineno });
+        try p.key_uses.append(.{ .key = "extensions", .tkind = null, .use = .extensions });
     } else if (is(kw, "framing")) {
         // Version 0.92, likewise
         return bad(diag, alloc, E.@"bad-directive", "line {d}: framing is for the sequential layout of the bits wire", .{lineno});
@@ -4134,6 +4324,14 @@ fn parsePack(alloc: std.mem.Allocator, def_text: []const u8, diag: *Diag) anyerr
     if (deferred) |d| {
         diag.msg = d.msg;
         return d.err;
+    }
+    // Version 0.62: a second `extensions` line in one scope (ruling 19), then
+    // `extend` and `extensions` in one pack (ruling 2)
+    if (p.ext_second_line != 0) {
+        return bad(diag, alloc, E.@"bad-directive", "line {d}: a second extensions line in one scope", .{p.ext_second_line});
+    }
+    if (p.ext_extend_line != 0 and p.ext_container_line != 0) {
+        return bad(diag, alloc, E.@"bad-directive", "line {d}: a pack with an extend line and an extensions line", .{@max(p.ext_extend_line, p.ext_container_line)});
     }
     if (st.gtstack.items.len > 0) {
         return bad(diag, alloc, E.@"bad-directive", "line {d}: an `if` with no `end`", .{st.gtstack.items[st.gtstack.items.len - 1].lineno});
@@ -4444,6 +4642,18 @@ pub const Engine = struct {
             self.fail(err, "model module: {s}", .{mdiag.msg});
             return err;
         };
+        // Version 0.62: a `derive` line that names an `ext_` key of core
+        for (m.derive_lines.items) |toks| {
+            for (toks[1..], 1..) |t, ti| {
+                if (ti == 2) continue; // the function
+                const name = if (std.mem.startsWith(u8, t, "core.")) t[5..] else if (std.mem.eql(u8, m.name, "core") and std.mem.indexOfScalar(u8, t, '.') == null) t else continue;
+                if (namesExtension(name)) {
+                    const err = E.@"extension-read";
+                    self.fail(err, "module {s}: a derive line names {s}; only extend and extensions touch the entries", .{ m.name, t });
+                    return err;
+                }
+            }
+        }
         if (self.modules.contains(m.name)) {
             const err = E.@"duplicate-module";
             self.fail(err, "module {s} is already loaded", .{m.name});
@@ -4503,8 +4713,12 @@ pub const Engine = struct {
                 }
             }
         }
+        // Version 0.62, ruling 1: a pack with `extend` or `extensions` needs
+        // the list and the eight keys in `core` (before the per-line checks)
+        if (p.ext_extend_line != 0 or p.ext_container_line != 0) try self.extModelCheck(p);
         // module-not-used: every `field` line in every kind, and `requires` keys
         for (p.key_uses.items) |ku| {
+            if (ku.use == .extend or ku.use == .extensions) continue;
             const ref = splitKey(ku.key);
             if (!p.usesModule(ref.module)) {
                 const err = E.@"module-not-used";
@@ -4514,6 +4728,7 @@ pub const Engine = struct {
         }
         // undeclared-key: a key or, for a `group` or a `requires`, a list
         for (p.key_uses.items) |ku| {
+            if (ku.use == .extend or ku.use == .extensions) continue;
             const ref = splitKey(ku.key);
             const m = self.modules.get(ref.module).?;
             if (m.key(ref.name) == null and !m.lists.contains(ref.name)) {
@@ -4526,6 +4741,7 @@ pub const Engine = struct {
         // checks, before the type checks)
         for (p.key_uses.items) |ku| {
             if (ku.use == .requires and ku.eq and self.isList(ku.key)) {
+                // (a `requires` line is never an extend line)
                 const err = E.@"bad-directive";
                 self.fail(err, "pack {s}: requires {s}=…: {s} is a list", .{ p.format, ku.key, ku.key });
                 return err;
@@ -4534,12 +4750,25 @@ pub const Engine = struct {
         // key-type-mismatch: the transform yields the key's type, or, with
         // `via`, the table's model side is of the key's type
         for (p.key_uses.items) |ku| {
+            // Version 0.62: an `extend` line's transform yields its type
+            // word's type, found in line order among the `field` lines
+            if (ku.use == .extensions) continue;
+            if (ku.use == .extend) {
+                const got = yields(ku.tkind.?);
+                if (got != extYields(ku.etype)) {
+                    const err = E.@"key-type-mismatch";
+                    self.fail(err, "pack {s}: extend {s} is {s}, its transform yields {s}", .{ p.format, ku.key, @tagName(ku.etype), @tagName(got) });
+                    return err;
+                }
+                continue;
+            }
             // a `group` naming a scalar key, a `field` naming a list
             const is_list = self.isList(ku.key);
             const fits = switch (ku.use) {
                 .group => is_list,
                 .field, .default, .as_ => !is_list,
                 .requires, .with => true,
+                .extend, .extensions => unreachable,
             };
             if (!fits) {
                 const err = E.@"key-type-mismatch";
@@ -4581,6 +4810,8 @@ pub const Engine = struct {
                 }
             }
         }
+        // Version 0.62: the load kinds of extension entries
+        try self.extLoadChecks(p);
         // every key is known now: each line's key type, each default's value
         try self.resolveLines(p, p.common.items);
         try self.resolveGates(p, p.common_gates.items);
@@ -4615,6 +4846,116 @@ pub const Engine = struct {
         try self.packs.append(p);
         try self.pack_index.put(p.format, p);
         return p;
+    }
+
+    // Version 0.62, ruling 1 (ruling 19 for the order): `core` declares the
+    // list `extensions` and the eight keys with their types.
+    fn extModelCheck(self: *Engine, p: *const Pack) anyerror!void {
+        const core = self.modules.get("core").?;
+        if (!core.lists.contains("extensions") and core.key("extensions") == null) {
+            const err = E.@"undeclared-key";
+            self.fail(err, "pack {s}: module core declares no list extensions", .{p.format});
+            return err;
+        }
+        for (ext_keys) |ek| {
+            if (core.key(ek.name) == null) {
+                const err = E.@"undeclared-key";
+                self.fail(err, "pack {s}: module core declares no key {s}", .{ p.format, ek.name });
+                return err;
+            }
+        }
+        if (!core.lists.contains("extensions")) {
+            const err = E.@"key-type-mismatch";
+            self.fail(err, "pack {s}: extensions of core is a key, not a list", .{p.format});
+            return err;
+        }
+        for (ext_keys) |ek| {
+            if (core.key(ek.name).?.ty != ek.ty) {
+                const err = E.@"key-type-mismatch";
+                self.fail(err, "pack {s}: key {s} of core is {s}, not {s}", .{ p.format, ek.name, @tagName(core.key(ek.name).?.ty), @tagName(ek.ty) });
+                return err;
+            }
+        }
+    }
+
+    // Version 0.62: after `key-type-mismatch`, in the order of the table of
+    // error kinds, each over every line before the next starts.
+    fn extLoadChecks(self: *Engine, p: *const Pack) anyerror!void {
+        const core = self.modules.get("core").?;
+        // extension-shadows-key
+        for (p.key_uses.items) |ku| {
+            if (ku.use != .extend) continue;
+            if (core.key(ku.key) != null or core.lists.contains(ku.key)) {
+                const err = E.@"extension-shadows-key";
+                self.fail(err, "pack {s}: extend {s} names a key of core; map it with field", .{ p.format, ku.key });
+                return err;
+            }
+        }
+        // extension-limit: 16 lines; the source and producer bounds
+        var n: usize = 0;
+        for (p.key_uses.items) |ku| {
+            if (ku.use == .extend) n += 1;
+        }
+        if (n > 16) {
+            const err = E.@"extension-limit";
+            self.fail(err, "pack {s}: {d} extend lines; at most 16", .{ p.format, n });
+            return err;
+        }
+        if (n > 0) {
+            const producer_len = p.format.len + 1 + p.version.len;
+            if (producer_len > 64) {
+                const err = E.@"extension-limit";
+                self.fail(err, "pack {s}: the ext_producer {s}@{s} is over 64 bytes", .{ p.format, p.format, p.version });
+                return err;
+            }
+            var longest: usize = 0;
+            for (p.kinds.items) |k| longest = @max(longest, k.name.len);
+            for (p.common.items) |*ln| {
+                if (ln.tag != .extend) continue;
+                const kpart: usize = if (p.kinds.items.len > 0) longest + 1 else 0;
+                if (p.format.len + 1 + kpart + ln.locator.len > 128) {
+                    const err = E.@"extension-limit";
+                    self.fail(err, "pack {s}: line {d}: the ext_source is over 128 bytes", .{ p.format, ln.lineno });
+                    return err;
+                }
+            }
+            for (p.kinds.items) |k| for (k.lines.items) |*ln| {
+                if (ln.tag != .extend) continue;
+                if (p.format.len + 1 + k.name.len + 1 + ln.locator.len > 128) {
+                    const err = E.@"extension-limit";
+                    self.fail(err, "pack {s}: line {d}: the ext_source is over 128 bytes", .{ p.format, ln.lineno });
+                    return err;
+                }
+            };
+        }
+        // duplicate-extension: among the common lines and one kind
+        const kinds_n = @max(p.kinds.items.len, 1);
+        for (0..kinds_n) |ki| {
+            const kl: []const Line = if (p.kinds.items.len > 0) p.kinds.items[ki].lines.items else &.{};
+            const both = [2][]const Line{ p.common.items, kl };
+            for (both, 0..) |la, ia| for (la, 0..) |*a, ja| {
+                if (a.tag != .extend) continue;
+                for (both, 0..) |lb, ib| for (lb, 0..) |*b, jb| {
+                    if (b.tag != .extend) continue;
+                    if (ib < ia or (ib == ia and jb <= ja)) continue;
+                    if (std.mem.eql(u8, a.key, b.key)) {
+                        const err = E.@"duplicate-extension";
+                        self.fail(err, "pack {s}: line {d}: ext_key {s} is already written at line {d}", .{ p.format, b.lineno, b.key, a.lineno });
+                        return err;
+                    }
+                };
+            };
+        }
+        // extension-read: a line other than `extend` and `extensions` names
+        // the list or an `ext_` key of core
+        for (p.key_uses.items) |ku| {
+            if (ku.use == .extend or ku.use == .extensions) continue;
+            if (namesExtension(ku.key)) {
+                const err = E.@"extension-read";
+                self.fail(err, "pack {s}: a {s} line names {s}; only extend and extensions touch the entries", .{ p.format, @tagName(ku.use), ku.key });
+                return err;
+            }
+        }
     }
 
     // The module files of `models_dir` (Version 0.23, Loading, 1): the names
@@ -5190,6 +5531,12 @@ pub const Engine = struct {
                 self.fail(err, "context key {s} is declared by no loaded module", .{kv.key});
                 return err;
             };
+            // Version 0.62: no context key names an `ext_` key (ruling 13)
+            if (namesExtension(kv.key)) {
+                const err = E.@"extension-read";
+                self.fail(err, "context key {s} names a key of an extension entry", .{kv.key});
+                return err;
+            }
             const mv = readAs(ty, kv.value) catch {
                 const err = E.@"key-type-mismatch";
                 self.fail(err, "context key {s} is {s}; the value {s} is not", .{ kv.key, @tagName(ty), kv.value });
@@ -5235,8 +5582,7 @@ pub const Engine = struct {
             while (ui < im.pos) : (ui += 1) {
                 const ku = p.key_uses.items[ui];
                 // a `when … as` key is a mapped key (rulings 5 and 24 of 0.30)
-                if (ku.use != .field and ku.use != .group and ku.use != .as_) continue;
-                const name = try mkName(self.scratch, ku.grp, ku.key, ku.use == .group);
+                const name = (try useName(self.scratch, ku)) orelse continue;
                 if (seen.contains(name)) continue;
                 try seen.put(name, {});
                 try out.append(name);
@@ -5261,7 +5607,14 @@ pub const Engine = struct {
     // 0.11). `from` is checked, then `to`.
     pub fn capability(self: *Engine, from: []const u8, to: []const u8) !Capability {
         const src = try self.modelKeysOf(from);
-        const dst = try self.modelKeysOf(to);
+        const dst_all = try self.modelKeysOf(to);
+        // Version 0.62: only a pack with an `extensions` line takes the list
+        var dst = dst_all;
+        if (!carriesExtensions(try self.pack(to))) {
+            var kept = std.ArrayList([]const u8).init(self.scratch);
+            for (dst_all) |d| if (!std.mem.eql(u8, d, "extensions[]")) try kept.append(d);
+            dst = kept.items;
+        }
         var carried = std.ArrayList([]const u8).init(self.scratch);
         var dropped = std.ArrayList([]const u8).init(self.scratch);
         for (src) |k| {
@@ -6014,6 +6367,10 @@ const XmlNode = struct {
     // encode: written even when nothing inside it is (an `element` line of
     // 0.18, a group item)
     forced: bool = false,
+    // Version 0.62, ruling 15: text other than whitespace stands directly
+    // before this element in its parent, or after the last child element
+    text_before: bool = false,
+    text_after: bool = false,
 
     fn attr(self: *const XmlNode, name: []const u8) ?[]const u8 {
         for (self.attrs.items) |a| if (std.mem.eql(u8, a.name, name)) return a.value;
@@ -6024,6 +6381,11 @@ const XmlNode = struct {
         return null;
     }
 };
+
+fn allXmlWs(s: []const u8) bool {
+    for (s) |c| if (c != ' ' and c != '\t' and c != '\r' and c != '\n') return false;
+    return true;
+}
 
 fn xmlNewNode(alloc: std.mem.Allocator, name: []const u8) !*XmlNode {
     const node = try alloc.create(XmlNode);
@@ -6195,6 +6557,7 @@ const XmlParser = struct {
         // content
         var textbuf = std.ArrayList(u8).init(self.alloc);
         var closed = false;
+        var last_len: usize = 0;
         while (self.i < self.s.len) {
             if (self.starts("</")) {
                 // the closing tag names the open element
@@ -6219,6 +6582,8 @@ const XmlParser = struct {
                 return mw;
             } else if (self.s[self.i] == '<') {
                 const c = try self.parseElement(depth + 1);
+                c.text_before = !allXmlWs(textbuf.items[last_len..]);
+                last_len = textbuf.items.len;
                 try node.children.append(c);
             } else if (self.s[self.i] == '&') {
                 self.i = try xmlRef(self.s, self.i, &textbuf);
@@ -6228,6 +6593,7 @@ const XmlParser = struct {
             }
         }
         if (!closed) return mw;
+        node.text_after = !allXmlWs(textbuf.items[last_len..]);
         node.has_text = textbuf.items.len > 0;
         node.text = try textbuf.toOwnedSlice();
         return node;
@@ -8355,7 +8721,7 @@ fn decodeScope(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, doc: 
         for (sc.lines) |*ln| {
             const gt = ln.gate orelse continue;
             if (!held[gt.idx] or ln.optional) continue;
-            if (ln.tag == .field or ln.tag == .constant) hreq = @max(hreq, ln.bstart + ln.blen);
+            if (ln.tag == .field or ln.tag == .constant or ln.tag == .extend) hreq = @max(hreq, ln.bstart + ln.blen);
         }
         if (hreq > 0) {
             if (bd.base + hreq > bd.nbits) {
@@ -8736,6 +9102,326 @@ fn innerFailed(diag: *Diag, alloc: std.mem.Allocator, e: Entity, msg: ?[]const u
     return bad(diag, alloc, E.@"transform-decode", "failed fields: {s}", .{text});
 }
 
+// ---------------------------------------------------------------------------
+// Version 0.62: extension entries
+// ---------------------------------------------------------------------------
+
+const ext_members = [_][]const u8{ "key", "type", "value", "unit", "source", "producer" };
+
+fn extInvalid(diag: *Diag, alloc: std.mem.Allocator, n: usize, comptime fmt: []const u8, args: anytype) anyerror {
+    const what = std.fmt.allocPrint(alloc, fmt, args) catch "";
+    return bad(diag, alloc, E.@"extension-invalid", "entry {d}: {s}", .{ n, what });
+}
+
+fn extTooLarge(diag: *Diag, alloc: std.mem.Allocator, n: usize, comptime fmt: []const u8, args: anytype) anyerror {
+    const what = std.fmt.allocPrint(alloc, fmt, args) catch "";
+    return bad(diag, alloc, E.@"extension-too-large", "entry {d}: {s}", .{ n, what });
+}
+
+// The bounds of an entry's members, after its validity: `n` counts from 1.
+fn extBounds(diag: *Diag, alloc: std.mem.Allocator, n: usize, text: ?[]const u8, unit: ?[]const u8, source: []const u8, producer: []const u8) anyerror!void {
+    if (unit) |u| if (u.len > 32) return extTooLarge(diag, alloc, n, "the unit is over 32 bytes", .{});
+    if (source.len > 128) return extTooLarge(diag, alloc, n, "the source is over 128 bytes", .{});
+    if (producer.len > 64) return extTooLarge(diag, alloc, n, "the producer is over 64 bytes", .{});
+    if (text) |t| if (t.len > 256) return extTooLarge(diag, alloc, n, "the text value is over 256 bytes", .{});
+}
+
+fn extEntity(alloc: std.mem.Allocator, key: []const u8, ty: ExtType, value: MV, unit: ?[]const u8, source: []const u8, producer: []const u8) !Entity {
+    var en = Entity.init(alloc);
+    try en.put("ext_key", .{ .str = key });
+    try en.put("ext_type", .{ .str = @tagName(ty) });
+    try en.put(switch (ty) {
+        .text => "ext_text",
+        .int => "ext_int",
+        .float => "ext_float",
+    }, value);
+    if (unit) |u| try en.put("ext_unit", .{ .str = u });
+    try en.put("ext_source", .{ .str = source });
+    try en.put("ext_producer", .{ .str = producer });
+    return en;
+}
+
+// One `entry` element of an xml container.
+fn xmlEntry(alloc: std.mem.Allocator, c: *const XmlNode, n: usize, diag: *Diag) anyerror!Entity {
+    if (!std.mem.eql(u8, c.name, "entry")) return extInvalid(diag, alloc, n, "the element {s} is not entry", .{c.name});
+    if (c.children.items.len > 0) return extInvalid(diag, alloc, n, "the entry holds an element", .{});
+    if (c.has_text) return extInvalid(diag, alloc, n, "the entry holds text", .{});
+    for (c.attrs.items) |a| {
+        for (ext_members) |m| {
+            if (std.mem.eql(u8, m, a.name)) break;
+        } else return extInvalid(diag, alloc, n, "the attribute {s} is not a member of an entry", .{a.name});
+    }
+    for ([_][]const u8{ "key", "type", "value", "source", "producer" }) |m| {
+        if (c.attr(m) == null) return extInvalid(diag, alloc, n, "the attribute {s} is missing", .{m});
+    }
+    const key = c.attr("key").?;
+    if (!extKeyOk(key)) return extInvalid(diag, alloc, n, "the key {s} is not [a-z][a-z0-9_]* of at most 48 bytes", .{clip(key)});
+    const ty = std.meta.stringToEnum(ExtType, c.attr("type").?) orelse
+        return extInvalid(diag, alloc, n, "the type {s} is not text, int or float", .{clip(c.attr("type").?)});
+    const raw = c.attr("value").?;
+    const value: MV = switch (ty) {
+        .text => .{ .str = raw },
+        .int => textToMV(.int, raw) catch return extInvalid(diag, alloc, n, "the value {s} is not an int", .{clip(raw)}),
+        .float => textToMV(.float, raw) catch return extInvalid(diag, alloc, n, "the value {s} is not a float", .{clip(raw)}),
+    };
+    const unit = c.attr("unit");
+    if (unit) |u| if (u.len == 0) return extInvalid(diag, alloc, n, "the unit is empty", .{});
+    const source = c.attr("source").?;
+    const producer = c.attr("producer").?;
+    if (source.len == 0) return extInvalid(diag, alloc, n, "the source is empty", .{});
+    if (producer.len == 0) return extInvalid(diag, alloc, n, "the producer is empty", .{});
+    try extBounds(diag, alloc, n, if (ty == .text) raw else null, unit, source, producer);
+    return extEntity(alloc, key, ty, value, unit, source, producer);
+}
+
+// One element of a json container.
+fn jsonEntry(alloc: std.mem.Allocator, v: JValue, n: usize, diag: *Diag) anyerror!Entity {
+    if (v != .object) return extInvalid(diag, alloc, n, "the item is not an object", .{});
+    const obj = v.object;
+    var it = obj.iterator();
+    while (it.next()) |en| {
+        for (ext_members) |m| {
+            if (std.mem.eql(u8, m, en.key_ptr.*)) break;
+        } else return extInvalid(diag, alloc, n, "the member {s} is not a member of an entry", .{clip(en.key_ptr.*)});
+    }
+    for ([_][]const u8{ "key", "type", "value", "source", "producer" }) |m| {
+        if (obj.get(m) == null) return extInvalid(diag, alloc, n, "the member {s} is missing", .{m});
+    }
+    for ([_][]const u8{ "key", "type", "unit", "source", "producer" }) |m| {
+        const mv = obj.get(m) orelse continue;
+        if (mv != .string) return extInvalid(diag, alloc, n, "the member {s} is not a string", .{m});
+    }
+    const key = obj.get("key").?.string;
+    if (!extKeyOk(key)) return extInvalid(diag, alloc, n, "the key {s} is not [a-z][a-z0-9_]* of at most 48 bytes", .{clip(key)});
+    const ty = std.meta.stringToEnum(ExtType, obj.get("type").?.string) orelse
+        return extInvalid(diag, alloc, n, "the type {s} is not text, int or float", .{clip(obj.get("type").?.string)});
+    const vv = obj.get("value").?;
+    const value: MV = switch (ty) {
+        .text => if (vv == .string) MV{ .str = vv.string } else return extInvalid(diag, alloc, n, "the text value is not a string", .{}),
+        .int => if (vv == .integer or vv == .float or vv == .number_string)
+            (jsonToMV(.int, vv) catch return extInvalid(diag, alloc, n, "the value is not an integer of 64 bits", .{}))
+        else
+            return extInvalid(diag, alloc, n, "the int value is not a number", .{}),
+        .float => if (vv == .integer or vv == .float or vv == .number_string)
+            (jsonToMV(.float, vv) catch return extInvalid(diag, alloc, n, "the value is not a finite number", .{}))
+        else
+            return extInvalid(diag, alloc, n, "the float value is not a number", .{}),
+    };
+    const unit: ?[]const u8 = if (obj.get("unit")) |u| u.string else null;
+    if (unit) |u| if (u.len == 0) return extInvalid(diag, alloc, n, "the unit is empty", .{});
+    const source = obj.get("source").?.string;
+    const producer = obj.get("producer").?.string;
+    if (source.len == 0) return extInvalid(diag, alloc, n, "the source is empty", .{});
+    if (producer.len == 0) return extInvalid(diag, alloc, n, "the producer is empty", .{});
+    try extBounds(diag, alloc, n, if (ty == .text) value.str else null, unit, source, producer);
+    return extEntity(alloc, key, ty, value, unit, source, producer);
+}
+
+// The entries of one decode: the container's items, then one per `extend`
+// line that gave a value, in line order (common lines before the kind's).
+fn decodeEntries(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, doc: Doc, e: *Entity, diag: *Diag) anyerror!void {
+    var any = false;
+    for (sc.lines) |*ln| if (ln.tag == .extend or ln.tag == .extensions) {
+        any = true;
+        break;
+    };
+    if (!any or diag.count_only) return;
+    var items = std.ArrayList(Entity).init(alloc);
+    for (sc.lines) |*ln| {
+        if (ln.tag != .extensions) continue;
+        switch (doc) {
+            .xml => |root| {
+                var cur: ?*XmlNode = root;
+                var steps = std.mem.splitScalar(u8, ln.locator, '/');
+                while (steps.next()) |nm| {
+                    cur = if (cur) |c| c.child(nm) else null;
+                }
+                const box = cur orelse continue;
+                for (box.children.items, 0..) |c, i| {
+                    if (i >= 16) return extTooLarge(diag, alloc, i + 1, "an entity holds at most 16 entries", .{});
+                    if (c.text_before) return extInvalid(diag, alloc, i + 1, "text stands directly in the container", .{});
+                    if (i == 0 and box.text_after) return extInvalid(diag, alloc, 1, "text stands directly in the container", .{});
+                    try items.append(try xmlEntry(alloc, c, i + 1, diag));
+                }
+                if (box.children.items.len == 0 and box.text_after) return extInvalid(diag, alloc, 1, "text stands directly in the container", .{});
+            },
+            .json => |it| {
+                if (it.v != .object) continue;
+                const v = jsonLookup(it.v.object, ln.segs) orelse continue;
+                switch (v) {
+                    .null => continue,
+                    .array => |arr| for (arr.items, 0..) |item, i| {
+                        if (i >= 16) return extTooLarge(diag, alloc, i + 1, "an entity holds at most 16 entries", .{});
+                        try items.append(try jsonEntry(alloc, item, i + 1, diag));
+                    },
+                    else => return extInvalid(diag, alloc, 1, "the container is not an array", .{}),
+                }
+            },
+            else => {},
+        }
+    }
+    // the gate blocks that hold (bits)
+    var held: []bool = &.{};
+    if (built(.bits) and sc.gates.len > 0 and doc == .bits) {
+        held = try alloc.alloc(bool, sc.gates.len);
+        evalGates(p, sc.gates, doc.bits.buf, doc.bits.nbits, doc.bits.base, held);
+    }
+    const producer = try std.fmt.allocPrint(alloc, "{s}@{s}", .{ p.format, p.version });
+    for (sc.lines) |*ln| {
+        if (ln.tag != .extend) continue;
+        if (ln.gate) |gt| if (!held[gt.idx]) continue;
+        const got = readField(alloc, p, doc, ln) catch |err| switch (err) {
+            error.OutOfMemory, E.@"malformed-wire" => return bad(diag, alloc, err, "extend {s} at {s}", .{ ln.key, ln.locator }),
+            else => return bad(diag, alloc, E.@"transform-decode", "extend {s} at {s}: the transform fails", .{ ln.key, ln.locator }),
+        };
+        const mv = got orelse continue;
+        const n = items.items.len + 1;
+        if (n > 16) return extTooLarge(diag, alloc, n, "an entity holds at most 16 entries", .{});
+        const source = if (e.kind_fmt != null and e.kind_name.len > 0)
+            try std.fmt.allocPrint(alloc, "{s}/{s}/{s}", .{ p.format, e.kind_name, ln.locator })
+        else
+            try std.fmt.allocPrint(alloc, "{s}/{s}", .{ p.format, ln.locator });
+        const value: MV = switch (ln.ext_type) {
+            .text => if (mv == .str) mv else return bad(diag, alloc, E.@"transform-decode", "extend {s}: not text", .{ln.key}),
+            .int => if (mv == .int) mv else return bad(diag, alloc, E.@"transform-decode", "extend {s}: not an int", .{ln.key}),
+            .float => switch (mv) {
+                .float => mv,
+                .int => |i| MV{ .float = @floatFromInt(i) },
+                else => return bad(diag, alloc, E.@"transform-decode", "extend {s}: not a float", .{ln.key}),
+            },
+        };
+        try extBounds(diag, alloc, n, if (ln.ext_type == .text) value.str else null, ln.ext_unit, source, producer);
+        try items.append(try extEntity(alloc, ln.key, ln.ext_type, value, ln.ext_unit, source, producer));
+    }
+    if (items.items.len > 0) try e.putList("extensions", items.items);
+}
+
+
+// Version 0.62, Encode: the text of an entry's value, as the wire writes it
+// (ruling 3). null: the entry has no value of its type, or one that cannot
+// be written; the check after the encode reports it.
+fn extValueText(alloc: std.mem.Allocator, en: *const Entity, json: bool) !?[]const u8 {
+    const ty_mv = en.get("ext_type") orelse return null;
+    if (ty_mv != .str) return null;
+    const ty = std.meta.stringToEnum(ExtType, ty_mv.str) orelse return null;
+    switch (ty) {
+        .text => {
+            const v = en.get("ext_text") orelse return null;
+            if (v != .str) return null;
+            return if (json) try jsonStr(alloc, v.str) else v.str;
+        },
+        .int => {
+            const v = en.get("ext_int") orelse return null;
+            if (v != .int) return null;
+            return try intToStr(alloc, v.int);
+        },
+        .float => {
+            const v = en.get("ext_float") orelse return null;
+            const f: f64 = switch (v) {
+                .float => |x| x,
+                .int => |i| @floatFromInt(i),
+                else => return null,
+            };
+            return floatToStr(alloc, f) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => null,
+            };
+        },
+    }
+}
+
+fn extStrOf(en: *const Entity, key: []const u8) ?[]const u8 {
+    const v = en.get(key) orelse return null;
+    return if (v == .str) v.str else null;
+}
+
+const ext_entry_keys = [_][]const u8{ "ext_key", "ext_type", "value", "ext_unit", "ext_source", "ext_producer" };
+
+// xml: the container at the line's path, sharing the elements on the way
+// (ruling 4), and one `entry` per entry. The entries are checked after the
+// encode (ruling 17).
+fn xmlEncodeExtensions(alloc: std.mem.Allocator, ln: *const Line, node: *XmlNode, e: *const Entity, diag: *Diag) !void {
+    var cont = node;
+    var steps = std.mem.splitScalar(u8, ln.locator, '/');
+    while (steps.next()) |nm| {
+        cont = cont.child(nm) orelse blk: {
+            const c = try xmlNewNode(alloc, nm);
+            try cont.children.append(c);
+            break :blk c;
+        };
+    }
+    const items: []const Entity = e.lists.get("extensions") orelse return;
+    if (items.len == 0) return;
+    diag.ext_check = items;
+    for (items) |*en| {
+        const c = try xmlNewNode(alloc, "entry");
+        c.forced = true;
+        for (ext_entry_keys, ext_members) |k, m| {
+            const v = if (std.mem.eql(u8, k, "value")) try extValueText(alloc, en, false) else extStrOf(en, k);
+            if (v) |s| try c.attrs.append(.{ .name = m, .value = s });
+        }
+        try cont.children.append(c);
+    }
+}
+
+// json: an array at the line's member path.
+fn jsonEncodeExtensions(alloc: std.mem.Allocator, ln: *const Line, root: *JNode, e: *const Entity, diag: *Diag) !void {
+    const items: []const Entity = e.lists.get("extensions") orelse return;
+    if (items.len == 0) return;
+    diag.ext_check = items;
+    var buf = std.ArrayList(u8).init(alloc);
+    try buf.append('[');
+    for (items, 0..) |*en, i| {
+        if (i > 0) try buf.append(',');
+        try buf.append('{');
+        var first = true;
+        for (ext_entry_keys, ext_members) |k, m| {
+            const v = if (std.mem.eql(u8, k, "value")) try extValueText(alloc, en, true) else if (extStrOf(en, k)) |s| try jsonStr(alloc, s) else null;
+            const s = v orelse continue;
+            if (!first) try buf.append(',');
+            first = false;
+            try jsonEscape(&buf, m);
+            try buf.append(':');
+            try buf.appendSlice(s);
+        }
+        try buf.append('}');
+    }
+    try buf.append(']');
+    try jnodeInsert(alloc, root, ln.segs, buf.items, .field);
+}
+
+// Version 0.62, Encode: each entry by the rules of Decode (rulings 5, 8, 9).
+fn extCheckEntries(alloc: std.mem.Allocator, items: []const Entity, diag: *Diag) anyerror!void {
+    for (items, 0..) |*en, i| {
+        const n = i + 1;
+        if (i >= 16) return extTooLarge(diag, alloc, n, "an entity holds at most 16 entries", .{});
+        if (en.lists.len > 0) return extInvalid(diag, alloc, n, "the entry holds a list", .{});
+        for (en.fields.ptr[0..en.fields.len]) |f| {
+            for (ext_keys) |ek| {
+                if (std.mem.eql(u8, ek.name, f.key)) break;
+            } else return extInvalid(diag, alloc, n, "the key {s} is not a key of an entry", .{clip(f.key)});
+        }
+        const key = extStrOf(en, "ext_key") orelse return extInvalid(diag, alloc, n, "ext_key is missing", .{});
+        if (!extKeyOk(key)) return extInvalid(diag, alloc, n, "the key {s} is not [a-z][a-z0-9_]* of at most 48 bytes", .{clip(key)});
+        const tys = extStrOf(en, "ext_type") orelse return extInvalid(diag, alloc, n, "ext_type is missing", .{});
+        const ty = std.meta.stringToEnum(ExtType, tys) orelse
+            return extInvalid(diag, alloc, n, "the type {s} is not text, int or float", .{clip(tys)});
+        const vkeys = [_][]const u8{ "ext_text", "ext_int", "ext_float" };
+        for (vkeys, 0..) |vk, vi| {
+            const want = vi == @intFromEnum(ty);
+            if (en.fields.contains(vk) != want) return extInvalid(diag, alloc, n, "ext_type {s} and the value keys do not agree", .{tys});
+        }
+        if ((try extValueText(alloc, en, false)) == null) return extInvalid(diag, alloc, n, "the value is not a {s}", .{tys});
+        if (en.fields.contains("ext_unit") and extStrOf(en, "ext_unit") == null) return extInvalid(diag, alloc, n, "ext_unit is not text", .{});
+        const unit = extStrOf(en, "ext_unit");
+        if (unit) |u| if (u.len == 0) return extInvalid(diag, alloc, n, "the unit is empty", .{});
+        const source = extStrOf(en, "ext_source") orelse return extInvalid(diag, alloc, n, "ext_source is missing", .{});
+        const producer = extStrOf(en, "ext_producer") orelse return extInvalid(diag, alloc, n, "ext_producer is missing", .{});
+        if (source.len == 0) return extInvalid(diag, alloc, n, "the source is empty", .{});
+        if (producer.len == 0) return extInvalid(diag, alloc, n, "the producer is empty", .{});
+        try extBounds(diag, alloc, n, if (ty == .text) extStrOf(en, "ext_text").? else null, unit, source, producer);
+    }
+}
 fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag: *Diag) anyerror!Entity {
     if (built(.bits) and p.seq != null) return seqDecode(alloc, p, bytes, diag);
     const mode = diag.inner;
@@ -8842,6 +9528,9 @@ fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag:
         }
         if (soft.msg != null or soft.keys.items.len > 0) return innerFailed(diag, alloc, e, soft.msg, soft.keys.items);
     }
+
+    // Version 0.62: the entries, after every other line of the decode
+    try decodeEntries(alloc, p, sc, doc, &e, diag);
 
     // residue: what no common or selected-kind `field` or `when` maps
     switch (doc) {
@@ -8961,7 +9650,7 @@ fn kindHeld(p: *const Pack, ki: usize, e: *const Entity, packs: ?*const std.Stri
             const counts = switch (ku.use) {
                 .field, .group, .as_ => ku.grp == null,
                 .requires => !ku.item,
-                .default, .with => false,
+                .default, .with, .extend, .extensions => false,
             };
             if (counts and e.has(ku.key)) return true;
         }
@@ -9291,6 +9980,9 @@ fn xmlEncodeScope(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, no
                 }
                 cur.forced = true;
             },
+            // Version 0.62: `extend` writes nothing
+            .extend => {},
+            .extensions => try xmlEncodeExtensions(alloc, ln, node, e, diag),
             .field => {
                 const mv = (fieldValue(p, sc, e, ln) catch |err|
                     return bad(diag, alloc, err, "field {s} at {s}", .{ ln.key, ln.locator })) orelse {
@@ -9371,7 +10063,11 @@ fn jsonEncodeScope(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, r
                 try jnodeInsert(alloc, root, g.segs, try jsonGroupRaw(alloc, p, g, e, diag), .field);
                 continue;
             },
-            .element => continue,
+            .extensions => {
+                try jsonEncodeExtensions(alloc, ln, root, e, diag);
+                continue;
+            },
+            .element, .extend => continue,
         }
         // a field line that writes nothing still takes its member's place
         // (ruling 23 of 0.9, ruling 1 of 0.18)
@@ -9672,7 +10368,7 @@ fn bitsEncodeScope(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, o
                     const g = ln.grp.?;
                     if (g.count_fixed == null) markRange(written, g.cstart, g.clen);
                 },
-                .element => {}, // xml only
+                .element, .extend, .extensions => {}, // xml only; an entry writes no bits
             }
         }
         // 3. each open block none of whose gate bits is written gets its gate
@@ -9787,6 +10483,16 @@ fn armorLength(p: *const Pack, sc: *const Scope, e: *const Entity, end: usize, h
 }
 
 fn encodePack(alloc: std.mem.Allocator, p: *const Pack, e: *const Entity, diag: *Diag) anyerror![]u8 {
+    diag.ext_check = null;
+    const out = try encodeBody(alloc, p, e, diag);
+    if (diag.ext_check) |items| {
+        diag.ext_check = null;
+        try extCheckEntries(alloc, items, diag);
+    }
+    return out;
+}
+
+fn encodeBody(alloc: std.mem.Allocator, p: *const Pack, e: *const Entity, diag: *Diag) anyerror![]u8 {
     const held_check = diag.held_check;
     diag.held_check = false;
     if (built(.bits) and p.seq != null) return seqEncode(alloc, p, e, diag, held_check);
@@ -11136,7 +11842,7 @@ const TextEnc = struct {
             }
             switch (ln.tag) {
                 .when, .constant => try self.fixed.append(self.alloc, .{ .ln = ln, .base = base }),
-                .element => {}, // xml only (Version 0.18)
+                .element, .extend, .extensions => {}, // xml only (Version 0.18)
                 .group => {
                     const g = ln.grp.?;
                     const items = e.lists.get(g.list) orelse continue;
@@ -12847,7 +13553,7 @@ fn cEncodeScope(alloc: std.mem.Allocator, p: *const Pack, sc: *const Scope, root
             .group => if (ln.grp.?.cpath.len > 0) {
                 _ = try cPlace(alloc, root, ln.grp.?.cpath);
             },
-            .element => {},
+            .element, .extend, .extensions => {},
         }
     }
     for (sc.lines) |*ln| {
@@ -14261,6 +14967,10 @@ const SParser = struct {
             return self.err(E.@"bad-directive", "element is for the xml wire only", .{});
         } else if (is(kw, "cdr") or is(kw, "representation")) {
             return self.err(E.@"bad-directive", "{s} is a line of the cdr wire only", .{kw});
+        } else if (is(kw, "extend") or is(kw, "extensions")) {
+            // Version 0.62: not in a sequential layout (`extensions` on bits
+            // was refused as the line was read, ruling 12)
+            return self.err(E.@"bad-directive", "{s} in a sequential layout", .{kw});
         } else {
             return self.err(E.@"unknown-directive", "unknown directive {s}", .{kw});
         }
@@ -17895,7 +18605,9 @@ const CapAlloc = struct {
 // The kinds a `convert` with no context may fail with.
 // Version 0.34 adds the kinds raised where decode or encode reaches an
 // `inner` line: `unknown-format`, `bad-directive`, `distribution-violation`.
-const named_kinds = [_][]const u8{ "malformed-wire", "transform-decode", "transform-encode", "no-kind", "missing-root", "unknown-format", "bad-directive", "distribution-violation", "message-count" };
+// Version 0.62 adds `extension-invalid` and `extension-too-large`, raised by
+// decode, encode and convert.
+const named_kinds = [_][]const u8{ "malformed-wire", "transform-decode", "transform-encode", "no-kind", "missing-root", "unknown-format", "bad-directive", "distribution-violation", "message-count", "extension-invalid", "extension-too-large" };
 
 const fuzz_steps: usize = 96;
 // What one `convert` of the run may hold; more fails the run.
