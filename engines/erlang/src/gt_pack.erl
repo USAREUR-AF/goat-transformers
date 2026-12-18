@@ -1129,7 +1129,8 @@ apply_line([<<"extend">>, K, LocS, TypeW | Rest], P0) ->
     case Unit of
         missing -> line_error('bad-directive', "extend ~s: unit has no argument", [K]);
         none -> ok;
-        _ when byte_size(Unit) > 32 -> line_error('bad-directive', "extend ~s: the unit is over 32 bytes", [K]);
+        _ when Unit =:= <<>>; byte_size(Unit) > 32 ->
+            line_error('bad-directive', "extend ~s: the unit is empty or over 32 bytes", [K]);
         _ -> ok
     end,
     Scope = case maps:get(cur, P0) of

@@ -8774,7 +8774,7 @@ pub mod jsonwire {
                     let path = if prefix.is_empty() { k.clone() } else { format!("{}.{}", prefix, k) };
                     match v {
                         // the `extensions` container is checked as entries, not residue (ruling 16 of 0.62)
-                        Json::Obj(_) if Some(path.as_str()) == skip => {}
+                        _ if Some(path.as_str()) == skip => {}
                         Json::Obj(_) => walk(v, &path, mapped, skip, format, out)?,
                         Json::Arr(_) | Json::Null => {}
                         scalar => {
@@ -10839,8 +10839,8 @@ fn ext_word_checks(toks: &[String], ln: usize) -> Result<(), Error> {
     if let Some(f) = fault {
         return bad(ln, f);
     }
-    if unit.map_or(false, |u| u.len() > 32) {
-        return bad(ln, "the unit is over 32 bytes");
+    if unit.map_or(false, |u| u.is_empty() || u.len() > 32) {
+        return bad(ln, "the unit is empty or over 32 bytes");
     }
     Ok(())
 }

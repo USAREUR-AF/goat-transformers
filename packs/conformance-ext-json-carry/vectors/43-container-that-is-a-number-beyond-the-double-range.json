@@ -1,0 +1,9 @@
+{
+  "name": "container-that-is-a-number-beyond-the-double-range",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":1e999}}",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 16: the container is not residue; neither an array nor null, it is extension-invalid"
+}

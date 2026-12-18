@@ -1653,8 +1653,8 @@ def _resolve_extend(wire, name, args, source, lineno, deferred):
                        format=name, locator=locator)
     if unit_bad:
         raise _LineBad("'unit' without its argument, at %s" % where, format=name, locator=locator)
-    if unit is not None and len(unit.encode("utf-8")) > 32:
-        raise _LineBad("a unit is at most 32 bytes, at %s" % where, format=name, locator=locator)
+    if unit is not None and not 1 <= len(unit.encode("utf-8")) <= 32:
+        raise _LineBad("a unit is 1 to 32 bytes, at %s" % where, format=name, locator=locator)
     deferred.extend(later)
     if f is None:
         return None

@@ -1969,8 +1969,8 @@ class _Loader:
             self.bad(node, "ext_key `%s` is not `[a-z][a-z0-9_]*` of at most 48 bytes" % node.name)
         if node.value not in EXT_TYPES:
             self.bad(node, "the type word `%s` is not text, int or float" % node.value)
-        if unit is not None and len(unit.encode("utf-8")) > 32:
-            self.bad(node, "the unit `%s` is over 32 bytes" % unit)
+        if unit is not None and not 1 <= len(unit.encode("utf-8")) <= 32:
+            self.bad(node, "the unit `%s` is empty or over 32 bytes" % unit)
         self.extends.append(node)
         self.key_uses.append((node, None, "extend"))
 

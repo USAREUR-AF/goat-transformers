@@ -8638,6 +8638,26 @@ fn kindHolds(alloc: std.mem.Allocator, p: *const Pack, doc: Doc, k: *const Kind)
     return true;
 }
 
+// Version 0.62, ruling 16: the numbers of an `extensions` container are
+// checked as entries, so none of them is one no line read.
+fn jsonMarkRead(alloc: std.mem.Allocator, v: JValue, reads: *NumReads) !void {
+    switch (v) {
+        .number_string => |s| try reads.put(alloc, @intFromPtr(s.ptr), {}),
+        .array => |arr| for (arr.items) |it| try jsonMarkRead(alloc, it, reads),
+        .object => |obj| {
+            var it = obj.iterator();
+            while (it.next()) |en| try jsonMarkRead(alloc, en.value_ptr.*, reads);
+        },
+        else => {},
+    }
+}
+
+// Is the member path the container of an `extensions` line? It is not residue.
+fn isExtContainer(lines: []const Line, path: []const u8) bool {
+    for (lines) |*ln| if (ln.tag == .extensions and std.mem.eql(u8, ln.locator, path)) return true;
+    return false;
+}
+
 // json residue: every scalar member at any depth of nested objects that no
 // `field` or `when` maps, keyed by its path, with its canonical JSON text.
 // json: the first number outside the double range that no field line read
@@ -8668,6 +8688,7 @@ fn jsonResidue(alloc: std.mem.Allocator, p: *const Pack, lines: []const Line, ob
         const name = en.key_ptr.*;
         if (std.mem.indexOfScalar(u8, name, '.') != null) continue; // dropped, not residue
         const path = if (prefix.len == 0) name else try std.fmt.allocPrint(alloc, "{s}.{s}", .{ prefix, name });
+        if (isExtContainer(lines, path)) continue;
         switch (en.value_ptr.*) {
             .object => |sub| try jsonResidue(alloc, p, lines, sub, path, e),
             .array, .null => {}, // not carried
@@ -9395,6 +9416,17 @@ fn jsonEncodeExtensions(alloc: std.mem.Allocator, ln: *const Line, root: *JNode,
     try jnodeInsert(alloc, root, ln.segs, buf.items, .field);
 }
 
+// Version 0.62, ruling 22: a member of a valid entry that holds a character
+// xml cannot hold, as for a field's value.
+fn extCheckWritable(alloc: std.mem.Allocator, items: []const Entity, diag: *Diag) anyerror!void {
+    for (items, 1..) |*en, n| {
+        for ([_][]const u8{ "ext_text", "ext_unit", "ext_source", "ext_producer" }) |k| {
+            const s = extStrOf(en, k) orelse continue;
+            if (!xmlWritable(s)) return bad(diag, alloc, E.@"transform-encode", "entry {d}: {s} holds a character xml cannot hold", .{ n, k });
+        }
+    }
+}
+
 // Version 0.62, Encode: each entry by the rules of Decode (rulings 5, 8, 9).
 fn extCheckEntries(alloc: std.mem.Allocator, items: []const Entity, diag: *Diag) anyerror!void {
     for (items, 0..) |*en, i| {
@@ -9534,9 +9566,6 @@ fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag:
         if (soft.msg != null or soft.keys.items.len > 0) return innerFailed(diag, alloc, e, soft.msg, soft.keys.items);
     }
 
-    // Version 0.62: the entries, after every other line of the decode
-    try decodeEntries(alloc, p, sc, doc, &e, diag);
-
     // residue: what no common or selected-kind `field` or `when` maps
     switch (doc) {
         .xml => |root| { if (comptime !built(.xml)) unreachable;
@@ -9576,6 +9605,9 @@ fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag:
             }
         },
         .json => |it| { if (comptime !built(.json)) unreachable;
+            for (lines) |*ln| if (ln.tag == .extensions) {
+                if (jsonLookup(it.v.object, ln.segs)) |c| try jsonMarkRead(alloc, c, it.reads.?);
+            };
             // a number outside the double range that no field read, anywhere
             // in the document (ruling 27 of 0.15)
             if (jsonUnreadOverflow(it.v, it.reads.?)) |num| {
@@ -9591,6 +9623,9 @@ fn decodePack(alloc: std.mem.Allocator, p: *const Pack, bytes: []const u8, diag:
         .cbor => |node| if (comptime !built(.cbor)) unreachable else try cborResidue(alloc, p, lines, node, &e),
         .bits, .protobuf => if (comptime !built(.bits) and !built(.protobuf)) unreachable else {},
     }
+    // Version 0.62: the entries, after every other check of the decode, the
+    // residue's included
+    try decodeEntries(alloc, p, sc, doc, &e, diag);
     return e;
 }
 
@@ -10493,6 +10528,7 @@ fn encodePack(alloc: std.mem.Allocator, p: *const Pack, e: *const Entity, diag: 
     if (diag.ext_check) |items| {
         diag.ext_check = null;
         try extCheckEntries(alloc, items, diag);
+        if (isW(p.wire, .xml)) try extCheckWritable(alloc, items, diag);
     }
     return out;
 }

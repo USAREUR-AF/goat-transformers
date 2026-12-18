@@ -8182,7 +8182,7 @@ same place reads it, through the transform, and appends one entry on decode.
 | Check | Error kind |
 |---|---|
 | `ext_key` matches `[a-z][a-z0-9_]*` and is at most 48 bytes | `bad-directive` |
-| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is at most 32 bytes | `bad-directive` |
+| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is 1 to 32 bytes | `bad-directive` |
 | the line is not inside a `group` block, and the pack is not of `layout sequential` nor on the `cdr` wire (ruling 20) | `bad-directive` |
 | `ext_key` is not the name of a key or list of `core` (a pack writes those bare, so they are the model keys an `ext_key` can equal) | `extension-shadows-key` |
 | the pack has at most 16 `extend` lines | `extension-limit` |
@@ -8251,14 +8251,15 @@ entity with no `extensions` writes nothing; there is no empty container.
 
 ## The entries of one decode
 
-The entries of an entity are, in this order: the items of the `extensions`
-container, then one entry per `extend` line that gave a value, in line order,
-common lines before the kind's. Two entries may share an `ext_key` when one
-comes from a container. The 17th entry fails the decode with
-`extension-too-large`, whichever line or item gave it.
+The entries of an entity are the items of the `extensions` container, in wire
+order, or one entry per `extend` line that gave a value, in line order, common
+lines before the kind's; a pack has one or the other (ruling 2). Two items of
+a container may share an `ext_key`. The 17th entry fails the decode with
+`extension-too-large`.
 
 Entries are checked after every `field`, `group` and `when` of the decode has
-been read: a decode that fails for another reason reports that failure. Among
+been read, and after the residue: a decode that fails for another reason
+reports that failure. Among
 the entries, the first failure in the order above is the error of the decode.
 Entries are not list items under the limit of ruling 7 of 0.11; their own
 bound is 16.
@@ -8472,6 +8473,10 @@ first source and producer.
     `core` key or list is a valid entry: the sender's model may be older than
     the reader's, and a key the model gains later must not make its messages
     unreadable. The entry stays an entry and sets no model key.
+22. **Characters `xml` cannot hold.** A text value, unit, source or producer
+    with a character that `xml` cannot hold (ruling 1d of 0.11) is
+    `transform-encode` on encode to `xml`, as it is for a `field`, checked
+    after the rules of Decode.
 
 ## Not in 0.62
 

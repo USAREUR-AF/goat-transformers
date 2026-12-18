@@ -1196,7 +1196,7 @@ public final class Pack {
         }
         if (!Ext.validType(type)) throw badDirective(format, loc, where + ": extend: the type word is text, int or float, got \"" + type + "\"");
         if (shape != null) throw badDirective(format, loc, where + ": " + shape);
-        if (unit != null && Ext.bytes(unit) > Ext.MAX_UNIT) throw badDirective(format, loc, where + ": extend: the unit is over 32 bytes");
+        if (unit != null && (unit.isEmpty() || Ext.bytes(unit) > Ext.MAX_UNIT)) throw badDirective(format, loc, where + ": extend: the unit is empty or over 32 bytes");
         return new String[]{key, loc, type, unit, t};
     }
 
