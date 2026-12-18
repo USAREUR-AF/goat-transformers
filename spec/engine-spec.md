@@ -8467,6 +8467,11 @@ first source and producer.
     when the line is read, after its argument count and before its transform,
     key and type words are checked. `extensions` on `cdr` is `extension-wire`
     (ruling 12).
+21. **A container item may name a `core` key.** `extension-shadows-key` is a
+    check of a pack's `extend` line only. An item whose `key` is the name of a
+    `core` key or list is a valid entry: the sender's model may be older than
+    the reader's, and a key the model gains later must not make its messages
+    unreadable. The entry stays an entry and sets no model key.
 
 ## Not in 0.62
 

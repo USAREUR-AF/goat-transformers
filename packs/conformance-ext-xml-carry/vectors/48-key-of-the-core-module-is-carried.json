@@ -1,0 +1,21 @@
+{
+  "name": "key-of-the-core-module-is-carried",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"speed_ms\" type=\"float\" value=\"4.5\" unit=\"m/s\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"speed_ms\" type=\"float\" value=\"4.5\" unit=\"m/s\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "model": {
+    "uid": "c1",
+    "lat": "30.5",
+    "lon": "-85.5",
+    "extensions.#": "1",
+    "extensions[0].ext_key": "speed_ms",
+    "extensions[0].ext_type": "float",
+    "extensions[0].ext_float": "4.5",
+    "extensions[0].ext_unit": "m/s",
+    "extensions[0].ext_source": "s/1",
+    "extensions[0].ext_producer": "p@1"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 21: extension-shadows-key is a check of a pack's extend line; a container item whose key is the name of a core key is carried as an entry and sets no model key"
+}
