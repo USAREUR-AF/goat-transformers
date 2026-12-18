@@ -235,6 +235,7 @@ class CField:
     absent_out = None
     swap = False
     optional = False
+    ext = None  # 0.62: no `extend` line stands on this wire (its ruling 20)
 
     def __init__(self, key, type_name, transform, lineno, via=None, with_key=None):
         self.key = key
@@ -273,6 +274,7 @@ class CGroup:
     is_group = True
     present = False
     gate = None
+    is_ext = False  # 0.62: no `extensions` line stands on this wire (its ruling 12)
 
     def __init__(self, list_name, mode, n, lineno):
         self.list = list_name

@@ -1,0 +1,27 @@
+{
+  "name": "38-cdr-pack-with-groups-to-a-json-pack-with-extensions",
+  "from": "conformance-cdr2",
+  "to": "conformance-ext-json-carry",
+  "grade": "partial",
+  "carried": [
+    "uid",
+    "lat"
+  ],
+  "dropped": [
+    "probe.x",
+    "probe.n",
+    "probe.y",
+    "probe.z",
+    "probe.a",
+    "probe.w",
+    "probe.c1",
+    "probe.items[]",
+    "probe.items[].probe.label",
+    "probe.items[].probe.qty",
+    "probe.nums[]",
+    "probe.nums[].probe.val",
+    "probe.gains[]",
+    "probe.gains[].probe.ratio",
+    "probe.c2"
+  ]
+}
