@@ -81,6 +81,7 @@ abstract class Codec<W> {
         W wire = parse(text);
         Pack.Kind kind = selectForDecode(wire);
         Entity e = decodeKind(wire, kind);
+        Ext.finishDecode(pack, kind, e);   // engine-spec 0.62: after every other line of the decode
         if (pack.hasKinds) e.setKind(pack.format, kind.name);
         return e;
     }
@@ -164,7 +165,12 @@ abstract class Codec<W> {
      * {@code inner} line (engine-spec 0.34), which changes the order in which the kind records are consulted.
      */
     String encode(Entity e, boolean layer) {
-        return encodeKind(e, selectForEncode(e, layer));
+        Pack.Kind kind = selectForEncode(e, layer);
+        String out = encodeKind(e, kind);
+        // engine-spec 0.62, ruling 17: the entries are checked after every other line has been written
+        List<Entity> entries = e.list(Ext.LIST);
+        if (kind.scope.extLocator != null && entries != null) Ext.checkAll(entries, pack.format);
+        return out;
     }
 
     /**
@@ -238,8 +244,9 @@ abstract class Codec<W> {
 
     /** The keys of a kind one line adds (0.94): a field's key, a list by its entry, the lines of a gate. */
     private static void kindKeys(Pack.Line l, java.util.Set<String> out) {
-        if (l instanceof Pack.Field) out.add(((Pack.Field) l).key);
-        else if (l instanceof Pack.Group) out.add(((Pack.Group) l).list + "[]");
+        if (l instanceof Pack.Field) {
+            if (((Pack.Field) l).ext == null) out.add(((Pack.Field) l).key);   // an extend line maps no model key
+        } else if (l instanceof Pack.Group) out.add(((Pack.Group) l).list + "[]");
         else if (l instanceof Pack.Gate) for (Pack.Line b : ((Pack.Gate) l).body.lines) kindKeys(b, out);
     }
 

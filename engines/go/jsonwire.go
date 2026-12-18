@@ -66,6 +66,10 @@ func decodeJSONWire(d *decodeState, b []byte) error {
 			}
 			v := o.vals[i]
 			path := prefix + name
+			if lay.ext != nil && path == lay.ext.Locator {
+				// The container is not residue (0.62).
+				continue
+			}
 			switch v.k {
 			case jObj:
 				walk(v, path+".")
@@ -99,6 +103,9 @@ func decodeJSONWire(d *decodeState, b []byte) error {
 func encodeJSONWire(p *Pack, lay *layout, ent *Entity, rec *Item) ([]byte, error) {
 	root := &jnode{}
 	if err := encodeJSONScope(p, lay, rec, root, false); err != nil {
+		return nil, err
+	}
+	if err := encodeJSONExt(p, lay, rec, root); err != nil {
 		return nil, err
 	}
 	for _, r := range ent.Residue {

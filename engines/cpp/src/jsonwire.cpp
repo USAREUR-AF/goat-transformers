@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "codecs.hpp"
+#include "extensions.hpp"
 #include "transforms.hpp"
 #include "util.hpp"
 #include "wires.hpp"
@@ -78,16 +79,19 @@ bool has_duplicate_member(const json::Value& v) {
     return false;
 }
 
+// `skip`: the paths of `extensions` containers, which are not residue (0.62).
 void collect_residue(Entity& d, const std::string& format, const json::Value& obj, const std::string& base,
-                     const std::unordered_set<std::string>& mapped, std::unordered_set<std::string>& seen) {
+                     const std::unordered_set<std::string>& mapped, std::unordered_set<std::string>& seen,
+                     const std::unordered_set<std::string>& skip) {
     for (std::size_t k = 0; k < obj.keys.size(); ++k) {
         const std::string& name = obj.keys[k];
         if (name.empty() || name.find('.') != std::string::npos) continue;  // not addressable: dropped
         const json::Value& v = obj.items[k];
         const std::string path = base.empty() ? name : base + "." + name;
+        if (skip.count(path)) continue;
         switch (v.kind) {
             case json::Value::Kind::Object:
-                if (seen.insert(path).second) collect_residue(d, format, v, path, mapped, seen);
+                if (seen.insert(path).second) collect_residue(d, format, v, path, mapped, seen, skip);
                 break;
             case json::Value::Kind::Number: {
                 // A residue number whose nearest double is infinite has no
@@ -384,6 +388,66 @@ std::string json_encode_items(const Pack& p, const GroupLine& g, const std::vect
 
 namespace {
 
+bool has_infinite(const json::Value& v) {
+    double d = 0;
+    if (v.is(json::Value::Kind::Number)) return !parse_number_text(v.text, d);
+    for (const auto& item : v.items)
+        if (has_infinite(item)) return true;
+    return false;
+}
+
+void mark_all(const json::Value& v, std::unordered_set<const json::Value*>& read) {
+    read.insert(&v);
+    for (const auto& item : v.items) mark_all(item, read);
+}
+
+// v0.62: the items of an `extensions` container on json (Decode; ruling 16).
+// The first failure is kept for the end of the decode.
+void json_decode_entries(const Pack& p, const json::Value& c, Entity& e) {
+    if (!c.is(json::Value::Kind::Array)) {
+        detail::ext_failure(p, ErrorKind::ExtensionInvalid, 0, std::string("the container is ") + json_kind_name(c));
+        return;
+    }
+    static const char* const names[] = {"key", "type", "value", "unit", "source", "producer"};
+    std::vector<Item> entries;
+    for (std::size_t i = 0; i < c.items.size(); ++i) {
+        if (i >= 16) {
+            detail::ext_failure(p, ErrorKind::ExtensionTooLarge, i, "a 17th entry");
+            return;
+        }
+        const json::Value& el = c.items[i];
+        detail::ExtItem in;
+        in.json = true;
+        if (!el.is(json::Value::Kind::Object)) in.invalid = std::string("the item is ") + json_kind_name(el);
+        for (std::size_t k = 0; k < el.keys.size() && el.is(json::Value::Kind::Object); ++k) {
+            const json::Value& v = el.items[k];
+            detail::ExtItem::Member* m = nullptr;
+            for (std::size_t n = 0; n < 6; ++n)
+                if (el.keys[k] == names[n])
+                    m = n == 0 ? &in.key : n == 1 ? &in.type : n == 2 ? &in.value : n == 3 ? &in.unit
+                      : n == 4 ? &in.source : &in.producer;
+            if (!m) {
+                if (in.invalid.empty()) in.invalid = "the item has the member '" + el.keys[k] + "'";
+                continue;
+            }
+            m->present = true;
+            m->is_string = v.is(json::Value::Kind::String);
+            m->is_number = v.is(json::Value::Kind::Number);
+            m->text = v.is(json::Value::Kind::String) || v.is(json::Value::Kind::Number) ? v.text : std::string();
+        }
+        if (in.invalid.empty() && has_infinite(el)) in.invalid = "the item holds a number with no finite nearest double";
+        Item item;
+        ErrorKind kind;
+        std::string why;
+        if (!detail::check_ext_item(in, item, kind, why)) {
+            detail::ext_failure(p, kind, i, why);
+            return;
+        }
+        entries.push_back(std::move(item));
+    }
+    if (!entries.empty()) e.lists["extensions"] = std::move(entries);
+}
+
 // The members the field lines of a scope read, through its groups' items
 // (any field line, whether or not decode then wants its key).
 void mark_field_reads(const Pack& p, const std::vector<LineRef>& lines, const json::Value& obj,
@@ -401,6 +465,11 @@ void mark_field_reads(const Pack& p, const std::vector<LineRef>& lines, const js
         } else if (line.group) {
             json_locator(p, line.group->locator, path, path_tmp);
             const json::Value* v = json_lookup(obj, *path);
+            if (v && line.group->ext_container) {
+                // v0.62 ruling 16: what the container holds is the entries' to judge.
+                mark_all(*v, read);
+                continue;
+            }
             if (!v || !v->is(json::Value::Kind::Array)) continue;
             std::vector<LineRef> body_tmp;
             const std::vector<LineRef>& body = body_lines(p, *line.group, body_tmp);
@@ -458,12 +527,18 @@ Entity decode_json(const Pack& p, const std::string& bytes) {
     std::unordered_set<std::string> mapped_tmp;
     std::vector<std::string> path_tmp;
     const std::vector<std::string>* path = &path_tmp;
+    std::unordered_set<std::string> ext_paths;  // v0.62: the containers, not residue
     for (const auto& line : lines) {
         // `when <locator> present` does not map the member (0.5 ruling 27).
         if (!plan && line.maps()) mapped_tmp.insert(line.locator());
         if (line.group) {
             // The list is present when the member exists and is an array; `null` is absent.
             json_locator(p, line.group->locator, path, path_tmp);
+            if (line.group->ext_container) {
+                if (const json::Value* v = json_lookup(doc, *path)) json_decode_entries(p, *v, e);
+                ext_paths.insert(line.group->locator);
+                continue;
+            }
             if (const json::Value* v = json_lookup(doc, *path))
                 e.lists[line.group->list] = json_decode_items(p, *line.group, *v, false);
             continue;
@@ -473,7 +548,7 @@ Entity decode_json(const Pack& p, const std::string& bytes) {
         if (const json::Value* v = json_lookup(doc, *path)) decode_member(d, *line.reads(), *v);
     }
     std::unordered_set<std::string> seen;
-    collect_residue(e, p.format, doc, "", plan ? plan->mapped[kind_slot(p, kind)] : mapped_tmp, seen);
+    collect_residue(e, p.format, doc, "", plan ? plan->mapped[kind_slot(p, kind)] : mapped_tmp, seen, ext_paths);
     d.finish();
     if (kind) e.kind = {p.format, kind->name};
     return e;

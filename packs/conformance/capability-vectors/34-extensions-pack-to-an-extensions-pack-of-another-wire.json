@@ -1,0 +1,15 @@
+{
+  "name": "34-extensions-pack-to-an-extensions-pack-of-another-wire",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-xml-carry",
+  "grade": "full",
+  "carried": [
+    "uid",
+    "lat",
+    "lon",
+    "hae",
+    "extensions[]",
+    "how"
+  ],
+  "dropped": []
+}

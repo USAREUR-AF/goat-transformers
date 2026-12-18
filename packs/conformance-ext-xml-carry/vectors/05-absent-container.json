@@ -1,0 +1,12 @@
+{
+  "name": "absent-container",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/></msg>",
+  "model": {
+    "extensions.#": "absent"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: an absent container gives no entries; Model additions: no `extensions` list"
+}

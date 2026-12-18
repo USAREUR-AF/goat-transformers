@@ -1,0 +1,15 @@
+# Conformance probe pack for spec 0.62: a target with neither `extend` nor
+# `extensions`. Public. No kinds. A conversion into it drops the entries of
+# the source (capability: `extensions[]` is dropped). It has no vectors of its
+# own; the vectors of `conformance-ext-xml` and `conformance-ext-bits` convert
+# into it.
+format  conformance-ext-plain
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    xml
+root    msg
+field   uid  @id       string
+field   lat  pos/@lat  float
+field   lon  pos/@lon  float
+field   hae  pos/@hae  float

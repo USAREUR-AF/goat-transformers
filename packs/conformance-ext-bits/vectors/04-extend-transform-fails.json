@@ -1,0 +1,9 @@
+{
+  "name": "extend-transform-fails",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-xml-carry",
+  "input": "02122dee40cd09bc4001423132fdf3007d",
+  "expect_error": "transform-decode",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend`: a transform that fails is transform-decode, as for a field line (ascii refuses the byte 0x01, 0.5)"
+}

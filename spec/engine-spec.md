@@ -8117,7 +8117,7 @@ does not equal the bytes the collection takes is `malformed-wire`.
 
 # Version 0.62: extension entries
 
-Status: Draft. A value that no output can write today rides in one list of
+Status: Written. A value that no output can write today rides in one list of
 the `core` module, `extensions`, as typed entries (ADR 0007). A pack writes an
 entry from one of its own fields with the directive `extend`; a pack whose
 format has a generic name/value container carries the whole list with the
@@ -8182,8 +8182,8 @@ same place reads it, through the transform, and appends one entry on decode.
 | Check | Error kind |
 |---|---|
 | `ext_key` matches `[a-z][a-z0-9_]*` and is at most 48 bytes | `bad-directive` |
-| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is at most 32 bytes | `bad-directive` |
-| the line is not inside a `group` block, and the pack is not of `layout sequential` | `bad-directive` |
+| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is 1 to 32 bytes | `bad-directive` |
+| the line is not inside a `group` block, and the pack is not of `layout sequential` nor on the `cdr` wire (ruling 20) | `bad-directive` |
 | `ext_key` is not the name of a key or list of `core` (a pack writes those bare, so they are the model keys an `ext_key` can equal) | `extension-shadows-key` |
 | the pack has at most 16 `extend` lines | `extension-limit` |
 | the line's `ext_source` is at most 128 bytes and the pack's `ext_producer` at most 64 | `extension-limit` |
@@ -8251,22 +8251,23 @@ entity with no `extensions` writes nothing; there is no empty container.
 
 ## The entries of one decode
 
-The entries of an entity are, in this order: the items of the `extensions`
-container, then one entry per `extend` line that gave a value, in line order,
-common lines before the kind's. Two entries may share an `ext_key` when one
-comes from a container. The 17th entry fails the decode with
-`extension-too-large`, whichever line or item gave it.
+The entries of an entity are the items of the `extensions` container, in wire
+order, or one entry per `extend` line that gave a value, in line order, common
+lines before the kind's; a pack has one or the other (ruling 2). Two items of
+a container may share an `ext_key`. The 17th entry fails the decode with
+`extension-too-large`.
 
 Entries are checked after every `field`, `group` and `when` of the decode has
-been read: a decode that fails for another reason reports that failure. Among
+been read, and after the residue: a decode that fails for another reason
+reports that failure. Among
 the entries, the first failure in the order above is the error of the decode.
 Entries are not list items under the limit of ruling 7 of 0.11; their own
 bound is 16.
 
 ## No line reads an entry
 
-No `field`, `also`, `group`, `requires`, `default`, `when`, `via` or `typemap`
-line of a pack, and no `derive` line of a module, names `extensions` or an
+No `field`, `also`, `group`, `requires`, `default` or `when` line of a pack,
+and no `derive` line of a module, names `extensions` or an
 `ext_` key of `core`: `extension-read` at load. `convert` with context that
 names one of them is `extension-read`, checked where 0.6 checks a context key
 against the model. `extend` and `extensions` are the only lines that touch the
@@ -8288,7 +8289,7 @@ also names is not yet in this specification; when it is, it lists
 
 | Kind | Raised by | When |
 |---|---|---|
-| `extension-shadows-key` | load of a pack | `extend` names an `ext_key` the model has |
+| `extension-shadows-key` | load of a pack | `extend` names an `ext_key` that is the name of a key or list of `core` |
 | `extension-limit` | load of a pack | more than 16 `extend` lines; an `ext_source` over 128 bytes or an `ext_producer` over 64 |
 | `duplicate-extension` | load of a pack | one `ext_key` twice among the common lines and one kind |
 | `extension-read` | load of a pack or a module; `convert` with context | a line other than `extend` and `extensions`, or a context key, names `extensions` or an `ext_` key |
@@ -8298,8 +8299,9 @@ also names is not yet in this specification; when it is, it lists
 
 The line checks of `extend` (`bad-directive`) run in the order of ruling 5b of
 0.11: the argument count, then the transform, then the locator form, then the
-key and type words. After the file is read, the new load kinds follow
-`key-type-mismatch` in the order of the table above, each over every line
+key and type words. `extension-wire` is a line check (ruling 12). After the file is read, the
+other new load kinds follow `key-type-mismatch` in the order of the table
+above, each over every line
 before the next starts.
 
 ## Example
@@ -8335,12 +8337,19 @@ first source and producer.
 
 ## Vectors
 
-- `conformance-ext-xml` and `conformance-ext-json`: `extend` lines of each
-  type, with and without `unit` and a transform, a locator read by a `field`
-  line too, an absent locator, residue kept for an unmapped locator; an
-  `extensions` container decoded and encoded, with entries from both, and
-  each `extension-invalid` and `extension-too-large` case of Decode and
-  Encode, the 17th entry among them;
+- `conformance-ext-xml`: `extend` lines of each type, with and without
+  `unit` and a transform, a locator read by a `field` line too, an absent
+  locator, residue kept for an unmapped locator;
+- `conformance-ext-xml-carry` and `conformance-ext-json-carry`: an
+  `extensions` container decoded and encoded, and each `extension-invalid`
+  and `extension-too-large` case of Decode, the 17th entry among them. The
+  checks of Encode cannot be reached by a conversion, since decode refuses
+  every entry they refuse; an engine tests them in its own suite;
+- `conformance-ext-plain`: a pack without `extensions`, the target that drops
+  the entries;
+- `conformance-ext-inner`: a sequential pack whose `inner` line carries a
+  `conformance-ext-bits` message; its entries join the outer entity
+  (ruling 18);
 - `conformance-ext-bits`: `extend` on a fixed layout with a named transform;
   conversion to `conformance-ext-xml` carries the entries, to a pack without
   `extensions` drops them;
@@ -8349,9 +8358,129 @@ first source and producer.
   `bad-directive` of the line, `extend` in a group and in a sequential layout,
   `extensions` on `bits`, and context naming `ext_key`.
 
+## Rulings for 0.62
+
+1. **The model must have the list.** A pack with an `extend` or `extensions`
+   line loads only when `core` declares the list `extensions` and the eight
+   keys of Model additions with their types: `undeclared-key` for one that is
+   missing, `key-type-mismatch` for one of another type. A load vector states
+   them in its `core` module.
+2. **One pack does not both write and carry entries.** A pack with an
+   `extend` line and an `extensions` line is `bad-directive`, checked after
+   the file is read. Otherwise a same-format round trip would write the
+   `extend` entries into the container, and decoding that output would give
+   each entry twice.
+3. **Values on the wire.** On `xml` an `int` value is written as the `int`
+   transform writes it and a `float` as the `float` transform writes it
+   (shortest round-trip decimal); on `json` both are numbers in the wire's
+   canonical output (Version 0.5). A text value is written as is, escaped as
+   the wire escapes text.
+4. **Where the container is written.** On `xml` the path's elements are
+   created as a `group` line's are (0.7, Encode), and an element on the path
+   that the pack writes for another line is shared, not written twice. On
+   `json` the member path is created as a `group` line's is.
+5. **`ext_type` decides the value key.** On decode from a container, an item
+   with `type` `int` gives `ext_int`, and so on; the other two value keys are
+   absent. On encode, an entry whose `ext_type` names a value key that is
+   absent, or that also holds another value key, is `extension-invalid`.
+
+6. **Before the `wire` line.** `extend` and `extensions` have locators and
+   stand after the `wire` line, as `field` does (ruling 5b of 0.11): either
+   before it is `missing-wire`.
+7. **Gate blocks.** On a fixed layout `extend` may stand inside a gate block
+   (0.17), where a `field` line may; the gate decides whether it is read.
+8. **Order of checks.** Ruling 1 is checked before the per-line model checks
+   of 0.4. An `extend` line's `key-type-mismatch` is found in line order among
+   the `field` lines. Within one container item, `extension-invalid` is
+   reported before `extension-too-large`; the count of 16 is checked before
+   the item's own members, so a 17th item is `extension-too-large` whatever
+   it holds.
+9. **Strict entries.** On encode, an entry that holds a key other than the
+   eight is `extension-invalid`. On decode and encode, an empty `unit` is
+   `extension-invalid`: an entry with no unit has no `unit` member.
+10. **`bits` length.** On a fixed layout the bits an `extend` line reads count
+    toward the message length as a `field` line's do: decode requires them,
+    and encode writes a message of that length, with the bits no line writes
+    zero, as for any unmapped bits.
+11. **A common `extend` line in a pack with kinds** names the kind the decode
+    selected in its `ext_source`. The load bound of 128 bytes is checked with
+    the longest kind name of the pack.
+12. **`extension-wire` is a line check.** On a wire other than `xml` and
+    `json`, an `extensions` line with one argument is `extension-wire` when
+    the line is read, before its locator form is checked, on a fixed and on a
+    sequential layout alike. It is reported in line order among the line
+    errors of ruling 5b of 0.11, before the checks that run after the file is
+    read (ruling 1 among them).
+13. **A line that names the list.** A `field` or `default` line, or a
+    context key, that names the list `extensions` is `key-type-mismatch`,
+    and a `derive` line that names it is `bad-directive` (ruling 18 of 0.7):
+    those checks run before the load kinds of 0.62. `extension-read` is the
+    error of a line that names an `ext_` key, and of a `group` or `requires`
+    line that names `extensions`.
+14. **Bounds of an `extend` entry.** On decode an entry an `extend` line gives
+    is checked against the bounds of Decode as a container item is: a text
+    value over 256 bytes is `extension-too-large`. Its key, unit, source and
+    producer were bounded at load. An empty text value is valid, from an
+    `extend` line and from a container item; an absent value gives no entry
+    (Absent).
+15. **Container items on `xml`.** Every child element of the container counts
+    toward the 16 entries, an element that is not `entry` included, so the
+    17th child element is `extension-too-large` whatever its name (ruling 8).
+    Whitespace-only text, comments and processing instructions between the
+    items are skipped, so a pretty-printed container decodes; any other text
+    directly in the container is `extension-invalid`, reported as the error of
+    the item it precedes, or, when it follows the last item, as the error of
+    entry 1, found before entry 1's own members are checked. The count comes
+    first (ruling 8): text before the 17th child is `extension-too-large`.
+    An empty `source` or `producer` attribute is `extension-invalid`, as is
+    any text inside an `entry`, whitespace only included.
+16. **Container items on `json`.** A container that is present and neither an
+    array nor `null` is `extension-invalid`, reported as the error of entry 1.
+    A `unit` member that is `null` is a member of the wrong JSON type
+    (`extension-invalid`), not an absent unit. An empty `source` or `producer`
+    is `extension-invalid`. An `int` value follows ruling 2d of 0.11 (`1.0`
+    and `1e3` are integers); a value whose nearest double is infinite, of an
+    item or of anything else in the container, is `extension-invalid`, not
+    the `malformed-wire` of residue (the container is not residue).
+17. **Order on encode.** As on decode, entries are checked after every other
+    line of the encode has been written: a `transform-encode` or other failure
+    of a `field`, `group` or `when` line is reported before an entry's
+    `extension-invalid` or `extension-too-large`. A conversion cannot reach
+    this case (decode gives only valid entries), so an engine pins it in its
+    own tests.
+18. **Entries of an inner message.** An `inner` line (0.34) whose inner pack
+    has `extend` lines makes the inner entries when the inner decode finishes,
+    as a decode of the inner pack alone makes them, and they join the outer
+    entity as its `extensions` (the outer pack, `layout sequential` `bits`,
+    has none of its own). A failing inner entry is reported then, before the
+    failure of any outer line after the `inner` line. An inner pack with
+    `extend` lines is a fixed layout, whose `extend` lines are bounded at load
+    (16 lines, a text no longer than its bits), so no vector reaches a
+    failing inner entry. `conformance-ext-inner` vector 01 pins the join.
+19. **Order of the checks after the file.** For ruling 1, every name of
+    Model additions that `core` lacks is `undeclared-key` before any name of
+    the wrong type is `key-type-mismatch`, each in the order of Model
+    additions. A second `extensions` line in one scope is `bad-directive`
+    found after the file is read, before ruling 2. The load kinds of 0.62 run
+    before the `at` checks of 0.33 (ruling 10 of 0.33).
+20. **`cdr`.** A `field` line of the `cdr` wire (0.61) has no locator, so an
+    `extend` line has nothing to name there: on `cdr` it is `bad-directive`
+    when the line is read, after its argument count and before its transform,
+    key and type words are checked. `extensions` on `cdr` is `extension-wire`
+    (ruling 12).
+21. **A container item may name a `core` key.** `extension-shadows-key` is a
+    check of a pack's `extend` line only. An item whose `key` is the name of a
+    `core` key or list is a valid entry: the sender's model may be older than
+    the reader's, and a key the model gains later must not make its messages
+    unreadable. The entry stays an entry and sets no model key.
+22. **Characters `xml` cannot hold.** A text value, unit, source or producer
+    with a character that `xml` cannot hold (ruling 1d of 0.11) is
+    `transform-encode` on encode to `xml`, as it is for a `field`, checked
+    after the rules of Decode.
+
 ## Not in 0.62
 
-`extend` in a sequential layout, and an `extensions` container on a wire
+`extend` in a sequential layout or on `cdr`, and an `extensions` container on a wire
 other than `xml` and `json`. The register of extension keys
 (`docs/extension-register.md`) and the counter of entries are ADR 0007's, not
 the engines'.

@@ -1,0 +1,9 @@
+{
+  "name": "empty-source",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"a\" type=\"int\" value=\"1\" source=\"\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 15: an empty `source` attribute is extension-invalid"
+}

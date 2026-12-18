@@ -645,6 +645,10 @@ func (e *Engine) contextValues(keys []string, context map[string]string) ([]Valu
 		if err != nil {
 			return nil, err
 		}
+		if isExtModelKey(k) {
+			mod, _ := splitModelKey(k)
+			return nil, &Error{Kind: ErrExtensionRead, Module: mod, Detail: fmt.Sprintf("context key %s: only extend and extensions lines touch the entries", k)}
+		}
 		v, err := readAs(context[k], kind)
 		if err != nil {
 			mod, _ := splitModelKey(k)

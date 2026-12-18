@@ -1011,6 +1011,8 @@ def parse_seq_pack_text(text, *, source="pack.def"):
         where = "%s:%d" % (source, lineno)
         prev_field, last_field = last_field, None
         try:
+            if kw == "extend":  # 0.62: not in a sequential layout
+                raise bad("'extend' in a sequential layout", lineno, args[1])
             if wired is None and kw in NEEDS_WIRE and kw != "layout":
                 wired = kw
             if stack and stack[-1].what == "switch" and kw not in ("case", "else", "end"):  # ruling 20 of 0.20

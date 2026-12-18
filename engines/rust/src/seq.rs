@@ -1037,6 +1037,7 @@ impl<'a> Parser<'a> {
                     null: false,
                     implicit: false,
                     range: None,
+                    ext: None,
                 };
                 for table in field_options(&mut f, toks, ln, false)? {
                     self.vias.push((table, ln));
@@ -1471,6 +1472,10 @@ impl<'a> Parser<'a> {
                     withs: Vec::new(),
                 }
             }
+            // engine-spec v0.62: `extend` is not of a sequential layout, and a
+            // container is only on `xml` and `json`
+            "extend" => return bad(ln, "`extend` is not valid in a `layout sequential` pack"),
+            "extensions" => return err(format!("extension-wire: line {}: `extensions` is valid only on the xml and json wires", ln)),
             "case" | "else" => return bad(ln, format!("`{}` outside a `switch`", toks[0])),
             "fx" => return bad(ln, "`fx` outside a `chain`"),
             "also" => return bad(ln, "`also` stands directly after a `field` line"),
@@ -2264,6 +2269,8 @@ pub fn parse(text: &str) -> Result<Pack, Error> {
         cdr: crate::cdr::CdrConf::default(),
         armor,
         gates: Vec::new(),
+        extends: Vec::new(),
+        extensions: None,
         elements: Vec::new(),
         uper,
         framing: p.framing.is_some(),

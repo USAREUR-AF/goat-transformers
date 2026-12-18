@@ -50,6 +50,15 @@ const (
 	// Version 0.29: a licence file that cannot be read as ruling 1 says, or
 	// a profile name that is not one of the three (library).
 	ErrBadLicence ErrorKind = "bad-licence"
+
+	// Version 0.62: extension entries.
+	ErrExtensionShadowsKey ErrorKind = "extension-shadows-key"
+	ErrExtensionLimit      ErrorKind = "extension-limit"
+	ErrDuplicateExtension  ErrorKind = "duplicate-extension"
+	ErrExtensionRead       ErrorKind = "extension-read"
+	ErrExtensionWire       ErrorKind = "extension-wire"
+	ErrExtensionTooLarge   ErrorKind = "extension-too-large"
+	ErrExtensionInvalid    ErrorKind = "extension-invalid"
 )
 
 // Error is every failure the engine returns: a kind, the format and the

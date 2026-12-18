@@ -155,7 +155,7 @@ reads the model directory once and each named pack once. This tool has no
 
 ```
 $ engines/java/goat-xf-java.sh list-formats --packs packs --packs-only geojson,cot-xml
-cot-xml	0.7.0	xml
+cot-xml	0.8.0	xml
 geojson	0.1.0	geojson
 $ echo '{}' | engines/java/goat-xf-java.sh convert --from geojson --to nope --packs packs --packs-only geojson
 unknown-format: no pack loaded for format nope [format=nope locator=-]

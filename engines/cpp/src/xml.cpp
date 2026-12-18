@@ -109,6 +109,15 @@ private:
         return out;
     }
 
+    // v0.62 ruling 15: where the first text that is not whitespace only stands.
+    static void note_text(Node& n, const std::string& chunk) {
+        if (n.text_at != static_cast<std::size_t>(-1)) return;
+        for (char c : chunk)
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+                n.text_at = n.children.size();
+                return;
+            }
+    }
     // `depth` is the level of the element: 1 for the root.
     Node element(int depth) {
         if (depth > kMaxDepth) fail("nesting deeper than " + std::to_string(kMaxDepth) + " levels");
@@ -168,6 +177,7 @@ private:
                 i_ += 9;
                 std::size_t e = s_.find("]]>", i_);
                 if (e == std::string::npos) fail("unterminated CDATA");
+                note_text(n, s_.substr(i_, e - i_));
                 text += s_.substr(i_, e - i_);
                 i_ = e + 3;
             } else if (starts("<?")) {
@@ -177,7 +187,9 @@ private:
             } else {
                 std::size_t e = s_.find('<', i_);
                 if (e == std::string::npos) fail("unterminated element <" + n.name + ">");
-                text += decode(s_.substr(i_, e - i_));
+                const std::string chunk = decode(s_.substr(i_, e - i_));
+                note_text(n, chunk);
+                text += chunk;
                 i_ = e;
             }
         }

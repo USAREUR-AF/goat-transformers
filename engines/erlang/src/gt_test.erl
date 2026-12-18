@@ -60,7 +60,8 @@ run(PacksDir, ModelsDir) ->
     {UPass0, UFail0} = run_unit_checks(),
     {PPass, PFail} = run_profile_checks(),
     {CostPass, CostFail} = run_cost_check(),
-    {UPass, UFail} = {UPass0 + PPass + CostPass, UFail0 + PFail + CostFail},
+    {XPass, XFail} = run_ext_encode_checks(Engine),
+    {UPass, UFail} = {UPass0 + PPass + CostPass + XPass, UFail0 + PFail + CostFail + XFail},
     {MPass, MFail} = {MPass0 + RPass + BPass, MFail0 + RFail + BFail},
     {KPass, KFail} = run_concurrent(PacksDir, ModelsDir),
     io:format("vectors: ~p/~p passed~n", [Pass, Pass + Fail]),
@@ -742,7 +743,9 @@ self_contained(Pack, PackFiles) ->
                 %% raised where decode or encode reaches an `inner` line (0.34)
                 'unknown-format', 'bad-directive', 'distribution-violation',
                 %% a run that does not hold one message (0.92)
-                'message-count']).
+                'message-count',
+                %% an entry or container item (0.62)
+                'extension-invalid', 'extension-too-large']).
 
 run_malformed(Engine, PacksDir) ->
     {P, F, _, _} =
@@ -1273,6 +1276,70 @@ cost_tries(Try, Left, Seen) ->
         true -> {1, 0};
         false -> cost_tries(Try, Left - 1, [{Small, Large} | Seen])
     end.
+
+%% The checks of Encode of 0.62, which no conversion reaches (decode gives
+%% only valid entries): ruling 17 (a field's failure is reported before an
+%% entry's), rulings 5 and 9, the bound of 16, and a valid entry written.
+run_ext_encode_checks(Engine) ->
+    P = <<"conformance-ext-xml-carry">>,
+    Entry = fun(Extra) ->
+                    #{model => maps:merge(#{<<"ext_key">> => <<"a">>, <<"ext_type">> => <<"int">>,
+                                            <<"ext_int">> => 1, <<"ext_source">> => <<"s/1">>,
+                                            <<"ext_producer">> => <<"p@1">>}, Extra),
+                      lists => #{}}
+            end,
+    Ent = fun(Model, Entries) ->
+                  Lists = case Entries of [] -> #{}; _ -> #{<<"extensions">> => Entries} end,
+                  #{model => maps:merge(#{<<"uid">> => <<"c1">>}, Model), lists => Lists,
+                    residue => [], kind => undefined}
+          end,
+    Enc = fun(E) ->
+                  try gt_engine:encode(Engine, P, E) of
+                      Out -> {ok, Out}
+                  catch error:{convert_error, K, _} -> {convert_error, K}
+                  end
+          end,
+    BadField = #{<<"lat">> => <<"not a number">>},
+    BadEntry = Entry(#{<<"ext_type">> => <<"bool">>}),
+    FieldAlone = Enc(Ent(BadField, [])),
+    Cases =
+        [{"17: the field's failure alone is a conversion error other than an entry's",
+          case FieldAlone of
+              {convert_error, K} -> not lists:member(K, ['extension-invalid', 'extension-too-large']);
+              _ -> false
+          end},
+         {"17: a field's failure is reported before an entry's extension-invalid",
+          Enc(Ent(BadField, [BadEntry])) =:= FieldAlone},
+         {"17: a field's failure is reported before an entry's extension-too-large",
+          Enc(Ent(BadField, [Entry(#{}) || _ <- lists:seq(1, 17)])) =:= FieldAlone},
+         {"an entry of a bad ext_type is extension-invalid",
+          Enc(Ent(#{}, [BadEntry])) =:= {convert_error, 'extension-invalid'}},
+         {"5: ext_type naming an absent value key is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_type">> => <<"text">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"5: a second value key is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_text">> => <<"x">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"9: a key other than the eight is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"uid">> => <<"x">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"9: an empty unit is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => <<>>})])) =:= {convert_error, 'extension-invalid'}},
+         {"a unit of 33 bytes is extension-too-large",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => binary:copy(<<"u">>, 33)})]))
+              =:= {convert_error, 'extension-too-large'}},
+         {"invalid before too-large within one entry",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => binary:copy(<<"u">>, 33), <<"ext_key">> => <<"A">>})]))
+              =:= {convert_error, 'extension-invalid'}},
+         {"a 17th entry is extension-too-large",
+          Enc(Ent(#{}, [Entry(#{}) || _ <- lists:seq(1, 17)])) =:= {convert_error, 'extension-too-large'}},
+         {"sixteen valid entries are written",
+          case Enc(Ent(#{}, [Entry(#{}) || _ <- lists:seq(1, 16)])) of
+              {ok, Out} -> length(binary:matches(Out, <<"<entry ">>)) =:= 16;
+              _ -> false
+          end}],
+    lists:foldl(fun({_, true}, {Pa, F}) -> {Pa + 1, F};
+                   ({Name, _}, {Pa, F}) ->
+                        io:format("FAIL unit 0.62 encode: ~s~n", [Name]),
+                        {Pa, F + 1}
+                end, {0, 0}, Cases).
 
 run_ruling_cases(Engine) ->
     Packs = gt_engine:packs(Engine),

@@ -1,0 +1,14 @@
+{
+  "name": "37-cdr-pack-to-a-pack-with-extensions",
+  "from": "conformance-cdr-tail",
+  "to": "conformance-ext-xml-carry",
+  "grade": "partial",
+  "carried": [
+    "uid"
+  ],
+  "dropped": [
+    "probe.y",
+    "probe.n",
+    "probe.x"
+  ]
+}

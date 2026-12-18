@@ -78,7 +78,7 @@ SEQ_PACK_DEF = "packs/%s/pack.def" % SEQ_FORMAT
 SEQ_PACK_MD = "packs/%s/pack.md" % SEQ_FORMAT
 SEQ_VECTORS = "packs/%s/vectors" % SEQ_FORMAT
 
-# model/core.def of goat-transformers, version 0.3.0 (checked against --core-def when given)
+# model/core.def of goat-transformers, version 0.4.0 (checked against --core-def when given)
 CORE_KEYS = OrderedDict([
     ("uid", "string"), ("type", "string"), ("time_ms", "int"),
     ("time_error_ms", "float"), ("time_state", "string"),
@@ -88,6 +88,8 @@ CORE_KEYS = OrderedDict([
     ("callsign", "string"), ("course", "float"), ("speed_ms", "float"), ("how", "string"),
     ("stale_ms", "int"), ("time_text", "string"), ("stale_text", "string"),
     ("access", "string"), ("display_name", "string"),
+    ("ext_key", "string"), ("ext_type", "string"), ("ext_text", "string"), ("ext_int", "int"),
+    ("ext_float", "float"), ("ext_unit", "string"), ("ext_source", "string"), ("ext_producer", "string"),
 ])
 # packs/geojson/pack.def: member order of the canonical output
 GEOJSON_PROPS = ["type", "time_ms", "how", "ce", "le", "callsign", "course", "speed_ms"]

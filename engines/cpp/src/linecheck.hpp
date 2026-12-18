@@ -5,6 +5,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "goat_transformers/engine.hpp"
 
@@ -25,6 +26,24 @@ bool when_holds_at(const std::vector<std::string>& t);
 // v0.64 ruling 23: `const <locator> part... <text>`, a const of three arguments.
 bool is_const_part(const std::vector<std::string>& t);
 void check_pack_lines(const std::string& text, const std::string& source);
+
+// v0.62: the words of an `extend` line,
+// `extend <ext_key> <locator> <type> [unit <unit>] [<transform>]`.
+struct ExtendWords {
+    std::string key, locator, type_word, transform, unit;
+    bool has_unit = false;
+    bool unit_missing = false;  // `unit` is the last word
+    bool extra = false;         // words after the transform
+};
+void split_extend(const std::vector<std::string>& t, ExtendWords& out);
+// `string`, `int` or `float` for the type words `text`, `int`, `float`; empty otherwise.
+std::string extend_default_transform(const std::string& type_word);
+bool ext_key_valid(const std::string& k);
+// The key, the type word and the unit (bad-directive when false).
+bool extend_words_valid(const ExtendWords& e, std::string& why);
+// Is the transform one of the wire's (0.11 ruling 5)? The text, tlv and cbor
+// wires check their transforms with the pack.
+bool transform_fits_wire(Wire wire, Transform t);
 
 // A module: for each line, unterminated-quote; unknown-directive; the number
 // of arguments; a repeated header line; the `distribution` value. The parse

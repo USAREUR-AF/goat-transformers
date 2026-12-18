@@ -1,0 +1,13 @@
+{
+  "name": "kind-a-to-plain-drops-the-entries",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-plain",
+  "input": "01122dee40cd09bc4008662a000000007d",
+  "expect": "<msg><pos lat=\"30.5\" lon=\"-85.5\" hae=\"12.5\"/></msg>",
+  "model": {
+    "@kind": "a",
+    "extensions.#": "3"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, Capability: a target with no `extensions` line drops `extensions[]`"
+}

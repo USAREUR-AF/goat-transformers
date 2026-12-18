@@ -1,0 +1,15 @@
+{
+  "name": "33-extend-pack-against-itself-drops-the-list",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml",
+  "grade": "partial",
+  "carried": [
+    "uid",
+    "lat",
+    "lon",
+    "hae"
+  ],
+  "dropped": [
+    "extensions[]"
+  ]
+}

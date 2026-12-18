@@ -202,3 +202,32 @@ class TransformDecodeFailure(GTError):
 
 class TransformEncodeFailure(GTError):
     code = "transform-encode"
+
+
+# 0.62: extension entries
+class ExtensionShadowsKey(GTError):
+    code = "extension-shadows-key"
+
+
+class ExtensionLimit(GTError):
+    code = "extension-limit"
+
+
+class DuplicateExtension(GTError):
+    code = "duplicate-extension"
+
+
+class ExtensionRead(GTError):
+    code = "extension-read"
+
+
+class ExtensionWire(InvalidPack):
+    code = "extension-wire"
+
+
+class ExtensionTooLarge(GTError):
+    code = "extension-too-large"
+
+
+class ExtensionInvalid(GTError):
+    code = "extension-invalid"

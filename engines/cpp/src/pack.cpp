@@ -49,6 +49,13 @@ const char* error_kind_name(ErrorKind kind) {
         case ErrorKind::BadDirective: return "bad-directive";
         case ErrorKind::BadLicence: return "bad-licence";
         case ErrorKind::MessageCount: return "message-count";
+        case ErrorKind::ExtensionShadowsKey: return "extension-shadows-key";
+        case ErrorKind::ExtensionLimit: return "extension-limit";
+        case ErrorKind::DuplicateExtension: return "duplicate-extension";
+        case ErrorKind::ExtensionRead: return "extension-read";
+        case ErrorKind::ExtensionWire: return "extension-wire";
+        case ErrorKind::ExtensionTooLarge: return "extension-too-large";
+        case ErrorKind::ExtensionInvalid: return "extension-invalid";
     }
     return "unknown";
 }
@@ -1244,6 +1251,11 @@ Pack parse_pack(const std::string& text, const std::string& source) {
     std::size_t armor_line = 0;
     std::string armor_error;
     std::size_t inner_line = 0;  // v0.34: the first `inner` line
+    // v0.62: the common `extensions` line, the kinds (by count) holding one, and
+    // the first second line of one scope, raised after the file (ruling 19).
+    std::size_t ext_common_line = 0;
+    std::set<std::size_t> ext_kind_seen;
+    std::string ext_dup_error;
     // v0.19: `encoding`, checked after the file is read: `encoding uper` needs
     // `layout sequential`, and `ext`, `choice` and `alt` lines are UPER lines,
     // bad-directive on any wire (rulings 9 and 21).
@@ -1328,7 +1340,7 @@ Pack parse_pack(const std::string& text, const std::string& source) {
         // `end` are allowed (0.17).
         // Found after the file is read (0.17 ruling 13).
         if (cur_gate() >= 0 && kw != "field" && kw != "const" && kw != "default" && kw != "if" && kw != "end" &&
-            gate_error.empty()) {
+            kw != "extend" && gate_error.empty()) {
             gate_error = where + ": '" + kw + "' is not allowed inside a gate block";
             gate_error_locator.clear();
         }
@@ -1899,6 +1911,61 @@ Pack parse_pack(const std::string& text, const std::string& source) {
             f.gate = cur_gate();
             if (f.transform == Transform::Part) p.has_parts = true;
             cur_fields().push_back(std::move(f));
+        } else if (kw == "extend") {
+            // v0.62: every check of the line's words is a line check (linecheck.cpp).
+            not_in_group();
+            detail::ExtendWords ew;
+            detail::split_extend(t, ew);
+            FieldLine f;
+            f.extend = true;
+            f.ext_key = ew.key;
+            f.key = extend_key(ew.key);
+            f.locator = ew.locator;
+            f.line = lineno;
+            f.ext_type = ew.type_word == "int" ? KeyType::Int : ew.type_word == "float" ? KeyType::Float : KeyType::String;
+            f.ext_has_unit = ew.has_unit;
+            f.ext_unit = ew.unit;
+            std::string terr;
+            const std::string tname = ew.transform.empty() ? detail::extend_default_transform(ew.type_word) : ew.transform;
+            if (detail::parse_any_transform(tname, f, terr) != 0)
+                throw Error(ErrorKind::BadDirective, p.format, f.locator, where + ": " + terr + " for extend '" + ew.key + "'");
+            f.gate = cur_gate();
+            p.has_extend = true;
+            cur_fields().push_back(std::move(f));
+        } else if (kw == "extensions") {
+            // v0.62: a group of the list `extensions` whose body the engine lays out.
+            not_in_group();
+            const bool in_kind = !p.kinds.empty();
+            if (ext_dup_error.empty() && (in_kind ? (ext_common_line != 0 || ext_kind_seen.count(p.kinds.size()))
+                                                  : ext_common_line != 0))
+                ext_dup_error = where + ": a second 'extensions' line in one scope (common lines plus one kind)";
+            if (in_kind) ext_kind_seen.insert(p.kinds.size());
+            else ext_common_line = lineno;
+            GroupLine g;
+            g.list = "extensions";
+            g.ext_container = true;
+            g.ext_path = t[1];
+            g.locator = p.wire == Wire::Xml ? t[1] + "/entry" : t[1];
+            g.line = lineno;
+            const bool xml = p.wire == Wire::Xml;
+            auto body = [&](const char* key, const char* member, Transform tf) {
+                FieldLine f;
+                f.key = key;
+                f.locator = xml ? std::string("@") + member : std::string(member);
+                f.transform = tf;
+                f.line = lineno;
+                g.fields.push_back(std::move(f));
+            };
+            body("ext_key", "key", Transform::String);
+            body("ext_type", "type", Transform::String);
+            body("ext_text", "value", Transform::String);
+            body("ext_int", "value", Transform::Int);
+            body("ext_float", "value", Transform::Float);
+            body("ext_unit", "unit", Transform::String);
+            body("ext_source", "source", Transform::String);
+            body("ext_producer", "producer", Transform::String);
+            p.has_extensions = true;
+            cur_groups().push_back(std::move(g));
         } else if (kw == "typemap") {
             not_in_group();
             arity(2);
@@ -1921,6 +1988,12 @@ Pack parse_pack(const std::string& text, const std::string& source) {
         }
     }
 
+    // v0.62: a second `extensions` line in one scope, then `extend` and
+    // `extensions` in one pack (rulings 19 and 2).
+    if (!ext_dup_error.empty()) throw Error(ErrorKind::BadDirective, p.format, "", ext_dup_error);
+    if (p.has_extend && p.has_extensions)
+        throw Error(ErrorKind::BadDirective, p.format, "",
+                    source + ": a pack with an 'extend' line has no 'extensions' line (ruling 2 of 0.62)");
     // Line errors that need the whole file: a block left open, where a directive
     // is allowed, and what a `when` value and a bits length may be.
     if (!as_error.empty()) throw Error(ErrorKind::BadDirective, p.format, "", as_error);

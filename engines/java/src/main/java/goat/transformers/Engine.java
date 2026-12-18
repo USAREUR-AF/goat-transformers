@@ -635,6 +635,9 @@ public final class Engine {
                 }
             }
         }
+        // engine-spec 0.62, ruling 1: a pack with an extend or extensions line needs the list and its eight keys in
+        // core, before the per-line checks; every missing name before any of the wrong type (ruling 19)
+        if (p.hasExtend || p.hasExtensions) checkEntryModel(p);
         // Mapped keys and `requires` keys alike, in file order.
         for (String[] ref : p.keyRefs) {
             String module = ModelModule.moduleOf(ref[0]);
@@ -668,6 +671,15 @@ public final class Engine {
                 continue;
             }
             Pack.Field f = (Pack.Field) l;
+            if (f.ext != null) {
+                // engine-spec 0.62: the transform yields the type the extend line names
+                String need = Ext.modelType(f.ext.type);
+                if (!need.equals(f.yields())) {
+                    throw new GtException(GtException.Code.KEY_TYPE_MISMATCH, p.format, f.locator, "extend " + f.ext.key
+                            + " is " + f.ext.type + " but transform " + f.transformName() + " yields " + f.yields());
+                }
+                continue;
+            }
             String declared = keyType(f.key);
             if (declared == null) {
                 throw new GtException(GtException.Code.KEY_TYPE_MISMATCH, p.format, f.locator, "field names "
@@ -695,9 +707,86 @@ public final class Engine {
         for (Pack.Scope body : p.bodies) readDefaults(body, p.format);
         // The requires = and case values, in line order: type, then duplicates (rulings 1, 17, 18 and 19 of 0.20).
         for (Pack.ValueList vl : p.valueLists) readValueList(vl, p.format);
+        // engine-spec 0.62: its load kinds, each over every line before the next, before the `at` checks (ruling 19)
+        checkEntryLines(p);
         // engine-spec 0.33: the `at` checks run last among the module checks (rulings 10 and 25)
         if (p.lateAt != null) throw p.lateAt;
-        for (Pack.Field f : p.fields) f.bind(keyType(f.key), f.via == null ? null : p.tables.get(f.via));
+        for (Pack.Field f : p.fields) {
+            f.bind(f.ext != null ? Ext.modelType(f.ext.type) : keyType(f.key), f.via == null ? null : p.tables.get(f.via));
+        }
+    }
+
+    /** Ruling 1 of engine-spec 0.62: core declares the list {@code extensions} and the eight keys with their types. */
+    private void checkEntryModel(Pack p) {
+        ModelModule core = byName.get(ModelModule.CORE);
+        if (!core.lists.contains(Ext.LIST) && !core.keys.containsKey(Ext.LIST)) {
+            throw new GtException(GtException.Code.UNDECLARED_KEY, p.format, null, "core declares no list extensions (engine-spec 0.62)");
+        }
+        for (String k : Ext.KEYS) {
+            if (!core.keys.containsKey(k) && !core.lists.contains(k)) {
+                throw new GtException(GtException.Code.UNDECLARED_KEY, p.format, null, "core declares no key " + k + " (engine-spec 0.62)");
+            }
+        }
+        if (!core.lists.contains(Ext.LIST)) {
+            throw new GtException(GtException.Code.KEY_TYPE_MISMATCH, p.format, null, "core declares extensions as a key, not a list");
+        }
+        for (int i = 0; i < Ext.KEYS.size(); i++) {
+            String k = Ext.KEYS.get(i), want = Ext.KEY_TYPES.get(i), have = core.keys.get(k);
+            if (!want.equals(have)) {
+                throw new GtException(GtException.Code.KEY_TYPE_MISMATCH, p.format, null, "core declares " + k + " as "
+                        + (have == null ? "a list" : have) + ", not " + want + " (engine-spec 0.62)");
+            }
+        }
+    }
+
+    /**
+     * The load kinds of engine-spec 0.62 after key-type-mismatch, in the order of its table: extension-shadows-key,
+     * extension-limit, duplicate-extension, extension-read.
+     */
+    private void checkEntryLines(Pack p) {
+        ModelModule core = byName.get(ModelModule.CORE);
+        for (Pack.Field f : p.extendFields) {
+            if (core.keys.containsKey(f.ext.key) || core.lists.contains(f.ext.key)) {
+                throw new GtException(GtException.Code.EXTENSION_SHADOWS_KEY, p.format, f.locator, "extend " + f.ext.key
+                        + " is the name of a key or list of core: map the value with field");
+            }
+        }
+        if (p.extendFields.size() > Ext.MAX_ENTRIES) {
+            throw new GtException(GtException.Code.EXTENSION_LIMIT, p.format, null, "the pack has "
+                    + p.extendFields.size() + " extend lines; at most " + Ext.MAX_ENTRIES);
+        }
+        String longestKind = "";
+        for (Pack.Kind k : p.kinds) if (k.name != null && Ext.bytes(k.name) > Ext.bytes(longestKind)) longestKind = k.name;
+        String producer = p.format + "@" + p.version;
+        for (Pack.Field f : p.extendFields) {
+            String kind = !p.hasKinds ? null : f.ext.kind != null ? f.ext.kind : longestKind;   // ruling 11
+            String source = p.format + "/" + (kind == null ? "" : kind + "/") + f.locator;
+            if (Ext.bytes(source) > Ext.MAX_SOURCE) {
+                throw new GtException(GtException.Code.EXTENSION_LIMIT, p.format, f.locator, "extend " + f.ext.key
+                        + ": ext_source " + source + " is over " + Ext.MAX_SOURCE + " bytes");
+            }
+        }
+        if (!p.extendFields.isEmpty() && Ext.bytes(producer) > Ext.MAX_PRODUCER) {
+            throw new GtException(GtException.Code.EXTENSION_LIMIT, p.format, null, "ext_producer " + producer
+                    + " is over " + Ext.MAX_PRODUCER + " bytes");
+        }
+        for (Pack.Kind k : p.kinds) {
+            List<Pack.Field> lines = new ArrayList<>();
+            Ext.extendLines(k.lines, lines);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Pack.Field f : lines) {
+                if (!seen.add(f.ext.key)) {
+                    throw new GtException(GtException.Code.DUPLICATE_EXTENSION, p.format, f.locator, "extend " + f.ext.key
+                            + " appears twice among the common lines and " + (k.name == null ? "the pack" : "kind " + k.name));
+                }
+            }
+        }
+        for (String[] ref : p.keyRefs) {
+            if (Ext.namesEntries(ref[0])) {
+                throw new GtException(GtException.Code.EXTENSION_READ, p.format, ref[1], "a line names " + ref[0]
+                        + ": only extend and extensions touch the entries");
+            }
+        }
     }
 
     /** Read a requires = or case value list as its key's declared type, into canonical texts. */
@@ -768,6 +857,10 @@ public final class Engine {
         }
         if (type == null) {
             throw new GtException(GtException.Code.UNDECLARED_KEY, format, null, what + " key " + key + " is declared by no loaded module");
+        }
+        // engine-spec 0.62: a context key that names an ext_ key
+        if (what.equals("context") && Ext.isExtKey(key)) {
+            throw new GtException(GtException.Code.EXTENSION_READ, format, null, "context key " + key + " names an entry key");
         }
         // a context value comes from the caller and is trimmed; a default is read as written (ruling 18 of 0.18)
         Object v = what.equals("context") ? Pack.readTrimmed(text, type) : Pack.read(text, type);
@@ -948,6 +1041,8 @@ public final class Engine {
     public Capability capability(String from, String to) {
         List<String> source = modelKeys(from);
         java.util.Set<String> target = new java.util.HashSet<>(modelKeys(to));
+        // engine-spec 0.62: only a pack with an extensions line is a target for the list; extend does not make one
+        if (!packs.get(to).hasExtensions) target.remove(Ext.LIST + "[]");
         List<String> carried = new ArrayList<>(), dropped = new ArrayList<>();
         for (String k : source) (target.contains(k) ? carried : dropped).add(k);
         String grade = carried.isEmpty() ? "none" : dropped.isEmpty() ? "full" : "partial";

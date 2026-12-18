@@ -1,0 +1,12 @@
+{
+  "name": "text-value-escapes",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"note\" type=\"text\" value=\"a&amp;b &lt;c&gt; &quot;d&quot;\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"note\" type=\"text\" value=\"a&amp;b &lt;c&gt; &quot;d&quot;\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "model": {
+    "extensions[0].ext_text": "a&b <c> \"d\""
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 3: a text value is written as is, escaped as the wire escapes text (ruling 1a of 0.11 for an attribute value)"
+}

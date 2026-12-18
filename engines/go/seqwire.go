@@ -790,6 +790,9 @@ func (r *seqReader) inner(n *seqNode) error {
 	if left := len(bytes) - sub.end/8; left > 0 && !n.part {
 		return &Error{Kind: ErrMalformedWire, Format: in.Format, Detail: fmt.Sprintf("%d byte(s) are left after the end of the inner message read at the inner line on line %d of pack %s", left, n.line, r.p.Format)}
 	}
+	if err := sub.innerEntries(); err != nil {
+		return err
+	}
 	d.joinInner(sub)
 	return nil
 }
@@ -827,6 +830,9 @@ func (r *seqReader) innerRun(n *seqNode, in *Pack, data []byte) error {
 		}
 		if end < len(data) {
 			return count("more than one message")
+		}
+		if err := sub.innerEntries(); err != nil {
+			return err
 		}
 		d.joinInner(sub)
 		return nil

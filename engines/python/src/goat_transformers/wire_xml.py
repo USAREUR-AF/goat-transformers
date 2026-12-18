@@ -40,7 +40,7 @@ _CLOSE = re.compile("</(" + _NAME + ")" + _WS + ">")
 
 
 class _El:
-    __slots__ = ("name", "attrs", "children", "text", "index")
+    __slots__ = ("name", "attrs", "children", "text", "index", "tpos")
 
     def __init__(self, name):
         self.name = name
@@ -48,6 +48,7 @@ class _El:
         self.children = []
         self.text = []
         self.index = None
+        self.tpos = None  # 0.62: for each piece of `text`, the number of child elements before it
 
     def named(self):
         """-> {name: the child elements of that name, in document order}."""
@@ -203,6 +204,9 @@ class _Reader:
                 self.i = i
                 raw = s[i:j]
                 text.append(self.unescape(raw) if "&" in raw else raw)
+                if el.tpos is None:
+                    el.tpos = []
+                el.tpos.append(len(el.children))
             self.i = j
             c = s[j + 1:j + 2]
             if c == "/":
@@ -220,6 +224,9 @@ class _Reader:
                 elif s.startswith("<![CDATA[", j):
                     self.i = j + 9
                     text.append(self.skip_until("]]>"))
+                    if el.tpos is None:
+                        el.tpos = []
+                    el.tpos.append(len(el.children))
                 else:
                     self.fail("unsupported markup declaration")
             elif c == "?":

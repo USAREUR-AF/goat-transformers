@@ -1,0 +1,9 @@
+{
+  "name": "kind-c-input-short-of-the-extend-bits",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-bits",
+  "input": "03122dee40cd09bc40000000000000007d",
+  "expect_error": "malformed-wire",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 10: decode requires the bits an extend line reads; an input shorter than the message is malformed-wire (0.5)"
+}

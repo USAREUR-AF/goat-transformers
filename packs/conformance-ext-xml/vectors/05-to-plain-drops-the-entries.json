@@ -1,0 +1,12 @@
+{
+  "name": "to-plain-drops-the-entries",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-plain",
+  "input": "<msg id=\"u1\" note=\"hello\" label=\"L1\" seen=\"2021-02-27T20:00:00.000Z\" n=\"007\" gain=\"-3.50\"><pos lat=\"30.5\" lon=\"-85.5\" alt=\"12.25\"/></msg>",
+  "expect": "<msg id=\"u1\"><pos lat=\"30.5\" lon=\"-85.5\" hae=\"12.25\"/></msg>",
+  "model": {
+    "extensions.#": "6"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, Capability: a target with no `extensions` line drops the entries; residue is written only into its own format"
+}

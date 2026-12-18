@@ -217,6 +217,10 @@ impl Layout {
             }
             #[cfg(feature = "xml")]
             Wire::Xml => {
+                // `extend` writes nothing (engine-spec v0.62): it takes no place in the element order
+                for (_, s) in scopes.iter_mut() {
+                    s.fields.retain(|f| f.ext.is_none());
+                }
                 for (key, s) in scopes.iter().chain(groups.iter()) {
                     let elements = xml::element_lines(s);
                     let firsts = xml::static_firsts(s, &elements);

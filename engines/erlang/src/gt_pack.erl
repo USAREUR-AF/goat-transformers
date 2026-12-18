@@ -68,6 +68,8 @@
 -module(gt_pack).
 -include("gt_wires.hrl").
 -define(NO_OPTS, {none, false, false, false, none, none, #{}}).
+%% the list of the group an `extensions` line makes (0.62)
+-define(EXT_LIST, <<"!extensions">>).
 -define(UPER_LOC(S), (binary_part(S, 0, min(4, byte_size(S))) =:= <<"int:">> orelse
                       binary_part(S, 0, min(5, byte_size(S))) =:= <<"enum:">> orelse
                       binary_part(S, 0, min(6, byte_size(S))) =:= <<"chars:">> orelse
@@ -78,6 +80,8 @@
          as_holds/2, as_match/2, lenrefs/1, inner_modes/1, seq_bodies/1]).
 %% for gt_text
 -export([text_loc_indexes/1]).
+%% Version 0.62
+-export([ext_marker/2, ext_marker_of/1, ext_key_ok/1]).
 
 %% Parse a pack.def text (binary or string) -> pack map. Line errors are
 %% raised as the file is read; then the checks that need the whole file; then
@@ -235,6 +239,7 @@ parse(Bin) ->
                                       "via names table ~s, which has no map line", [Table])
               end
       end, lists:reverse(maps:get(late, P1))),
+    ext_file_checks(P1),
     %% the bans of ruling 9 of 0.30, after the syntax checks of `as` and
     %% before the other checks that need the whole file (ruling 16)
     case Layout of
@@ -289,6 +294,8 @@ parse(Bin) ->
                       headers, listed_seen, armor_seen, body_kind_seen, bstack,
                       encoding_seen, charsets],
                      P3#{vchecks := lists:reverse(maps:get(vchecks, P1)),
+                         extends => lists:reverse(maps:get(extends, P1, [])),
+                         ext_container => maps:get(ext_conts, P1, []) =/= [],
                          defaults := lists:reverse(maps:get(defaults, P1)),
                          typemap := lists:reverse(maps:get(typemap, P1)),
                          sources := lists:reverse(maps:get(sources, P1)),
@@ -425,6 +432,7 @@ named_scope(Lines, Defaults) ->
            {field, K, _, Tr, _, Opts} ->
                [{K, {field, Tr, element(1, Opts)}} | range_named(K, element(7, Opts))]
                    ++ with_named(element(6, Opts));
+           {group, ?EXT_LIST, _, _, _, _} -> [];
            {group, List, _, _, #{lines := Ls, defaults := Ds}, _} ->
                [{List, list} | named_scope(Ls, Ds)];
            {gate, _, _, _, #{lines := Ls, defaults := Ds}, _} -> named_scope(Ls, Ds);
@@ -495,7 +503,9 @@ key_names(Lines, Prefix) ->
     lists:append(
       [case L of
            {inner, F, _Partial, _Reach} -> [{inner, F}];
+           {field, <<"!ext:", _/binary>>, _, _, _, _} -> [<<"extensions[]">>];
            {field, K, _, _, _, _} -> [<<Prefix/binary, K/binary>>];
+           {group, ?EXT_LIST, _, _, _, _} -> [<<"extensions[]">>];
            {group, List, _, _, #{lines := Ls}, _} ->
                Name = <<Prefix/binary, List/binary, "[]">>,
                [Name | key_names(Ls, <<Name/binary, ".">>)];
@@ -586,7 +596,9 @@ pack_directives() ->
      %% a character set (Version 0.46)
      <<"charset">>,
      %% the `cdr` wire (Version 0.61, ruling 10)
-     <<"cdr">>, <<"representation">>].
+     <<"cdr">>, <<"representation">>,
+     %% extension entries (Version 0.62)
+     <<"extend">>, <<"extensions">>].
 
 %% The lines that stand after the `wire` line (ruling 5b of 0.11).
 after_wire() ->
@@ -595,7 +607,9 @@ after_wire() ->
      <<"presence">>, <<"if">>, <<"opt">>, <<"chain">>, <<"fx">>, <<"length">>,
      %% Version 0.34: `inner` stands after `wire` and `layout sequential`;
      %% 0.92: `framing` too
-     <<"inner">>, <<"framing">>].
+     <<"inner">>, <<"framing">>,
+     %% Version 0.62 (its ruling 6)
+     <<"extend">>, <<"extensions">>].
 
 %% Does a directive take this number of arguments? (ruling 5e of 0.11)
 arg_count_ok(Dir, N) ->
@@ -620,6 +634,9 @@ arg_count_ok(Dir, N) ->
         false ->
             case Dir of
                 <<"field">> -> N >= 3;
+                %% `extend <key> <loc> <type> [unit <u>] [<tr>]` (0.62)
+                <<"extend">> -> N >= 3 andalso N =< 6;
+                <<"extensions">> -> N =:= 1;
                 <<"when">> -> N =:= 2;
                 %% `inner <format> [partial]` (0.34)
                 <<"inner">> -> N =:= 1 orelse N =:= 2;
@@ -681,6 +698,17 @@ pre_line([Dir | Args], P0) ->
     case Listed andalso maps:get(wire, P0) =:= undefined of
         true -> line_error('missing-wire', "~s stands before the wire line", [Dir]);
         false -> ok
+    end,
+    %% `extensions` on a wire other than xml and json (ruling 12 of 0.62)
+    case {Dir, Args, maps:get(wire, P0)} of
+        {<<"extensions">>, [_], W0} when W0 =/= xml, W0 =/= json ->
+            line_error('extension-wire', "extensions on a ~s wire: only xml and json carry the list",
+                       [W0]);
+        %% `extend` on cdr, whose field lines have no locator: refused
+        %% before the line's words are checked (ruling 20 of 0.62)
+        {<<"extend">>, _, cdr} ->
+            line_error('bad-directive', "extend is not a line of the cdr wire, whose field lines have no locator", []);
+        _ -> ok
     end,
     Headers = maps:get(headers, P0),
     IsHeader = lists:member(Dir, [<<"format">>, <<"version">>, <<"wire">>, <<"distribution">>]),
@@ -812,13 +840,15 @@ when_as(_, _, _) -> none.
 %% after the file on another one (ruling 10)
 dispatch([Dir, V], P) when Dir =:= <<"cdr">>; Dir =:= <<"representation">> ->
     cdr_header_line(Dir, V, P);
+dispatch([<<"extend">> | _], #{layout := sequential, wire := bits}) ->
+    load_error('bad-directive', "extend in a pack of layout sequential", []);
 dispatch(Tokens, #{layout := sequential, wire := bits} = P) -> seq_line(Tokens, P);
 dispatch([Dir | _] = Tokens, #{gstack := Stack, bstack := BStack} = P) ->
     %% inside a group only these are lines of the body (ruling 18 of 0.7),
     %% inside a gate block fewer (0.17); a name that is no directive at all
     %% stays unknown-directive
     Known = lists:member(Dir, known_directives()),
-    InBlock = [<<"field">>, <<"const">>, <<"default">>, <<"if">>, <<"end">>],
+    InBlock = [<<"field">>, <<"const">>, <<"default">>, <<"if">>, <<"end">>, <<"extend">>],
     Allowed = [<<"field">>, <<"const">>, <<"default">>, <<"group">>, <<"if">>, <<"end">>],
     case BStack =/= [] andalso not lists:member(Dir, InBlock) andalso Known of
         true -> load_error('bad-directive', "~s is not allowed inside a gate block", [Dir]);
@@ -840,7 +870,8 @@ known_directives() ->
      <<"element">>,
      <<"encoding">>, <<"ext">>, <<"choice">>, <<"alt">>,
      <<"switch">>, <<"case">>, <<"else">>,
-     <<"count">>, <<"inner">>, <<"framing">>, <<"charset">>, <<"cdr">>, <<"representation">>].
+     <<"count">>, <<"inner">>, <<"framing">>, <<"charset">>, <<"cdr">>, <<"representation">>,
+     <<"extend">>, <<"extensions">>].
 
 in_group(#{gstack := Stack}) -> Stack =/= [].
 
@@ -1059,6 +1090,74 @@ apply_line([<<"end">>], #{bstack := [B | Rest]} = P) ->
 apply_line([<<"end">>], P) -> end_group(P);
 apply_line([<<"element">>, PathS], P) -> element_line(PathS, P);
 apply_line([<<"field">>, Key, LocS, TrS | OptToks0], P0) -> field_line(Key, LocS, TrS, OptToks0, P0);
+%% `extend <ext_key> <locator> <text|int|float> [unit <u>] [<transform>]`
+%% (0.62): a field line whose key is a marker no model key can equal
+%% (ext_marker/2); the entry is made from it when the decode ends. The line
+%% checks run in the order of ruling 5b of 0.11: the transform, the locator
+%% form, then the key and type words.
+apply_line([<<"extend">>, K, LocS, TypeW | Rest], P0) ->
+    Wire = need_wire(P0),
+    {Unit, TrOpt} = case Rest of
+                        [] -> {none, none};
+                        [<<"unit">>] -> {missing, none};
+                        [<<"unit">>, U] -> {U, none};
+                        [<<"unit">>, U, T] -> {U, T};
+                        [T] -> {none, T};
+                        _ -> line_error('bad-directive', "extend ~s: ~s is not unit <u>", [K, hd(Rest)])
+                    end,
+    TrS = case {TrOpt, TypeW} of
+              {none, <<"text">>} -> <<"string">>;
+              {none, <<"int">>} -> <<"int">>;
+              {none, <<"float">>} -> <<"float">>;
+              {none, _} -> none;
+              {T1, _} -> T1
+          end,
+    case TrS of
+        none -> ok;
+        _ -> _ = parse_transform(Wire, TrS)
+    end,
+    _ = parse_loc(Wire, LocS, P0),
+    case ext_key_ok(K) of
+        true -> ok;
+        false -> line_error('bad-directive', "extend ~s: the key is not [a-z][a-z0-9_]* of at most 48 bytes",
+                            [K])
+    end,
+    case lists:member(TypeW, [<<"text">>, <<"int">>, <<"float">>]) of
+        true -> ok;
+        false -> line_error('bad-directive', "extend ~s: the type ~s is not text, int or float", [K, TypeW])
+    end,
+    case Unit of
+        missing -> line_error('bad-directive', "extend ~s: unit has no argument", [K]);
+        none -> ok;
+        _ when Unit =:= <<>>; byte_size(Unit) > 32 ->
+            line_error('bad-directive', "extend ~s: the unit is empty or over 32 bytes", [K]);
+        _ -> ok
+    end,
+    Scope = case maps:get(cur, P0) of
+                common -> common;
+                #{name := KindName} -> KindName
+            end,
+    P1 = apply_line([<<"field">>, ext_marker(TypeW, K), LocS, TrS], P0),
+    P1#{extends => [{Scope, K, TypeW, Unit, LocS} | maps:get(extends, P1, [])]};
+%% `extensions <locator>` (0.62): a group of the list ?EXT_LIST whose body
+%% the engine lays out; decode reads the container itself, encode writes it
+%% as the group's items.
+apply_line([<<"extensions">>, LocS], P0) ->
+    Wire = need_wire(P0),
+    {GLoc, Member} = case Wire of
+                         xml -> {<<LocS/binary, "/entry">>, fun(N) -> <<"@", N/binary>> end};
+                         _ -> {LocS, fun(N) -> N end}
+                     end,
+    Scope = case maps:get(cur, P0) of
+                common -> common;
+                #{name := KindName} -> KindName
+            end,
+    P1 = apply_line([<<"group">>, ?EXT_LIST, GLoc], P0),
+    P2 = lists:foldl(fun({Key, M, Tr}, Acc) ->
+                             apply_line([<<"field">>, Key, Member(M), Tr], Acc)
+                     end, P1, ext_body()),
+    P3 = apply_line([<<"end">>], P2),
+    P3#{ext_conts => [Scope | maps:get(ext_conts, P3, [])]};
 apply_line([<<"inner">> | _], _P) ->
     %% checked after the file is read (0.34)
     load_error('bad-directive', "inner is a line of a bits pack with layout sequential", []);
@@ -1164,6 +1263,46 @@ other_line(Dir, Args) ->
     end.
 
 late(Check, #{late := L} = P) -> P#{late := [Check | L]}.
+
+%% Version 0.62: the key of an `extend` line's field, and the item keys of
+%% the group of an `extensions` line, in order: key, type, value (one line
+%% per type), unit, source, producer.
+ext_marker(TypeW, K) -> <<"!ext:", TypeW/binary, ":", K/binary>>.
+
+ext_body() ->
+    [{<<"!k">>, <<"key">>, <<"string">>}, {<<"!t">>, <<"type">>, <<"string">>},
+     {<<"!vt">>, <<"value">>, <<"string">>}, {<<"!vi">>, <<"value">>, <<"int">>},
+     {<<"!vf">>, <<"value">>, <<"float">>}, {<<"!u">>, <<"unit">>, <<"string">>},
+     {<<"!s">>, <<"source">>, <<"string">>}, {<<"!p">>, <<"producer">>, <<"string">>}].
+
+%% An ext_key: [a-z][a-z0-9_]*, at most 48 bytes.
+ext_key_ok(<<C, Rest/binary>> = K) when C >= $a, C =< $z, byte_size(K) =< 48 ->
+    lists:all(fun(D) -> (D >= $a andalso D =< $z) orelse (D >= $0 andalso D =< $9) orelse D =:= $_ end,
+              binary_to_list(Rest));
+ext_key_ok(_) -> false.
+
+%% Is a key the marker of an `extend` line? -> {Type, ExtKey} | false
+ext_marker_of(<<"!ext:", Rest/binary>>) ->
+    [T, K] = binary:split(Rest, <<":">>),
+    {T, K};
+ext_marker_of(_) -> false.
+
+%% The checks of 0.62 after the file is read: a second `extensions` line in
+%% one scope (common lines plus one kind), then a pack with both an
+%% `extend` and an `extensions` line (rulings 2 and 19).
+ext_file_checks(P) ->
+    Conts = lists:reverse(maps:get(ext_conts, P, [])),
+    Common = length([x || common <- Conts]),
+    case Common > 1 orelse
+        lists:any(fun(S) -> S =/= common andalso
+                                Common + length([x || S2 <- Conts, S2 =:= S]) > 1 end, Conts) of
+        true -> load_error('bad-directive', "a second extensions line in one scope", []);
+        false -> ok
+    end,
+    case Conts =/= [] andalso maps:get(extends, P, []) =/= [] of
+        true -> load_error('bad-directive', "a pack with both extend and extensions lines", []);
+        false -> ok
+    end.
 
 %% The terms of a `requires` line (0.20): a key, or `<key>=<value>[,...]`
 %% -> Key | {Key, [ValueText]}, split at the first `=`. Each `=` term is a

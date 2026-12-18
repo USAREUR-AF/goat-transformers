@@ -1,0 +1,32 @@
+{
+  "name": "inner-entries-join-the-outer-entity",
+  "from": "conformance-ext-inner",
+  "to": "conformance-ext-xml-carry",
+  "input": "414201122dee40cd09bc4008662a000000007d",
+  "expect": "<msg id=\"AB\"><pos lat=\"30.5\" lon=\"-85.5\" hae=\"12.5\"/><detail><ext><entry key=\"hae_raw\" type=\"int\" value=\"125\" source=\"conformance-ext-bits/a/0:120:16\" producer=\"conformance-ext-bits@0.62.0\"/><entry key=\"temp\" type=\"float\" value=\"21.5\" unit=\"degC\" source=\"conformance-ext-bits/a/0:72:16\" producer=\"conformance-ext-bits@0.62.0\"/><entry key=\"level\" type=\"int\" value=\"42\" source=\"conformance-ext-bits/a/0:88:8\" producer=\"conformance-ext-bits@0.62.0\"/></ext></detail></msg>",
+  "model": {
+    "uid": "AB",
+    "lat": "30.5",
+    "lon": "-85.5",
+    "hae": "12.5",
+    "extensions.#": "3",
+    "extensions[0].ext_key": "hae_raw",
+    "extensions[0].ext_type": "int",
+    "extensions[0].ext_int": "125",
+    "extensions[0].ext_source": "conformance-ext-bits/a/0:120:16",
+    "extensions[0].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_key": "temp",
+    "extensions[1].ext_type": "float",
+    "extensions[1].ext_float": "21.5",
+    "extensions[1].ext_source": "conformance-ext-bits/a/0:72:16",
+    "extensions[1].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_unit": "degC",
+    "extensions[2].ext_key": "level",
+    "extensions[2].ext_type": "int",
+    "extensions[2].ext_int": "42",
+    "extensions[2].ext_source": "conformance-ext-bits/a/0:88:8",
+    "extensions[2].ext_producer": "conformance-ext-bits@0.62.0"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 18: an inner pack's extend entries are made when the inner decode finishes and join the outer entity as its extensions, with the inner pack's ext_source and ext_producer; header 0x4142 is uid AB (ascii); the rest is conformance-ext-bits vector 01's message"
+}

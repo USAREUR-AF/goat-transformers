@@ -1,0 +1,9 @@
+{
+  "name": "extension-23-seventeen-lines-reported-before-duplicate",
+  "models": [
+    "module core\nversion 0.4.0\ndistribution public\nsource \"probe\"\nkey uid string -\nkey type string -\nkey lat float deg\nkey lon float deg\nkey hae float m\nkey callsign string -\nkey how string -\nkey time_ms int ms\nlist extensions \"entries\"\nkey ext_key string -\nkey ext_type string -\nkey ext_text string -\nkey ext_int int -\nkey ext_float float -\nkey ext_unit string -\nkey ext_source string -\nkey ext_producer string -\n",
+    "module probe\nversion 0.1.0\ndistribution public\nsource \"probe\"\nkey n int -\nkey x int -\nkey label string -\nkey operator_lat float deg\nlist items \"a list\"\n"
+  ],
+  "pack": "format probe\nversion 0.62.0\ndistribution public\nsource \"probe\"\nuses probe\nwire xml\nroot msg\nfield uid @id string\nextend e01 @a01 int\nextend e02 @a02 int\nextend e03 @a03 int\nextend e04 @a04 int\nextend e05 @a05 int\nextend e06 @a06 int\nextend e07 @a07 int\nextend e08 @a08 int\nextend e09 @a09 int\nextend e10 @a10 int\nextend e11 @a11 int\nextend e12 @a12 int\nextend e13 @a13 int\nextend e14 @a14 int\nextend e15 @a15 int\nextend e16 @a16 int\nextend e01 @b01 int\n",
+  "expect_error": "extension-limit"
+}

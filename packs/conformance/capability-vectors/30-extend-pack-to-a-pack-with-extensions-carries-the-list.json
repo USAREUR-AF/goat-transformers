@@ -1,0 +1,14 @@
+{
+  "name": "30-extend-pack-to-a-pack-with-extensions-carries-the-list",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml-carry",
+  "grade": "full",
+  "carried": [
+    "uid",
+    "lat",
+    "lon",
+    "hae",
+    "extensions[]"
+  ],
+  "dropped": []
+}

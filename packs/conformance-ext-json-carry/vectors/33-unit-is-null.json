@@ -1,0 +1,9 @@
+{
+  "name": "unit-is-null",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"int\",\"value\":1,\"unit\":null,\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 16: a `unit` member that is null is a member of the wrong JSON type, not an absent unit"
+}

@@ -41,6 +41,13 @@ from .errors import (
     UnknownDirective,
     UnknownFormat,
     UnknownTransform,
+    ExtensionShadowsKey,
+    ExtensionLimit,
+    DuplicateExtension,
+    ExtensionRead,
+    ExtensionWire,
+    ExtensionTooLarge,
+    ExtensionInvalid,
 )
 from .licence import PROFILES
 from .modeldef import Derive, Key, Module, load_model_file, parse_model_text
@@ -59,4 +66,6 @@ __all__ = [
     "NoKind", "DuplicateKind", "DuplicateField", "BadDirective", "BadLicence", "PROFILES",
     "BadLocator", "DuplicateFormat", "MissingFormat", "MissingModule", "MissingVersion", "MissingWire",
     "UnknownWire", "UnterminatedQuote",
+    "ExtensionShadowsKey", "ExtensionLimit", "DuplicateExtension", "ExtensionRead", "ExtensionWire",
+    "ExtensionTooLarge", "ExtensionInvalid",
 ]

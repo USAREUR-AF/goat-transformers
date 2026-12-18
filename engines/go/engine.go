@@ -128,6 +128,9 @@ func (e *Engine) AddModule(m *Module) error {
 	if err := e.checkDerives(m); err != nil {
 		return err
 	}
+	if err := checkDeriveExtRead(m); err != nil {
+		return err
+	}
 	if prev, dup := e.modules[m.Name]; dup {
 		return &Error{Kind: ErrDuplicateModule, Module: m.Name, Source: m.Source, Detail: fmt.Sprintf("module %s already loaded from %s", m.Name, prev.Source)}
 	}
@@ -173,6 +176,11 @@ func (e *Engine) AddPack(p *Pack) error {
 			}
 		}
 	}
+	// The model must have the list before the per-line model checks (0.62
+	// rulings 1 and 8).
+	if err := e.checkExtModel(p); err != nil {
+		return err
+	}
 	inUse := map[string]bool{}
 	for _, name := range used {
 		inUse[name] = true
@@ -182,12 +190,18 @@ func (e *Engine) AddPack(p *Pack) error {
 	// mapped key, except that it has no transform.
 	for i := range p.keyRefs {
 		r := &p.keyRefs[i]
+		if r.ext {
+			continue
+		}
 		if mod, _ := splitModelKey(r.key); !inUse[mod] {
 			return lerr(ErrModuleNotUsed, mod, r, "key %s needs a `uses %s` line", r.key, mod)
 		}
 	}
 	for i := range p.keyRefs {
 		r := &p.keyRefs[i]
+		if r.ext {
+			continue
+		}
 		mod, name := splitModelKey(r.key)
 		m := e.modules[mod]
 		if _, ok := m.Key(name); !ok && !m.IsList(name) {
@@ -213,6 +227,17 @@ func (e *Engine) AddPack(p *Pack) error {
 	// default value must read as its key's declared type.
 	for i := range p.keyRefs {
 		r := &p.keyRefs[i]
+		if r.ext {
+			// An `extend` line's transform yields the type the line names
+			// (0.62), found in line order among the field lines.
+			f := r.field
+			want := extTypeKind[f.ext.Type]
+			if got, ok := transformYields(f.Transform); !ok || got != want {
+				return lerr(ErrKeyTypeMismatch, "", r, "extend %s is %s but transform %s yields %s", f.ext.Key, f.ext.Type, f.Transform, kindName(got))
+			}
+			f.keyType = want
+			continue
+		}
 		mod, name := splitModelKey(r.key)
 		k, isKey := e.modules[mod].Key(name)
 		// A `group` names a list and a `field` or `default` a key; `requires`
@@ -269,6 +294,10 @@ func (e *Engine) AddPack(p *Pack) error {
 		if err := e.checkValues(p, vc); err != nil {
 			return err
 		}
+	}
+	// The load kinds of 0.62, before the `at` checks (ruling 19).
+	if err := e.checkExtLoad(p); err != nil {
+		return err
 	}
 	// The `at` checks of 0.33 run last among the module checks: the form,
 	// then the fixed window (rulings 10, 24 and 25).
@@ -566,6 +595,10 @@ func (e *Engine) Capability(from, to string) (*Capability, error) {
 	for _, k := range e.modelKeys(dst) {
 		target[k] = true
 	}
+	// Only a pack with an `extensions` line carries the entries (0.62).
+	if len(dst.extConts) == 0 {
+		delete(target, ExtList+"[]")
+	}
 	c := &Capability{Carried: []string{}, Dropped: []string{}}
 	for _, k := range e.modelKeys(src) {
 		if target[k] {
@@ -601,6 +634,9 @@ func (e *Engine) Decode(format string, b []byte) (*Entity, error) {
 	failed := d.unforgiven(0, len(d.failed))
 	if len(failed) > 0 {
 		return d.ent, &DecodeError{Format: p.Format, Fields: failed}
+	}
+	if err := d.finishEntries(); err != nil {
+		return nil, err
 	}
 	return d.ent, nil
 }
@@ -788,6 +824,10 @@ type decodeState struct {
 	limit   int64 // the limit on list items (ruling 7 of 0.11)
 	held    int64 // the list items the entity holds so far
 	nbits   int   // bits wire: the length of the message in bits
+	// The entries of 0.62: the values `extend` lines read, and the items of
+	// the `extensions` container, checked when the decode finishes.
+	extVals []extVal
+	extRaw  []extRaw
 	// An inner decode records the inner message's end in bits (spec 0.34,
 	// rulings 13 and 14): trackEnd is set, and end is filled in.
 	trackEnd bool
@@ -1038,6 +1078,12 @@ func (d *decodeState) field(f *Field, raw string) {
 // is still passed through its table, whose missing entry fails the decode
 // (0.64 ruling 26).
 func (d *decodeState) store(f *Field, v Value) {
+	if f.ext != nil {
+		if d.rec == d.top {
+			d.extVals = append(d.extVals, extVal{f, v})
+		}
+		return
+	}
 	_, done := d.rec.Fields[f.Key]
 	given := done && d.rec == d.top && d.innerKeys[f.Key]
 	if f.table != nil {
@@ -1144,6 +1190,10 @@ func (f *Field) viaEncode(v Value) (Value, error) {
 // format's native code; then the field's value table. ok is false when there
 // is neither a value nor a default.
 func fieldValue(p *Pack, lay *layout, f *Field, rec *Item) (Value, bool, error) {
+	if f.ext != nil {
+		// `extend` writes nothing (0.62).
+		return Value{}, false, nil
+	}
 	if f.suppressed(rec) {
 		return Value{}, false, nil
 	}

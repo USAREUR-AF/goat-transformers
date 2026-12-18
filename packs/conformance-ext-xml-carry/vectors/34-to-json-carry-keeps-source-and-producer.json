@@ -1,0 +1,9 @@
+{
+  "name": "to-json-carry-keeps-source-and-producer",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/><entry key=\"seq\" type=\"int\" value=\"-12\" source=\"src/a\" producer=\"p@1\"/></ext><note>m-g</note></detail></msg>",
+  "expect": "{\"id\":\"c1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"operator_lat\",\"type\":\"float\",\"value\":30.25,\"unit\":\"deg\",\"source\":\"remote-id/system/0:16:32\",\"producer\":\"remote-id@1.0.0\"},{\"key\":\"serial\",\"type\":\"text\",\"value\":\"ABC123\",\"source\":\"remote-id/basic/0:8:160\",\"producer\":\"remote-id@1.0.0\"},{\"key\":\"seq\",\"type\":\"int\",\"value\":-12,\"source\":\"src/a\",\"producer\":\"p@1\"}],\"how\":\"m-g\"}}",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: an entry keeps its first source and producer across hops; spec 0.62, `extensions`, Encode and rulings 3 and 4; members of `meta` in line order: `ext` then `how` (0.5 canonical output)"
+}

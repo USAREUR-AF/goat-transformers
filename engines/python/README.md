@@ -182,7 +182,7 @@ error, checked before anything is loaded. Run from `engines/python`, with
 
 ```
 $ ./goat-xf-py.py list-formats --packs ../../packs --packs-only cot-xml,geojson
-cot-xml	0.7.0	xml
+cot-xml	0.8.0	xml
 geojson	0.1.0	geojson
 $ ./goat-xf-py.py convert --from geojson --to cot-xml --packs ../../packs --packs-only cot-xml,geojson --set stale_ms=1614456180000 < feature.json
 <event version="2.0" uid="J-01334" type="a-f-G-U-C" time="2021-02-27T20:00:00Z" start="2021-02-27T20:00:00Z" stale="2021-02-27T20:03:00Z" how="m-g"><point lat="30.0090027" lon="-85.9578182" hae="-42.6" ce="45.3" le="99.5"/><detail><contact callsign="GATOR"/></detail></event>

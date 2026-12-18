@@ -104,7 +104,22 @@ check_uses(#{uses := Uses} = M, Modules) ->
 %% the line may name, typed as the function takes them -> the module with
 %% its derives checked.
 check_derives(#{derives := Ds} = M, Modules) ->
-    M#{derives := [check_derive(D, M, Modules) || D <- Ds]}.
+    Checked = [check_derive(D, M, Modules) || D <- Ds],
+    %% no derive line names an ext_ key of `core` (0.62): after every line's
+    %% own checks (ruling 13)
+    Own = maps:get(name, M),
+    [gt_pack:load_error('extension-read', "derive ~s names ~s, a key of the entries", [T, K])
+     || {T, _, Args} <- Checked, K <- [T | Args],
+        case binary:split(K, <<".">>) of
+            [N] -> is_ext_key(N);
+            [<<"core">>, N] -> is_ext_key(N);
+            [Mod, N] -> Mod =:= Own andalso Own =:= <<"core">> andalso is_ext_key(N)
+        end],
+    M#{derives := Checked}.
+
+is_ext_key(N) ->
+    lists:member(N, [<<"ext_key">>, <<"ext_type">>, <<"ext_text">>, <<"ext_int">>, <<"ext_float">>,
+                     <<"ext_unit">>, <<"ext_source">>, <<"ext_producer">>]).
 
 %% Declared type of a key -> {ok, Type} | error.
 key_type(#{types := Types}, Name) -> maps:find(Name, Types).

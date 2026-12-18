@@ -1,0 +1,14 @@
+{
+  "name": "36-bits-extend-pack-with-kinds-to-a-plain-pack",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-plain",
+  "grade": "partial",
+  "carried": [
+    "lat",
+    "lon",
+    "hae"
+  ],
+  "dropped": [
+    "extensions[]"
+  ]
+}

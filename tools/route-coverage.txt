@@ -11,6 +11,7 @@ cot-xml	goat-processors-report	track.status_text	not-carried	the report has no m
 cot-xml	goat-processors-report	time_text	derived:time_ms	
 cot-xml	goat-processors-report	stale_text	derived:stale_ms	
 cot-xml	goat-processors-report	display_name	not-carried	the report has no member for a display name
+cot-xml	goat-processors-report	extensions[]	not-carried	the report has no member for extension entries
 cot-xml-radar	goat-processors-report	track.scoped_id	not-carried	the runner names a track by its source and uid; the report has no member for a scoped identifier
 cot-xml-radar	goat-processors-report	how	not-carried	the report has no member for how a position was obtained; the runner does not read it
 cot-xml-radar	goat-processors-report	track.opex	not-carried	the report has no member for the status flags; pack does not map them yet

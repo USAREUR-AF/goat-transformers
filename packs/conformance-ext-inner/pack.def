@@ -1,0 +1,13 @@
+# Conformance probe pack for spec 0.62 ruling 18. Public. A sequential outer
+# pack whose two-byte header is the uid and whose rest is one
+# conformance-ext-bits message (0.34): the inner pack's extend entries join
+# the outer entity, with the inner pack's source and producer.
+format  conformance-ext-inner
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    bits
+layout  sequential
+bit_order  msb
+field   uid  16  ascii
+inner   conformance-ext-bits

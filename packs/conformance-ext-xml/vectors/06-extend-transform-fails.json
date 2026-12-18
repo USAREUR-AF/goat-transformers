@@ -1,0 +1,9 @@
+{
+  "name": "extend-transform-fails",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml",
+  "input": "<msg id=\"u6\" n=\"x\"><pos lat=\"1.5\" lon=\"2.5\"/></msg>",
+  "expect_error": "transform-decode",
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend`, Absent: a transform that fails is transform-decode, as for a field line (`int` refuses `x`, ruling 2a of 0.11)"
+}

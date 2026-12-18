@@ -2150,6 +2150,78 @@ int main() {
         }
     }
 
+    {
+        // 0.62: the checks of Encode on the entries an entity holds, which a
+        // conversion cannot reach (decode gives only valid entries).
+        try {
+            const char* core =
+                "module core\nversion 0.4.0\ndistribution public\nsource s\nkey uid string -\nkey time_ms int ms\n"
+                "key flag int -\nlist extensions \"entries\"\nkey ext_key string -\nkey ext_type string -\n"
+                "key ext_text string -\nkey ext_int int -\nkey ext_float float -\nkey ext_unit string -\n"
+                "key ext_source string -\nkey ext_producer string -\n";
+            gt::Engine r;
+            r.load_model(core);
+            r.add_pack(gt::parse_pack(HDR "format ej\nwire json\nfield uid id string\nfield flag on bool\nextensions meta.ext\n"));
+            auto entry = [](const std::string& key, const std::string& type) {
+                gt::Item it;
+                it.fields["ext_key"] = gt::Value::of_string(key);
+                it.fields["ext_type"] = gt::Value::of_string(type);
+                it.fields["ext_source"] = gt::Value::of_string("p/x");
+                it.fields["ext_producer"] = gt::Value::of_string("p@1");
+                return it;
+            };
+            gt::Entity e;
+            e.fields["uid"] = gt::Value::of_string("a");
+            gt::Item ok = entry("speed", "float");
+            ok.fields["ext_float"] = gt::Value::of_float(1.5);
+            ok.fields["ext_unit"] = gt::Value::of_string("m/s");
+            e.lists["extensions"] = {ok};
+            eq(r.encode("ej", e),
+               "{\"id\":\"a\",\"meta\":{\"ext\":[{\"key\":\"speed\",\"type\":\"float\",\"value\":1.5,\"unit\":\"m/s\","
+               "\"source\":\"p/x\",\"producer\":\"p@1\"}]}}",
+               "0.62: an entry written on json");
+            auto fails = [&](const gt::Item& bad, const std::string& kind, const std::string& what) {
+                gt::Entity x = e;
+                x.lists["extensions"] = {ok, bad};
+                const std::string t = error_text([&] { r.encode("ej", x); });
+                check(begins(t, kind), "0.62 encode: " + what + ": " + t);
+            };
+            gt::Item none = entry("k", "int");
+            fails(none, "extension-invalid", "ruling 5, the value key ext_type names is absent");
+            gt::Item two = entry("k", "int");
+            two.fields["ext_int"] = gt::Value::of_int(1);
+            two.fields["ext_text"] = gt::Value::of_string("1");
+            fails(two, "extension-invalid", "ruling 5, a second value key");
+            gt::Item extra = entry("k", "text");
+            extra.fields["ext_text"] = gt::Value::of_string("v");
+            extra.fields["uid"] = gt::Value::of_string("u");
+            fails(extra, "extension-invalid", "ruling 9, a key other than the eight");
+            gt::Item unit = entry("k", "text");
+            unit.fields["ext_text"] = gt::Value::of_string("v");
+            unit.fields["ext_unit"] = gt::Value::of_string("");
+            fails(unit, "extension-invalid", "ruling 9, an empty unit");
+            gt::Item key = entry("Bad", "text");
+            key.fields["ext_text"] = gt::Value::of_string("v");
+            fails(key, "extension-invalid", "a key outside [a-z][a-z0-9_]*");
+            gt::Item big = entry("k", "text");
+            big.fields["ext_text"] = gt::Value::of_string(std::string(257, 'x'));
+            fails(big, "extension-too-large", "a text value over 256 bytes");
+            {
+                gt::Entity x = e;
+                x.lists["extensions"] = std::vector<gt::Item>(17, ok);
+                check(begins(error_text([&] { r.encode("ej", x); }), "extension-too-large"), "0.62 encode: a 17th entry");
+            }
+            // Ruling 17: a field's transform-encode is reported before an entry's error.
+            gt::Entity y = e;
+            y.lists["extensions"] = {none};
+            y.fields["flag"] = gt::Value::of_int(2);  // bool writes only 1 and 0
+            const std::string t = error_text([&] { r.encode("ej", y); });
+            check(begins(t, "transform-encode"), "0.62 ruling 17: the field's failure comes first: " + t);
+        } catch (const std::exception& ex) {
+            check(false, std::string("0.62 encode checks threw: ") + ex.what());
+        }
+    }
+
     std::cout << "unit: " << checks << " checks, " << failures << " failed\n";
     return failures == 0 ? 0 : 1;
 }

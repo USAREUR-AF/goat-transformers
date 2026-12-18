@@ -1644,6 +1644,12 @@ impl Module {
         // keys of a used module, and types that fit the function
         let own: HashMap<&str, KeyType> = keys.iter().map(|k| (k.name.as_str(), k.ty)).collect();
         let key_of = |m: &Module, k: &str| m.keys.iter().find(|d| d.name == k).map(|d| d.ty);
+        // engine-spec v0.62: no `derive` line names the list or an entry key
+        for d in &derives {
+            if let Some(k) = std::iter::once(&d.target).chain(d.args.iter()).find(|k| is_ext_name(k)) {
+                return err(format!("extension-read: line {}: `derive` names `{}`, which only `extend` and `extensions` touch", d.line, k));
+            }
+        }
         for d in &derives {
             let type_of = |key: &str, argument: bool| -> Result<KeyType, Error> {
                 let found = match key.split_once('.') {
@@ -1830,6 +1836,267 @@ pub struct FieldDef {
     pub implicit: bool,
     /// `range <min> <max> [wrap]` (engine-spec v0.56)
     pub range: Option<RangeOpt>,
+    /// `extend` (engine-spec v0.62): the line gives an entry, not a model key
+    pub ext: Option<std::sync::Arc<ExtInfo>>,
+}
+
+/// The entry an `extend` line gives (engine-spec v0.62).
+#[derive(Clone, Debug)]
+pub struct ExtInfo {
+    pub key: String,
+    /// `text` (Str), `int` or `float`
+    pub ty: KeyType,
+    pub unit: Option<String>,
+}
+
+/// An `extensions` line (engine-spec v0.62): the container of entries.
+#[derive(Clone, Debug)]
+pub struct ExtCont {
+    pub locator: String,
+    pub line: usize,
+}
+
+/// The eight keys of an entry and their types (engine-spec v0.62).
+const EXT_KEYS: &[(&str, KeyType)] = &[
+    ("ext_key", KeyType::Str),
+    ("ext_type", KeyType::Str),
+    ("ext_text", KeyType::Str),
+    ("ext_int", KeyType::Int),
+    ("ext_float", KeyType::Float),
+    ("ext_unit", KeyType::Str),
+    ("ext_source", KeyType::Str),
+    ("ext_producer", KeyType::Str),
+];
+
+/// Is this name, bare or `core.`-prefixed, the list `extensions` or one of
+/// the eight keys of an entry (engine-spec v0.62)?
+fn is_ext_name(name: &str) -> bool {
+    let n = name.strip_prefix("core.").unwrap_or(name);
+    n == "extensions" || EXT_KEYS.iter().any(|(k, _)| *k == n)
+}
+
+/// The bounds of an entry (engine-spec v0.62).
+const EXT_MAX_ENTRIES: usize = 16;
+const EXT_MAX_TEXT: usize = 256;
+
+/// The entries of one decode (engine-spec v0.62): the container's items the
+/// wire decode put in `extensions`, then one entry per `extend` line that
+/// gave a value, common lines before the kind's. The 17th is refused.
+fn finish_entries(p: &Pack, mut ent: Entity) -> Result<Entity, Error> {
+    let kind = match &ent.kind {
+        Some((f, k)) if *f == p.format => p.kinds.iter().find(|x| x.name == *k),
+        _ => None,
+    };
+    let lines: Vec<&FieldDef> = p.extends.iter().chain(kind.into_iter().flat_map(|k| k.extends.iter())).collect();
+    if lines.is_empty() {
+        return Ok(ent);
+    }
+    let mut entries = ent.lists.remove("extensions").unwrap_or_default();
+    for f in lines {
+        let v = match ent.fields.remove(&f.model_key) {
+            Some(v) => v,
+            None => continue,
+        };
+        let x = f.ext.as_ref().expect("an extend line");
+        if entries.len() == EXT_MAX_ENTRIES {
+            return err(format!("extension-too-large: format `{}`: line {}: a 17th entry", p.format, f.line));
+        }
+        let (vkey, v) = match (x.ty, v) {
+            (KeyType::Str, Value::Str(t)) => {
+                if t.len() > EXT_MAX_TEXT {
+                    return err(format!("extension-too-large: format `{}`: line {}: entry `{}` holds text over 256 bytes", p.format, f.line, x.key));
+                }
+                ("ext_text", Value::Str(t))
+            }
+            (KeyType::Int, Value::I64(n)) => ("ext_int", Value::I64(n)),
+            (KeyType::Float, v) => ("ext_float", Value::F64(v.as_f64())),
+            (_, v) => (if x.ty == KeyType::Str { "ext_text" } else { "ext_int" }, v),
+        };
+        let mut e = Entity::default();
+        e.fields.insert("ext_key".into(), Value::Str(x.key.clone()));
+        e.fields.insert("ext_type".into(), Value::Str(ext_type_name(x.ty).into()));
+        e.fields.insert(vkey.into(), v);
+        if let Some(u) = &x.unit {
+            e.fields.insert("ext_unit".into(), Value::Str(u.clone()));
+        }
+        let kname = if p.kinds.is_empty() { None } else { kind.map(|k| k.name.as_str()) };
+        e.fields.insert("ext_source".into(), Value::Str(p.ext_source(kname, f)));
+        e.fields.insert("ext_producer".into(), Value::Str(format!("{}@{}", p.format, p.version)));
+        entries.push(e);
+    }
+    if !entries.is_empty() {
+        ent.lists.insert("extensions".into(), entries);
+    }
+    Ok(ent)
+}
+
+/// The value of a container item as the wire gave it (engine-spec v0.62).
+#[cfg(any(feature = "xml", feature = "json"))]
+enum ExtRaw<'a> {
+    /// an xml attribute or a JSON string
+    Text(&'a str),
+    Int(i64),
+    Num(f64),
+    /// a JSON value of another type
+    #[cfg(feature = "json")]
+    Other,
+}
+
+/// The members of one container item (engine-spec v0.62).
+#[cfg(any(feature = "xml", feature = "json"))]
+#[derive(Default)]
+struct ExtItem<'a> {
+    key: Option<&'a str>,
+    ty: Option<&'a str>,
+    value: Option<ExtRaw<'a>>,
+    unit: Option<&'a str>,
+    source: Option<&'a str>,
+    producer: Option<&'a str>,
+}
+
+#[cfg(any(feature = "xml", feature = "json"))]
+fn ext_invalid<T>(format: &str, n: usize, why: impl AsRef<str>) -> Result<T, Error> {
+    err(format!("extension-invalid: format `{}`: entry {}: {}", format, n + 1, why.as_ref()))
+}
+
+#[cfg(any(feature = "xml", feature = "json"))]
+fn ext_too_large<T>(format: &str, n: usize, why: impl AsRef<str>) -> Result<T, Error> {
+    err(format!("extension-too-large: format `{}`: entry {}: {}", format, n + 1, why.as_ref()))
+}
+
+/// Check one container item, the `n`th of its container, and make it an
+/// entry (engine-spec v0.62, Decode): `extension-invalid` first, then
+/// `extension-too-large`. `xml`: the value is attribute text in the grammar
+/// of the `int` and `float` transforms; otherwise a JSON string or number.
+#[cfg(any(feature = "xml", feature = "json"))]
+fn ext_entry(format: &str, n: usize, it: &ExtItem, xml: bool) -> Result<Entity, Error> {
+    let (key, ty, value, source, producer) = match (it.key, it.ty, &it.value, it.source, it.producer) {
+        (Some(k), Some(t), Some(v), Some(s), Some(p)) => (k, t, v, s, p),
+        _ => return ext_invalid(format, n, "a required member is missing"),
+    };
+    if !ext_key_ok(key) {
+        return ext_invalid(format, n, format!("`{}` is not an entry name", key));
+    }
+    let ty = match ext_type_of(ty) {
+        Some(t) => t,
+        None => return ext_invalid(format, n, format!("type `{}` is not text, int or float", ty)),
+    };
+    let v = match (ty, value) {
+        (KeyType::Str, ExtRaw::Text(t)) => Some(Value::Str(t.to_string())),
+        (KeyType::Int, ExtRaw::Text(t)) if xml => Transform::Int.decode(t).ok(),
+        (KeyType::Float, ExtRaw::Text(t)) if xml => Transform::Float.decode(t).ok(),
+        (KeyType::Int, ExtRaw::Int(i)) if !xml => Some(Value::I64(*i)),
+        (KeyType::Int, ExtRaw::Num(x)) if !xml && *x == 0.0 => Some(Value::I64(0)),
+        (KeyType::Float, ExtRaw::Int(i)) if !xml => Some(Value::F64(*i as f64)),
+        (KeyType::Float, ExtRaw::Num(x)) if !xml && x.is_finite() => Some(Value::F64(*x)),
+        _ => None,
+    };
+    let v = match v {
+        Some(v) => v,
+        None => return ext_invalid(format, n, format!("the value does not parse as {}", ext_type_name(ty))),
+    };
+    if it.unit == Some("") {
+        return ext_invalid(format, n, "an empty unit");
+    }
+    if source.is_empty() {
+        return ext_invalid(format, n, "an empty source");
+    }
+    if producer.is_empty() {
+        return ext_invalid(format, n, "an empty producer");
+    }
+    if it.unit.map_or(false, |u| u.len() > 32) {
+        return ext_too_large(format, n, "the unit is over 32 bytes");
+    }
+    if source.len() > 128 {
+        return ext_too_large(format, n, "the source is over 128 bytes");
+    }
+    if producer.len() > 64 {
+        return ext_too_large(format, n, "the producer is over 64 bytes");
+    }
+    if let Value::Str(t) = &v {
+        if t.len() > EXT_MAX_TEXT {
+            return ext_too_large(format, n, "the text value is over 256 bytes");
+        }
+    }
+    let mut e = Entity::default();
+    e.fields.insert("ext_key".into(), Value::Str(key.into()));
+    e.fields.insert("ext_type".into(), Value::Str(ext_type_name(ty).into()));
+    let vkey = match ty {
+        KeyType::Str => "ext_text",
+        KeyType::Int => "ext_int",
+        KeyType::Float => "ext_float",
+    };
+    e.fields.insert(vkey.into(), v);
+    if let Some(u) = it.unit {
+        e.fields.insert("ext_unit".into(), Value::Str(u.into()));
+    }
+    e.fields.insert("ext_source".into(), Value::Str(source.into()));
+    e.fields.insert("ext_producer".into(), Value::Str(producer.into()));
+    Ok(e)
+}
+
+/// An entry of an entity to encode, checked by the rules of Decode (engine-
+/// spec v0.62, Encode; rulings 5 and 9): its members as the wire writes
+/// them, in the order key, type, value, unit, source, producer.
+#[cfg(any(feature = "xml", feature = "json"))]
+fn ext_encode_entry<'a>(format: &str, n: usize, e: &'a Entity) -> Result<(ExtItem<'a>, &'a Value), Error> {
+    if n == EXT_MAX_ENTRIES {
+        return ext_too_large(format, n, "a 17th entry");
+    }
+    if !e.lists.is_empty() {
+        return ext_invalid(format, n, "an entry holds a list");
+    }
+    if let Some(k) = e.fields.keys().find(|k| !EXT_KEYS.iter().any(|(x, _)| x == k)) {
+        return ext_invalid(format, n, format!("an entry holds `{}`, not one of its eight keys", k));
+    }
+    let text = |k: &str| -> Result<Option<&'a str>, Error> {
+        match e.fields.get(k) {
+            None => Ok(None),
+            Some(Value::Str(s)) => Ok(Some(s.as_str())),
+            Some(_) => ext_invalid(format, n, format!("`{}` is not text", k)),
+        }
+    };
+    let ty = text("ext_type")?;
+    let want = match ty.and_then(ext_type_of) {
+        Some(KeyType::Str) => "ext_text",
+        Some(KeyType::Int) => "ext_int",
+        Some(KeyType::Float) => "ext_float",
+        None => return ext_invalid(format, n, format!("type `{}` is not text, int or float", ty.unwrap_or(""))),
+    };
+    for k in ["ext_text", "ext_int", "ext_float"] {
+        if k != want && e.fields.contains_key(k) {
+            return ext_invalid(format, n, format!("`{}` is held with type `{}`", k, ty.unwrap_or("")));
+        }
+    }
+    let value = match (want, e.fields.get(want)) {
+        (_, None) => return ext_invalid(format, n, format!("`{}` is absent", want)),
+        ("ext_text", Some(v @ Value::Str(_))) | ("ext_int", Some(v @ Value::I64(_))) | ("ext_float", Some(v @ Value::F64(_))) => v,
+        (_, Some(_)) => return ext_invalid(format, n, format!("`{}` has the wrong type", want)),
+    };
+    let raw = match value {
+        Value::Str(s) => ExtRaw::Text(s),
+        Value::I64(i) => ExtRaw::Int(*i),
+        Value::F64(x) => ExtRaw::Num(*x),
+    };
+    let it = ExtItem {
+        key: text("ext_key")?,
+        ty,
+        value: Some(raw),
+        unit: text("ext_unit")?,
+        source: text("ext_source")?,
+        producer: text("ext_producer")?,
+    };
+    ext_entry(format, n, &it, false)?;
+    Ok((it, value))
+}
+
+/// The name of an entry type word (engine-spec v0.62).
+fn ext_type_name(t: KeyType) -> &'static str {
+    match t {
+        KeyType::Str => "text",
+        KeyType::Int => "int",
+        KeyType::Float => "float",
+    }
 }
 
 /// The `range` option of a field (engine-spec v0.56).
@@ -2456,6 +2723,8 @@ impl GroupDef {
             groups: self.groups.iter().collect(),
             root: "",
             gates: &self.gates,
+            ext_cont: None,
+            ext_lines: Vec::new(),
             elements: Vec::new(),
         }
     }
@@ -2598,6 +2867,10 @@ pub struct KindDef {
     pub groups: Vec<GroupDef>,
     /// xml only: `element <path>` lines of this kind (engine-spec v0.18)
     pub elements: Vec<(String, usize)>,
+    /// `extend` lines of this kind (engine-spec v0.62)
+    pub extends: Vec<FieldDef>,
+    /// the `extensions` line of this kind (engine-spec v0.62)
+    pub extensions: Option<ExtCont>,
 }
 
 /// The lines in force for one message: common plus the selected kind.
@@ -2616,6 +2889,11 @@ pub struct Sel<'a> {
     pub gates: &'a [GateDef],
     /// xml only: the `element` lines in force, common first (engine-spec v0.18)
     pub elements: Vec<&'a (String, usize)>,
+    /// the `extensions` container in force (engine-spec v0.62)
+    pub ext_cont: Option<&'a ExtCont>,
+    /// encode only: the `extend` lines in force, which write nothing but
+    /// count toward a fixed `bits` message length (ruling 10 of 0.62)
+    pub ext_lines: Vec<&'a FieldDef>,
 }
 
 impl<'a> Sel<'a> {
@@ -2650,6 +2928,7 @@ impl<'a> Sel<'a> {
     fn mapped(&self) -> Vec<&'a str> {
         self.fields
             .iter()
+            .filter(|f| f.ext.is_none())
             .map(|f| f.locator.as_str())
             .chain(self.fixed().map(|w| w.locator.as_str()))
             .chain(self.groups.iter().map(|g| g.locator.as_str()))
@@ -2724,6 +3003,10 @@ pub struct Pack {
     /// fixed `bits` layout: the gate blocks of common lines and of every kind
     /// (engine-spec v0.17)
     pub gates: Vec<GateDef>,
+    /// common `extend` lines (engine-spec v0.62)
+    pub extends: Vec<FieldDef>,
+    /// the common `extensions` line (engine-spec v0.62)
+    pub extensions: Option<ExtCont>,
     /// xml only: common `element <path>` lines, (path, line) (engine-spec v0.18)
     pub elements: Vec<(String, usize)>,
     /// bits only, `layout sequential`: `encoding uper` (engine-spec v0.19)
@@ -2820,6 +3103,11 @@ impl Pack {
         let mut charset_lines = charset::CharsetLines::default();
         let mut uper_line: Option<usize> = None;
         let mut uper_open = 0usize;
+        // engine-spec v0.62: common `extend` and `extensions` lines, and the
+        // first second `extensions` of one scope (refused after the file)
+        let mut extends: Vec<FieldDef> = Vec::new();
+        let mut extensions: Option<ExtCont> = None;
+        let mut ext_twice: Option<usize> = None;
         for (lineno, raw) in text.lines().enumerate() {
             let toks = tokenize(raw)?;
             if toks.is_empty() {
@@ -2828,7 +3116,7 @@ impl Pack {
             let ln = lineno + 1;
             match toks[0].as_str() {
                 // engine-spec v0.17: only these lines inside a gate block
-                d if !gate_stack.is_empty() && !matches!(d, "field" | "const" | "default" | "if" | "end") => {
+                d if !gate_stack.is_empty() && !matches!(d, "field" | "extend" | "const" | "default" | "if" | "end") => {
                     return bad(ln, format!("`{}` is not allowed inside a gate block", d));
                 }
                 // ruling 18 of 0.7: only these five directives inside a group
@@ -3117,6 +3405,8 @@ impl Pack {
                         root: None,
                         groups: Vec::new(),
                         elements: Vec::new(),
+                        extends: Vec::new(),
+                        extensions: None,
                     });
                 }
                 "when" => {
@@ -3217,6 +3507,7 @@ impl Pack {
                         null: false,
                         implicit: false,
                         range: None,
+                        ext: None,
                     };
                     // options after the transform, in any order (engine-spec v0.6);
                     // on cdr their fit is checked after the file (ruling 13 of 0.61)
@@ -3231,6 +3522,66 @@ impl Pack {
                         (None, Some(k)) => k.fields.push(f),
                         (None, None) => fields.push(f),
                     }
+                }
+                // engine-spec v0.62: a line that gives an entry
+                "extend" => {
+                    let ty = ext_type_of(&toks[3]).expect("a line check");
+                    let (unit, tr, _) = ext_args(&toks);
+                    let name = tr.unwrap_or(match ty {
+                        KeyType::Str => "string",
+                        KeyType::Int => "int",
+                        KeyType::Float => "float",
+                    });
+                    let f = FieldDef {
+                        model_key: format!("extensions[{}]", toks[1]),
+                        locator: toks[2].clone(),
+                        transform: match Transform::parse(name) {
+                            Ok(t) => t,
+                            Err(e) if wire == Some(Wire::Tlv) || wire == Some(Wire::Cbor) => {
+                                bad_transform.get_or_insert((ln, e));
+                                Transform::Hex
+                            }
+                            Err(e) => return Err(e),
+                        },
+                        line: ln,
+                        via: None,
+                        swap: false,
+                        trim: false,
+                        optional: false,
+                        key_type: Some(ty),
+                        absent_arg: None,
+                        absent: Vec::new(),
+                        gate: gate_stack.last().copied(),
+                        with: None,
+                        until: None,
+                        stop: None,
+                        code: CodeSeq::of(name),
+                        unlisted: false,
+                        null: false,
+                        implicit: false,
+                        range: None,
+                        ext: Some(std::sync::Arc::new(ExtInfo { key: toks[1].clone(), ty, unit: unit.map(str::to_string) })),
+                    };
+                    match kinds.last_mut() {
+                        Some(k) => k.extends.push(f),
+                        None => extends.push(f),
+                    }
+                }
+                "extensions" => {
+                    let c = ExtCont { locator: toks[1].clone(), line: ln };
+                    let slot = match kinds.last_mut() {
+                        Some(k) => {
+                            if extensions.is_some() {
+                                ext_twice.get_or_insert(ln);
+                            }
+                            &mut k.extensions
+                        }
+                        None => &mut extensions,
+                    };
+                    if slot.is_some() {
+                        ext_twice.get_or_insert(ln);
+                    }
+                    slot.get_or_insert(c);
                 }
                 "typemap" => {
                     if toks.len() != 3 {
@@ -3390,6 +3741,33 @@ impl Pack {
             via_ok(f)?;
             resolve_absent(wire, f, fixed_bits_len(wire, f))?;
         }
+        // engine-spec v0.62: an `extend` line reads its locator as a `field`
+        // line does; a transform the wire lacks, the default included, is refused
+        for f in extends.iter().chain(kinds.iter().flat_map(|k| k.extends.iter())) {
+            check_field_for_wire(wire, f, false)?;
+            part::check_field(wire, f, false)?;
+        }
+        if let Some(ln) = ext_twice {
+            return bad(ln, "a second `extensions` line in one scope");
+        }
+        {
+            let conts: Vec<&ExtCont> = extensions.iter().chain(kinds.iter().filter_map(|k| k.extensions.as_ref())).collect();
+            for c in &conts {
+                let off = match wire {
+                    Wire::Xml => c.locator.split('/').any(|s| s.starts_with('@') || s.starts_with('#')),
+                    Wire::Json => c.locator == ".",
+                    _ => false,
+                };
+                if off {
+                    return bad(c.line, format!("`extensions {}`: the container is an element path (xml) or a member path (json)", c.locator));
+                }
+            }
+            // ruling 2 of 0.62
+            let ext_first = extends.iter().chain(kinds.iter().flat_map(|k| k.extends.iter())).map(|f| f.line).min();
+            if let (Some(a), Some(b)) = (ext_first, conts.iter().map(|c| c.line).min()) {
+                return bad(a.max(b), "a pack with `extend` lines has no `extensions` line");
+            }
+        }
         for w in whens.iter_mut().chain(kinds.iter_mut().flat_map(|k| k.whens.iter_mut())) {
             resolve_when(wire, w, false, true)?;
         }
@@ -3443,12 +3821,14 @@ impl Pack {
                     .collect()
             }
             let mut common = lines(&fields, &whens, &consts);
+            common.extend(lines(&extends, &[], &[]));
             // a gate locator lies in its scope as a field does (ruling 2 of 0.17)
             let gate_lines = |kind: Option<usize>| -> Vec<(usize, &str)> {
                 gates.iter().filter(|g| g.kind == kind).map(|g| (g.line, g.locator.as_str())).collect()
             };
             common.extend(gate_lines(None));
-            let common_fields = lines(&fields, &[], &[]);
+            let mut common_fields = lines(&fields, &[], &[]);
+            common_fields.extend(lines(&extends, &[], &[]));
             if kinds.is_empty() {
                 let gs: Vec<&GroupDef> = groups.iter().collect();
                 check_scope(wire, word_bytes, &common, &common_fields, &gs)?;
@@ -3457,9 +3837,11 @@ impl Pack {
             for (ki, k) in kinds.iter().enumerate() {
                 let mut ls = common.clone();
                 ls.extend(lines(&k.fields, &k.whens, &k.consts));
+                ls.extend(lines(&k.extends, &[], &[]));
                 ls.extend(gate_lines(Some(ki)));
                 let mut fs = common_fields.clone();
                 fs.extend(lines(&k.fields, &[], &[]));
+                fs.extend(lines(&k.extends, &[], &[]));
                 let gs: Vec<&GroupDef> = groups.iter().chain(k.groups.iter()).collect();
                 check_scope(wire, word_bytes, &ls, &fs, &gs)?;
                 let mut gl = gate_lines(None);
@@ -3509,16 +3891,32 @@ impl Pack {
         if wire == Wire::Text {
             text::check_pack(&text_conf, &fields, &whens, &consts, &groups, &kinds)?;
         }
+        // engine-spec v0.62: the locators of `extend` lines, checked as fields'
+        let exts: Vec<FieldDef> = extends.iter().chain(kinds.iter().flat_map(|k| k.extends.iter())).cloned().collect();
+        if wire == Wire::Text && !exts.is_empty() {
+            text::check_pack(&text_conf, &exts, &[], &[], &[], &[])?;
+        }
         let format = format.expect("checked above");
         let tlv_conf = match (wire, tlv_lines.first_line()) {
-            (Wire::Tlv, _) => tlv::check_pack(&tlv_lines, &fields, &whens, &consts, &groups, &kinds)?,
+            (Wire::Tlv, _) => {
+                if !exts.is_empty() {
+                    tlv::check_pack(&tlv_lines, &exts, &[], &[], &[], &[])?;
+                }
+                tlv::check_pack(&tlv_lines, &fields, &whens, &consts, &groups, &kinds)?
+            }
             // engine-spec v0.28: `tag <n>` on cbor, checked below
             (Wire::Cbor, _) => tlv::TlvConf::default(),
             (_, Some(ln)) => return bad(ln, "`tag`, `length`, `key` and `checksum sum16` or `crc32` are valid only on the tlv wire"),
             _ => tlv::TlvConf::default(),
         };
         let cbor_conf = match wire {
-            Wire::Cbor => cbor::check_pack(&tlv_lines, &fields, &whens, &consts, &groups, &kinds)?,
+            Wire::Cbor => {
+                let c = cbor::check_pack(&tlv_lines, &fields, &whens, &consts, &groups, &kinds)?;
+                if !exts.is_empty() {
+                    cbor::check_pack(&tlv_lines, &exts, &[], &[], &[], &[])?;
+                }
+                c
+            }
             _ => cbor::CborConf::default(),
         };
         // `armor sixbit` and `encoding uper` need `bit_order msb` (0.14, 0.19); `msb-lsb` is not `msb`
@@ -3532,6 +3930,7 @@ impl Pack {
         let sets = charset_lines.check(wire)?;
         let conf = if wire == Wire::Text { Some(&text_conf) } else { None };
         let give = |f: &mut FieldDef| charset::resolve(f, &sets, fixed_bits_len(wire, f).map(u64::from), conf);
+        extends.iter_mut().chain(kinds.iter_mut().flat_map(|k| k.extends.iter_mut())).try_for_each(give)?;
         fields.iter_mut().chain(kinds.iter_mut().flat_map(|k| k.fields.iter_mut())).try_for_each(|f| {
             // ruling 23: a coordinate is a number; in a group body the locator is a member path
             if wire == Wire::GeoJson && f.code.is_some() && f.locator.starts_with("geometry.") {
@@ -3580,6 +3979,8 @@ impl Pack {
             cdr: cdr_conf,
             armor,
             gates,
+            extends,
+            extensions,
             elements,
             uper: false,
             framing: false,
@@ -3609,7 +4010,16 @@ impl Pack {
             }
         }
         defaults.extend(self.defaults.iter());
-        Sel { kind, fields, whens, consts, defaults, groups, root, gates: &self.gates, elements }
+        // `extend` lines after every other field (engine-spec v0.62): common, then the kind's
+        fields.extend(self.extends.iter());
+        let mut ext_cont = self.extensions.as_ref();
+        if let Some(k) = kind {
+            fields.extend(k.extends.iter());
+            if k.extensions.is_some() {
+                ext_cont = k.extensions.as_ref();
+            }
+        }
+        Sel { kind, fields, whens, consts, defaults, groups, root, gates: &self.gates, elements, ext_cont, ext_lines: Vec::new() }
     }
 
     /// Decode-side kind selection: `holds` says whether a `when` matches the
@@ -3640,6 +4050,18 @@ impl Pack {
     /// the first kind whose `requires` keys are all present.
     #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
     fn select_encode<'a>(&'a self, ent: &Entity) -> Result<Sel<'a>, Error> {
+        // `extend` writes nothing (engine-spec v0.62); its lines stay apart
+        // for the length of a fixed `bits` message (ruling 10)
+        let mut sel = self.select_encode_all(ent)?;
+        if sel.fields.last().is_some_and(|f| f.ext.is_some()) {
+            sel.ext_lines = sel.fields.iter().copied().filter(|f| f.ext.is_some()).collect();
+            sel.fields.retain(|f| f.ext.is_none());
+        }
+        Ok(sel)
+    }
+
+    #[cfg(any(feature = "xml", feature = "geojson", feature = "json", feature = "bits", feature = "protobuf", feature = "text", feature = "tlv", feature = "cbor", feature = "cdr"))]
+    fn select_encode_all<'a>(&'a self, ent: &Entity) -> Result<Sel<'a>, Error> {
         if self.kinds.is_empty() {
             return Ok(self.sel(None));
         }
@@ -3780,11 +4202,14 @@ impl Pack {
     /// first appearance order. A list is `<list>[]`, an item key
     /// `<list>[].<key>`, nested lists likewise (engine-spec v0.7).
     pub fn model_keys(&self) -> Vec<String> {
-        fn scope(prefix: &str, fields: &[FieldDef], groups: &[GroupDef], out: &mut Vec<String>) {
+        // `exts`: the lines of the scope's `extend` and `extensions` lines,
+        // each of which adds `extensions[]` (engine-spec v0.62)
+        fn scope(prefix: &str, fields: &[FieldDef], groups: &[GroupDef], exts: &[usize], out: &mut Vec<String>) {
             let mut lines: Vec<(usize, Option<&FieldDef>, Option<&GroupDef>)> = fields
                 .iter()
                 .map(|f| (f.line, Some(f), None))
                 .chain(groups.iter().map(|g| (g.line, None, Some(g))))
+                .chain(exts.iter().map(|l| (*l, None, None)))
                 .collect();
             lines.sort_by_key(|l| l.0);
             let add = |out: &mut Vec<String>, name: String| {
@@ -3798,14 +4223,18 @@ impl Pack {
                 }
                 if let Some(g) = g {
                     add(out, format!("{}{}[]", prefix, g.list));
-                    scope(&format!("{}{}[].", prefix, g.list), &g.fields, &g.groups, out);
+                    scope(&format!("{}{}[].", prefix, g.list), &g.fields, &g.groups, &[], out);
+                }
+                if f.is_none() && g.is_none() {
+                    add(out, "extensions[]".to_string());
                 }
             }
         }
+        let exts = |fs: &[FieldDef], c: &Option<ExtCont>| -> Vec<usize> { fs.iter().map(|f| f.line).chain(c.iter().map(|c| c.line)).collect() };
         let mut out: Vec<String> = Vec::new();
-        scope("", &self.fields, &self.groups, &mut out);
+        scope("", &self.fields, &self.groups, &exts(&self.extends, &self.extensions), &mut out);
         for k in &self.kinds {
-            scope("", &k.fields, &k.groups, &mut out);
+            scope("", &k.fields, &k.groups, &exts(&k.extends, &k.extensions), &mut out);
         }
         if let Some(body) = &self.seq {
             body.model_keys("", &mut out);
@@ -3874,6 +4303,25 @@ impl Pack {
             g.walk(&mut out);
         }
         out
+    }
+
+    /// Every `extend` line of the pack, common first (engine-spec v0.62).
+    fn every_extend(&self) -> Vec<&FieldDef> {
+        self.extends.iter().chain(self.kinds.iter().flat_map(|k| k.extends.iter())).collect()
+    }
+
+    /// Every `extensions` line of the pack, common first (engine-spec v0.62).
+    fn every_ext_cont(&self) -> Vec<&ExtCont> {
+        self.extensions.iter().chain(self.kinds.iter().filter_map(|k| k.extensions.as_ref())).collect()
+    }
+
+    /// The `ext_source` of an `extend` line (engine-spec v0.62): the kind the
+    /// decode selected, else `None` in a pack without kinds.
+    fn ext_source(&self, kind: Option<&str>, f: &FieldDef) -> String {
+        match kind {
+            Some(k) => format!("{}/{}/{}", self.format, k, f.locator),
+            None => format!("{}/{}", self.format, f.locator),
+        }
     }
 
     /// Every `field` line of the pack: common, kinds and group bodies.
@@ -5022,6 +5470,32 @@ impl Engine {
             keys.push((*line, key, None));
         }
         keys.sort_by_key(|k| k.0);
+        // ruling 1 of 0.62: a pack with an `extend` or `extensions` line needs
+        // the list and the eight keys in `core`, before the per-line checks
+        let ext_lines = p.every_extend();
+        let ext_conts = p.every_ext_cont();
+        if !ext_lines.is_empty() || !ext_conts.is_empty() {
+            if !self.is_list("extensions") {
+                if self.key_def("extensions").is_some() {
+                    return err(format!("key-type-mismatch: pack `{}`: `core` declares `extensions` as a key, not a list", p.format));
+                }
+                return err(format!("undeclared-key: pack `{}` has extension lines, and model module `core` does not declare the list `extensions`", p.format));
+            }
+            for (k, _) in EXT_KEYS {
+                if self.key_def(k).is_none() && !self.is_list(k) {
+                    return err(format!("undeclared-key: pack `{}` has extension lines, and model module `core` does not declare `{}`", p.format, k));
+                }
+            }
+            for (k, ty) in EXT_KEYS {
+                match self.key_def(k) {
+                    Some(d) if d.ty == *ty => {}
+                    Some(d) => {
+                        return err(format!("key-type-mismatch: pack `{}`: `core` declares `{}` {}, an entry needs {}", p.format, k, d.ty.name(), ty.name()))
+                    }
+                    None => return err(format!("key-type-mismatch: pack `{}`: `core` declares `{}` as a list, not a key", p.format, k)),
+                }
+            }
+        }
         // each check runs over every line before the next starts
         for (_, key, _) in &keys {
             let (m, _) = split_key(key);
@@ -5058,6 +5532,7 @@ impl Engine {
             .map(|f| (f.line, Some(f), None))
             .chain(p.group_lists().into_iter().map(|(line, list)| (line, None, Some(list))))
             .chain(as_keys.iter().map(|(line, _)| (*line, None, None)))
+            .chain(ext_lines.iter().map(|f| (f.line, Some(*f), None)))
             .collect();
         lines.sort_by_key(|l| l.0);
         // the type of each table's model side, worked out once per table
@@ -5094,6 +5569,21 @@ impl Engine {
                 Some(f) => f,
                 None => continue,
             };
+            // engine-spec v0.62: an `extend` transform yields the type the line names
+            if let Some(x) = &f.ext {
+                let yields = f.transform.value_type();
+                if yields != x.ty {
+                    return err(format!(
+                        "key-type-mismatch: pack `{}`: line {}: `extend {}` is {}, its transform yields {}",
+                        p.format,
+                        f.line,
+                        x.key,
+                        ext_type_name(x.ty),
+                        yields.name()
+                    ));
+                }
+                continue;
+            }
             if self.is_list(&f.model_key) {
                 return err(format!(
                     "key-type-mismatch: pack `{}`: `field {}` names a list, not a key",
@@ -5211,10 +5701,66 @@ impl Engine {
                 }
             }
         }
+        self.check_extensions(p, &keys, &ext_lines)?;
         // engine-spec v0.33: the `at` form, then the fixed windows, after the
         // key passes (rulings 10 and 14)
         if let Some(e) = p.at_err.clone().or_else(|| p.seq.as_ref().and_then(|b| b.at_err.clone())) {
             return Err(e);
+        }
+        Ok(())
+    }
+
+    /// The load checks of engine-spec v0.62 that follow `key-type-mismatch`,
+    /// in the order of its table, each over every line before the next
+    /// (`extension-wire` is a line check, ruling 12).
+    fn check_extensions(&self, p: &Pack, keys: &[(usize, &str, Option<&Transform>)], ext_lines: &[&FieldDef]) -> Result<(), Error> {
+        let info = |f: &FieldDef| f.ext.clone().expect("an extend line");
+        for f in ext_lines {
+            let x = info(f);
+            if self.key_def(&x.key).is_some() || self.is_list(&x.key) {
+                return err(format!(
+                    "extension-shadows-key: pack `{}`: line {}: `{}` is a key of `core`; map it with `field`",
+                    p.format, f.line, x.key
+                ));
+            }
+        }
+        if ext_lines.len() > 16 {
+            return err(format!("extension-limit: pack `{}` has {} `extend` lines, more than 16", p.format, ext_lines.len()));
+        }
+        let longest = p.kinds.iter().map(|k| k.name.as_str()).max_by_key(|n| n.len());
+        for f in ext_lines {
+            let kind = match p.kinds.iter().find(|k| k.extends.iter().any(|e| std::ptr::eq(e, *f))) {
+                Some(k) => Some(k.name.as_str()),
+                None => longest,
+            };
+            let src = p.ext_source(kind, f);
+            if src.len() > 128 {
+                return err(format!("extension-limit: pack `{}`: line {}: ext_source `{}` is over 128 bytes", p.format, f.line, src));
+            }
+        }
+        if !ext_lines.is_empty() && p.format.len() + 1 + p.version.len() > 64 {
+            return err(format!("extension-limit: pack `{}`: ext_producer `{}@{}` is over 64 bytes", p.format, p.format, p.version));
+        }
+        let dup = |fs: Vec<&FieldDef>| -> Result<(), Error> {
+            let mut seen: HashSet<String> = HashSet::new();
+            for f in fs {
+                let x = info(f);
+                if !seen.insert(x.key.clone()) {
+                    return err(format!("duplicate-extension: pack `{}`: line {}: entry `{}` is given twice", p.format, f.line, x.key));
+                }
+            }
+            Ok(())
+        };
+        if p.kinds.is_empty() {
+            dup(p.extends.iter().collect())?;
+        }
+        for k in &p.kinds {
+            dup(p.extends.iter().chain(k.extends.iter()).collect())?;
+        }
+        for (line, key, _) in keys {
+            if is_ext_name(key) {
+                return err(format!("extension-read: pack `{}`: line {}: `{}` is read only by `extend` and `extensions`", p.format, line, key));
+            }
         }
         Ok(())
     }
@@ -5392,7 +5938,7 @@ impl Engine {
         #[allow(unused_variables)]
         let lay = self.layout(format);
         let _scope = limit::begin(max_items);
-        match p.wire {
+        let ent = match p.wire {
             #[cfg(feature = "xml")]
             Wire::Xml => xml::decode(p, bytes),
             #[cfg(feature = "geojson")]
@@ -5416,7 +5962,8 @@ impl Engine {
                 let _ = bytes;
                 not_built(w)
             }
-        }
+        }?;
+        finish_entries(p, ent)
     }
     pub fn encode(&self, format: &str, ent: &Entity) -> Result<String, Error> {
         let p = self.pack(format)?;
@@ -5935,6 +6482,10 @@ impl Engine {
     /// The declaration of a context key. A list where a scalar key is expected
     /// is `key-type-mismatch` (ruling 18 of 0.7).
     fn context_key(&self, key: &str) -> Result<&KeyDef, Error> {
+        // engine-spec v0.62: no context key names the list or an entry key
+        if is_ext_name(key) {
+            return err(format!("extension-read: context key `{}` is read only by `extend` and `extensions`", key));
+        }
         if self.is_list(key) {
             return err(format!("key-type-mismatch: context key `{}` is a list, not a key", key));
         }
@@ -6095,7 +6646,12 @@ impl Engine {
 
     pub fn capability(&self, from: &str, to: &str) -> Capability {
         let ak = self.model_keys(from);
-        let bk = self.model_keys(to);
+        let mut bk = self.model_keys(to);
+        // engine-spec v0.62: only a pack with an `extensions` line carries the
+        // entries; `extend` alone does not make a pack a target for them
+        if self.packs.get(to).map_or(true, |p| p.every_ext_cont().is_empty()) {
+            bk.retain(|k| k != "extensions[]");
+        }
         let carried: Vec<String> = ak.iter().filter(|k| bk.contains(k)).cloned().collect();
         let dropped: Vec<String> = ak.iter().filter(|k| !bk.contains(k)).cloned().collect();
         let grade = if carried.is_empty() {
@@ -6180,6 +6736,10 @@ impl seq::InnerHost for Engine {
                 bytes.len()
             ));
         }
+        let mut d = d;
+        if !p.extends.is_empty() || p.kinds.iter().any(|k| !k.extends.is_empty()) {
+            d.ent = finish_entries(p, std::mem::take(&mut d.ent))?;
+        }
         Ok(d)
     }
 
@@ -6254,6 +6814,9 @@ pub mod xml {
         /// the element text with references resolved, not trimmed, when the
         /// element holds any (the raw value a sentinel is compared with, v0.9)
         pub raw_text: Option<String>,
+        /// the number of child elements before the first text that is not
+        /// whitespace only, when the element holds such text (ruling 15 of 0.62)
+        pub text_at: Option<usize>,
     }
 
     impl Node {
@@ -6399,7 +6962,63 @@ pub mod xml {
                 d.ent.residue.push((p.format.clone(), format!("@{}", k), v.clone()));
             }
         }
-        d.finish(p, &sel)
+        let mut ent = d.finish(p, &sel)?;
+        if let Some(c) = sel.ext_cont {
+            container_entries(p, c, &root, &mut ent)?;
+        }
+        Ok(ent)
+    }
+
+    /// The items of an `extensions` container (engine-spec v0.62), after
+    /// every other line of the decode: each child `entry` element is one.
+    fn container_entries(p: &Pack, c: &ExtCont, root: &Node, ent: &mut Entity) -> Result<(), Error> {
+        let mut at = root;
+        for step in c.locator.split('/') {
+            at = match at.child(step) {
+                Some(n) => n,
+                None => return Ok(()),
+            };
+        }
+        // text that is not whitespace only, directly in the container: the
+        // error of the item it precedes, or of entry 1 after the last item
+        // (ruling 15 of 0.62)
+        let text_at = at.text_at.map(|k| if k < at.children.len() { k } else { 0 });
+        if text_at.is_some() && at.children.is_empty() {
+            return ext_invalid(&p.format, 0, "the container holds text");
+        }
+        let mut entries = Vec::new();
+        for (n, item) in at.children.iter().enumerate() {
+            if n == EXT_MAX_ENTRIES {
+                return ext_too_large(&p.format, n, "a 17th entry");
+            }
+            if text_at == Some(n) {
+                return ext_invalid(&p.format, n, "the container holds text before this item");
+            }
+            if item.name != "entry" {
+                return ext_invalid(&p.format, n, format!("the container holds <{}>, not <entry>", item.name));
+            }
+            if !item.children.is_empty() || item.text.is_some() {
+                return ext_invalid(&p.format, n, "an entry holds an element or text");
+            }
+            let mut it = ExtItem::default();
+            for (k, v) in &item.attrs {
+                let v = v.as_str();
+                match k.as_str() {
+                    "key" => it.key = Some(v),
+                    "type" => it.ty = Some(v),
+                    "value" => it.value = Some(ExtRaw::Text(v)),
+                    "unit" => it.unit = Some(v),
+                    "source" => it.source = Some(v),
+                    "producer" => it.producer = Some(v),
+                    other => return ext_invalid(&p.format, n, format!("attribute `{}` is not one of an entry", other)),
+                }
+            }
+            entries.push(ext_entry(&p.format, n, &it, true)?);
+        }
+        if !entries.is_empty() {
+            ent.lists.insert("extensions".into(), entries);
+        }
+        Ok(())
     }
 
     /// The `element` lines of a scope: one per path (a second line adds
@@ -6472,6 +7091,8 @@ pub mod xml {
             Group(&'a GroupDef, &'a [Entity]),
             /// `element <path>` (engine-spec v0.18): the path, written even when empty
             Element(&'a str),
+            /// `extensions <path>` (engine-spec v0.62): the entries, checked
+            Ext(&'a ExtCont, Vec<(ExtItem<'a>, &'a Value)>),
         }
         let mut lines: Vec<(usize, Line)> = Vec::new();
         // engine-spec v0.64: one token for the lines of a part group
@@ -6508,6 +7129,17 @@ pub mod xml {
                 _ => {}
             }
         }
+        // an entry's failure is reported after every other line of the
+        // scope is written (ruling 17 of 0.62)
+        let mut ext_err: Option<Error> = None;
+        if let (Some(c), Some(items)) = (sel.ext_cont, ent.lists.get("extensions")) {
+            if !items.is_empty() {
+                match items.iter().enumerate().map(|(n, e)| ext_encode_entry(&p.format, n, e)).collect::<Result<Vec<_>, _>>() {
+                    Ok(checked) => lines.push((c.line, Line::Ext(c, checked))),
+                    Err(e) => ext_err = Some(e),
+                }
+            }
+        }
         // `element` lines, and the first line of each locator among the
         // lines that do not depend on the entity: kept for the scope by the
         // engine (engine-spec 0.25), else computed now
@@ -6530,6 +7162,7 @@ pub mod xml {
                 Line::Value(loc, _, _) => loc,
                 Line::Group(g, _) => g.locator.as_str(),
                 Line::Element(path) => path,
+                Line::Ext(c, _) => c.locator.as_str(),
             }
         }
         // a place several lines name is written at the position of the first
@@ -6539,6 +7172,7 @@ pub mod xml {
             .iter()
             .filter_map(|(n, l)| match l {
                 Line::Group(g, _) => Some((*n, g.locator.as_str())),
+                Line::Ext(c, _) => Some((*n, c.locator.as_str())),
                 _ => None,
             })
             .collect();
@@ -6585,9 +7219,38 @@ pub mod xml {
                         parent.children.push(n);
                     }
                 }
+                Line::Ext(c, items) => {
+                    let mut at = &mut *node;
+                    for step in c.locator.split('/') {
+                        at = child_mut(at, step);
+                    }
+                    for (it, v) in items {
+                        let value = match v {
+                            Value::Str(s) => s.clone(),
+                            Value::I64(_) => Transform::Int.encode(v)?,
+                            Value::F64(_) => Transform::Float.encode(v)?,
+                        };
+                        let mut attrs = vec![("key", it.key.unwrap_or("").to_string()), ("type", it.ty.unwrap_or("").to_string()), ("value", value)];
+                        if let Some(u) = it.unit {
+                            attrs.push(("unit", u.to_string()));
+                        }
+                        attrs.push(("source", it.source.unwrap_or("").to_string()));
+                        attrs.push(("producer", it.producer.unwrap_or("").to_string()));
+                        for (k, a) in &attrs {
+                            writable(a).map_err(|e| Error {
+                                msg: format!("transform-encode: format `{}`: `{}` entry `{}`: {}", p.format, c.locator, k, e.msg),
+                            })?;
+                        }
+                        let n = Node { name: "entry".into(), attrs: attrs.into_iter().map(|(k, a)| (k.to_string(), a)).collect(), ..Default::default() };
+                        at.children.push(n);
+                    }
+                }
             }
         }
-        Ok(())
+        match ext_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     /// The first child of that name, created at the end when there is none.
@@ -6925,7 +7588,11 @@ pub mod xml {
                     break;
                 } else if self.starts_with("<![CDATA[") {
                     self.i += 9;
-                    text.push_str(self.take_until("]]>", "a CDATA section")?);
+                    let t = self.take_until("]]>", "a CDATA section")?;
+                    if node.text_at.is_none() && !t.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) {
+                        node.text_at = Some(node.children.len());
+                    }
+                    text.push_str(t);
                 } else if self.skip_comment_or_pi()? {
                     continue;
                 } else if self.peek() == Some(b'<') {
@@ -6938,7 +7605,11 @@ pub mod xml {
                     while self.i < self.b.len() && self.b[self.i] != b'<' {
                         self.i += 1;
                     }
-                    text.push_str(&unescape(&self.s[start..self.i])?);
+                    let t = unescape(&self.s[start..self.i])?;
+                    if node.text_at.is_none() && !t.bytes().all(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')) {
+                        node.text_at = Some(node.children.len());
+                    }
+                    text.push_str(&t);
                 }
             }
             // no character data: no text, not the empty text
@@ -7105,6 +7776,17 @@ pub mod json {
                 }
             }
             walk(root, &read)
+        }
+        /// Every number in this value is read: the items of an `extensions`
+        /// container are checked as entries, not as residue (ruling 16 of 0.62).
+        #[cfg(feature = "json")]
+        pub fn mark_all(&self, j: &Json) {
+            match j {
+                Json::Int(_) | Json::Num(_) => self.mark(j),
+                Json::Arr(a) => a.iter().for_each(|v| self.mark_all(v)),
+                Json::Obj(m) => m.iter().for_each(|(_, v)| self.mark_all(v)),
+                _ => {}
+            }
         }
     }
 
@@ -8074,12 +8756,15 @@ pub mod jsonwire {
         let sel = p.select_decode(None, |w| json_when_holds(lookup(&root, &w.locator), w))?;
         let mut d = Decoded::new();
         decode_scope(p, &sel, &root, false, decode_value, &texts, &mut d)?;
+        if let Some(j) = sel.ext_cont.and_then(|c| lookup(&root, &c.locator)) {
+            texts.mark_all(j);
+        }
         if texts.unread_out_of_range(&root) {
             return err(format!("malformed-wire: format `{}`: a number no field maps is outside the double range", p.format));
         }
         // residue: every scalar member, at any depth, that no line maps
         let mapped: Vec<&str> = sel.mapped();
-        fn walk(obj: &Json, prefix: &str, mapped: &[&str], format: &str, out: &mut Vec<(String, String, String)>) -> Result<(), Error> {
+        fn walk(obj: &Json, prefix: &str, mapped: &[&str], skip: Option<&str>, format: &str, out: &mut Vec<(String, String, String)>) -> Result<(), Error> {
             if let Json::Obj(members) = obj {
                 for (k, v) in members {
                     // a member name with `.` has no path in 0.5: not carried
@@ -8088,7 +8773,9 @@ pub mod jsonwire {
                     }
                     let path = if prefix.is_empty() { k.clone() } else { format!("{}.{}", prefix, k) };
                     match v {
-                        Json::Obj(_) => walk(v, &path, mapped, format, out)?,
+                        // the `extensions` container is checked as entries, not residue (ruling 16 of 0.62)
+                        _ if Some(path.as_str()) == skip => {}
+                        Json::Obj(_) => walk(v, &path, mapped, skip, format, out)?,
                         Json::Arr(_) | Json::Null => {}
                         scalar => {
                             if !mapped.contains(&path.as_str()) {
@@ -8107,8 +8794,64 @@ pub mod jsonwire {
             }
             Ok(())
         }
-        walk(&root, "", &mapped, &p.format, &mut d.ent.residue)?;
-        d.finish(p, &sel)
+        walk(&root, "", &mapped, sel.ext_cont.map(|c| c.locator.as_str()), &p.format, &mut d.ent.residue)?;
+        #[cfg_attr(not(feature = "json"), allow(unused_mut))]
+        let mut ent = d.finish(p, &sel)?;
+        // geojson shares this code and has no container (ruling 12)
+        #[cfg(feature = "json")]
+        if let Some(c) = sel.ext_cont {
+            container_entries(p, c, &root, &mut ent)?;
+        }
+        Ok(ent)
+    }
+
+    /// The items of an `extensions` container (engine-spec v0.62), after
+    /// every other line of the decode: each element of the array is one.
+    #[cfg(feature = "json")]
+    fn container_entries(p: &Pack, c: &ExtCont, root: &Json, ent: &mut Entity) -> Result<(), Error> {
+        let items = match lookup(root, &c.locator) {
+            None | Some(Json::Null) => return Ok(()),
+            Some(Json::Arr(a)) => a,
+            Some(_) => return ext_invalid(&p.format, 0, format!("the container `{}` is not an array", c.locator)),
+        };
+        let mut entries = Vec::new();
+        for (n, item) in items.iter().enumerate() {
+            if n == EXT_MAX_ENTRIES {
+                return ext_too_large(&p.format, n, "a 17th entry");
+            }
+            let members = match item {
+                Json::Obj(m) => m,
+                _ => return ext_invalid(&p.format, n, "an item is not an object"),
+            };
+            let mut it = ExtItem::default();
+            for (k, v) in members {
+                let text = || match v {
+                    Json::Str(s) => Ok(Some(s.as_str())),
+                    _ => ext_invalid(&p.format, n, format!("member `{}` is not a string", k)),
+                };
+                match k.as_str() {
+                    "key" => it.key = text()?,
+                    "type" => it.ty = text()?,
+                    "unit" => it.unit = text()?,
+                    "source" => it.source = text()?,
+                    "producer" => it.producer = text()?,
+                    "value" => {
+                        it.value = Some(match v {
+                            Json::Str(s) => ExtRaw::Text(s),
+                            Json::Int(i) => ExtRaw::Int(*i),
+                            Json::Num(x) => ExtRaw::Num(*x),
+                            _ => ExtRaw::Other,
+                        })
+                    }
+                    other => return ext_invalid(&p.format, n, format!("member `{}` is not one of an entry", other)),
+                }
+            }
+            entries.push(ext_entry(&p.format, n, &it, false)?);
+        }
+        if !entries.is_empty() {
+            ent.lists.insert("extensions".into(), entries);
+        }
+        Ok(())
     }
 
     /// The object that holds the last name of `path`, creating the nested
@@ -8237,6 +8980,33 @@ pub mod jsonwire {
                 None => None,
             };
             lines.push((g.line, &g.locator, jv, false));
+        }
+        // engine-spec v0.62: the entries as an array, each checked first; none, nothing
+        #[cfg(feature = "json")]
+        if let Some(c) = sel.ext_cont {
+            let items = ent.lists.get("extensions").map(|v| v.as_slice()).unwrap_or(&[]);
+            let mut arr = Vec::with_capacity(items.len());
+            for (n, e) in items.iter().enumerate() {
+                let (it, v) = ext_encode_entry(&p.format, n, e)?;
+                let value = match v {
+                    Value::Str(s) => Json::Str(s.clone()),
+                    Value::I64(i) => Json::Int(*i),
+                    Value::F64(x) => Json::Num(*x),
+                };
+                let mut m = vec![
+                    ("key".to_string(), Json::Str(it.key.unwrap_or("").into())),
+                    ("type".to_string(), Json::Str(it.ty.unwrap_or("").into())),
+                    ("value".to_string(), value),
+                ];
+                if let Some(u) = it.unit {
+                    m.push(("unit".to_string(), Json::Str(u.into())));
+                }
+                m.push(("source".to_string(), Json::Str(it.source.unwrap_or("").into())));
+                m.push(("producer".to_string(), Json::Str(it.producer.unwrap_or("").into())));
+                arr.push(Json::Obj(m));
+            }
+            let jv = (!arr.is_empty()).then_some(Json::Arr(arr));
+            lines.push((c.line, c.locator.as_str(), jv, false));
         }
         // a place several lines name is written at the position of the first
         // of them, whichever line's value or sentinel is written (ruling 23 of 0.9)
@@ -8425,6 +9195,7 @@ pub mod bits {
         let locators = sel
             .fields
             .iter()
+            .chain(sel.ext_lines.iter())
             .filter(|f| all || !f.optional)
             .map(|f| &f.locator)
             .chain(sel.fixed().map(|w| &w.locator));
@@ -8760,6 +9531,8 @@ pub mod bits {
             root: sel.root,
             gates: sel.gates,
             elements: sel.elements.clone(),
+            ext_cont: sel.ext_cont,
+            ext_lines: sel.ext_lines.iter().copied().filter(|f| ok(f.gate)).collect(),
         }
     }
 
@@ -10018,6 +10791,60 @@ fn tokenize_at(line: &str, ln: usize) -> Result<Vec<String>, Error> {
     })
 }
 
+/// The arguments of an `extend` line after its type word (engine-spec
+/// v0.62): (unit, transform, a fault of their form). `unit` without its
+/// argument and a token after the transform are faults.
+fn ext_args(toks: &[String]) -> (Option<&str>, Option<&str>, Option<&'static str>) {
+    let args = &toks[4.min(toks.len())..];
+    if args.first().map(|s| s.as_str()) == Some("unit") {
+        match args.get(1) {
+            None => (None, None, Some("`unit` needs its argument")),
+            Some(u) => {
+                let extra = (args.len() > 3).then_some("a token after the transform");
+                (Some(u.as_str()), args.get(2).map(|s| s.as_str()), extra)
+            }
+        }
+    } else {
+        let extra = (args.len() > 1).then_some("a token after the transform");
+        (None, args.first().map(|s| s.as_str()), extra)
+    }
+}
+
+/// An entry name: `[a-z][a-z0-9_]*`, at most 48 bytes (engine-spec v0.62).
+fn ext_key_ok(k: &str) -> bool {
+    let b = k.as_bytes();
+    !b.is_empty() && b.len() <= 48 && b[0].is_ascii_lowercase() && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+}
+
+/// The type word of an `extend` line (engine-spec v0.62).
+fn ext_type_of(w: &str) -> Option<KeyType> {
+    match w {
+        "text" => Some(KeyType::Str),
+        "int" => Some(KeyType::Int),
+        "float" => Some(KeyType::Float),
+        _ => None,
+    }
+}
+
+/// The checks of an `extend` line after its transform and locator: the key
+/// and type words, `unit` and the tokens after it (engine-spec v0.62).
+fn ext_word_checks(toks: &[String], ln: usize) -> Result<(), Error> {
+    if !ext_key_ok(&toks[1]) {
+        return bad(ln, format!("`{}` is not an entry name ([a-z][a-z0-9_]*, at most 48 bytes)", toks[1]));
+    }
+    if ext_type_of(&toks[3]).is_none() {
+        return bad(ln, format!("the entry type is `text`, `int` or `float`, got `{}`", toks[3]));
+    }
+    let (unit, _, fault) = ext_args(toks);
+    if let Some(f) = fault {
+        return bad(ln, f);
+    }
+    if unit.map_or(false, |u| u.is_empty() || u.len() > 32) {
+        return bad(ln, "the unit is empty or over 32 bytes");
+    }
+    Ok(())
+}
+
 /// The directives of a pack, each with the number of arguments it takes:
 /// (name, least, most). `usize::MAX`: any number more.
 const PACK_DIRECTIVES: &[(&str, usize, usize)] = &[
@@ -10096,12 +10923,17 @@ const PACK_DIRECTIVES: &[(&str, usize, usize)] = &[
     // after the file
     ("cdr", 1, 1),
     ("representation", 1, 1),
+    // engine-spec v0.62: `extend <ext_key> <locator> <type> [unit <unit>] [<transform>]`
+    ("extend", 3, 6),
+    ("extensions", 1, 1),
 ];
 
 /// The lines that stand after the `wire` line (ruling 5b of 0.11).
 const AFTER_WIRE: &[&str] = &[
     "root", "field", "when", "const", "group", "end", "word_bytes", "bit_order", "layout", "also", "pad", "align",
     "presence", "if", "opt", "chain", "fx", "length", "inner", "framing",
+    // ruling 6 of 0.62
+    "extend", "extensions",
 ];
 
 /// The checks of ruling 5 of 0.11 that each line of a pack owes as it is
@@ -10250,6 +11082,7 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                     null: false,
                     implicit: false,
                     range: None,
+                    ext: None,
                 };
                 field_options_at(&mut f, toks, ln, true, false)?;
                 if let Some(w) = wire {
@@ -10272,6 +11105,38 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                     Transform::parse(&toks[2]).map_err(|e| Error { msg: e.msg.replacen(": ", &format!(": line {}: ", ln), 1) })?;
                 }
                 check_locator(wire, sequential, &toks[1], ln)?
+            }
+            // ruling 20 of 0.62: a `cdr` field line has no locator, so no
+            // `extend` line stands on that wire; refused before its words
+            "extend" if wire == Some(Wire::Cdr) => {
+                return bad(ln, "`extend` is not a line of the cdr wire, whose field lines have no locator");
+            }
+            // engine-spec v0.62: the argument count, the transform, the
+            // locator form, then the key and type words (ruling 5b of 0.11)
+            "extend" => {
+                let (_, tr, _) = ext_args(&toks);
+                if let Some(t) = tr {
+                    match Transform::parse(t) {
+                        Err(_) if matches!(wire, Some(Wire::Tlv) | Some(Wire::Cbor)) => {}
+                        r => {
+                            r.map_err(|e| Error { msg: e.msg.replacen(": ", &format!(": line {}: ", ln), 1) })?;
+                        }
+                    }
+                }
+                check_locator(wire, sequential, &toks[2], ln)?;
+                ext_word_checks(&toks, ln)?;
+            }
+            // ruling 12 of 0.62: a container on another wire is a line check,
+            // before the locator form, on a fixed and a sequential layout alike
+            "extensions" if !matches!(wire, Some(Wire::Xml) | Some(Wire::Json)) => {
+                return err(format!("extension-wire: line {}: `extensions` is valid only on the xml and json wires", ln));
+            }
+            // engine-spec v0.62: the container's locator is a group locator
+            "extensions" if wire == Some(Wire::Xml) && toks[1].split('/').any(|s| s.is_empty()) => {
+                return err(format!("bad-locator: line {}: `{}`: an empty step", ln, toks[1]));
+            }
+            "extensions" if wire == Some(Wire::Json) && toks[1] != "." && toks[1].split('.').any(|s| s.is_empty()) => {
+                return err(format!("bad-locator: line {}: `{}`: an empty member name", ln, toks[1]));
             }
             // 5a: an empty step of an `xml` group locator is a line check too
             "group" if wire == Some(Wire::Xml) && toks[2].split('/').any(|s| s.is_empty()) => {

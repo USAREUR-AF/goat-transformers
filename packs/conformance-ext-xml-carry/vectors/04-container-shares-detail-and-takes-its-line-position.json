@@ -1,0 +1,13 @@
+{
+  "name": "container-shares-detail-and-takes-its-line-position",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><note>m-g</note><ext><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/></ext><note>m-g</note></detail></msg>",
+  "model": {
+    "how": "m-g",
+    "extensions.#": "1"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 4: the path's elements are created as a group line's are and `detail`, written for `how` too, is shared; the container takes the position of its line (0.7, Encode; ruling 10 of 0.5), before `note`"
+}

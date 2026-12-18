@@ -1,0 +1,17 @@
+{
+  "name": "canonical-attribute-order-and-number-text",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry producer=\"p@1\" source=\"s/1\" value=\"007\" type=\"int\" key=\"a\"/><entry unit=\"m\" value=\"1.50\" key=\"b\" type=\"float\" source=\"s/2\" producer=\"p@1\"/><entry key=\"c\" type=\"float\" value=\"1e2\" source=\"s/3\" producer=\"p@1\"/><entry key=\"d\" type=\"float\" value=\"-0\" source=\"s/4\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"a\" type=\"int\" value=\"7\" source=\"s/1\" producer=\"p@1\"/><entry key=\"b\" type=\"float\" value=\"1.5\" unit=\"m\" source=\"s/2\" producer=\"p@1\"/><entry key=\"c\" type=\"float\" value=\"100\" source=\"s/3\" producer=\"p@1\"/><entry key=\"d\" type=\"float\" value=\"0\" source=\"s/4\" producer=\"p@1\"/></ext></detail></msg>",
+  "model": {
+    "extensions.#": "4",
+    "extensions[0].ext_int": "7",
+    "extensions[1].ext_float": "1.5",
+    "extensions[1].ext_unit": "m",
+    "extensions[2].ext_float": "100",
+    "extensions[3].ext_float": "0"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`: on xml `value` is read in the grammar of the int and float transforms (rulings 2a and 2b of 0.11: leading zeros, an exponent and -0 are accepted); Encode writes the attributes in table order and, by ruling 3, int and float as the transforms write them (ruling 2f of 0.11: 1.5, 100, and 0 for negative zero)"
+}

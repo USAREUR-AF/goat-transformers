@@ -1,0 +1,9 @@
+{
+  "name": "seventeenth-child-not-named-entry",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"e0\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e1\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e2\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e3\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e4\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e5\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e6\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e7\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e8\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e9\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e10\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e11\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e12\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e13\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e14\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"e15\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><other/></ext></detail></msg>",
+  "expect_error": "extension-too-large",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 15: every child element counts toward the 16 entries, so the 17th child element is extension-too-large whatever its name (ruling 8)"
+}
