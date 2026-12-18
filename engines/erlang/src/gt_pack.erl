@@ -704,6 +704,10 @@ pre_line([Dir | Args], P0) ->
         {<<"extensions">>, [_], W0} when W0 =/= xml, W0 =/= json ->
             line_error('extension-wire', "extensions on a ~s wire: only xml and json carry the list",
                        [W0]);
+        %% `extend` on cdr, whose field lines have no locator: refused
+        %% before the line's words are checked (ruling 20 of 0.62)
+        {<<"extend">>, _, cdr} ->
+            line_error('bad-directive', "extend is not a line of the cdr wire, whose field lines have no locator", []);
         _ -> ok
     end,
     Headers = maps:get(headers, P0),

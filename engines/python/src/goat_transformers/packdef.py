@@ -2308,6 +2308,11 @@ def parse_pack_text(text, *, source="pack.def"):
                 "'extensions' is a line of the xml and json wires, not %s, at %s" % (wire, where), format=fmt,
                 locator=args[0],
             )
+        if kw == "extend" and wire == "cdr":  # 0.62 ruling 20: a line check, before the line's words
+            raise BadDirective(
+                "'extend' is not a line of the cdr wire, whose field lines have no locator, at %s" % where,
+                format=fmt, locator=args[1],
+            )
         if kw in ("tag", "key") or (kw == "checksum" and len(args) == 2) or (kw == "length" and wire == "tlv"):
             # a line of the tlv wire (0.13): its form, its place and its wire
             # are checked after the file is read

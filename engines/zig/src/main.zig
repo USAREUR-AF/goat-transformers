@@ -3676,6 +3676,11 @@ fn packLineChecks(alloc: std.mem.Allocator, toks: []const []const u8, lineno: us
     if (d == .extensions) if (hdr.wire_kind) |w| if (w != .xml and w != .json) {
         return lineBad(diag, alloc, E.@"extension-wire", "line {d}: extensions on wire {s}; it is for the xml and json wires", .{ lineno, @tagName(w) });
     };
+    // Version 0.62, ruling 20: a cdr field line has no locator, so no
+    // `extend` line stands on that wire; refused before its words are checked
+    if (d == .extend and hdr.cdr_wire) {
+        return lineBad(diag, alloc, bd, "line {d}: extend is not a line of the cdr wire, whose field lines have no locator", .{lineno});
+    }
     const slot: ?*bool = switch (d) {
         .format => &hdr.format,
         .version => &hdr.version,
@@ -10853,7 +10858,8 @@ fn cdrFinalizeLine(alloc: std.mem.Allocator, p: *Pack, ln: *Line, diag: *Diag) a
             ln.wint = ln.wranges[0].lo;
             ln.cdr_n = @intCast(n);
         },
-        .group, .element => {},
+        // no extension line stands on this wire (rulings 12 and 20 of 0.62)
+        .group, .element, .extend, .extensions => {},
     }
 }
 
@@ -11025,7 +11031,7 @@ fn cdrDecodeLines(d: *CdrDec, lines: []const Line, e: *Entity, raws: ?*std.Array
                 }
                 try e.put(ln.key, mv);
             },
-            .when, .element => {},
+            .when, .element, .extend, .extensions => {},
         }
     }
 }
@@ -11226,7 +11232,7 @@ fn cdrEncodeLines(alloc: std.mem.Allocator, p: *const Pack, w: *CdrWr, sc: *cons
                     return bad(diag, alloc, err, "field {s}: the value does not fit {s}", .{ ln.key, ln.locator }) else 0;
                 try w.uint(ty.size(), raw);
             },
-            .when, .element => {},
+            .when, .element, .extend, .extensions => {},
         }
     }
 }

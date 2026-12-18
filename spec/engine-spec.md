@@ -8183,7 +8183,7 @@ same place reads it, through the transform, and appends one entry on decode.
 |---|---|
 | `ext_key` matches `[a-z][a-z0-9_]*` and is at most 48 bytes | `bad-directive` |
 | the type word is `text`, `int` or `float`; `unit` has its argument; the unit is at most 32 bytes | `bad-directive` |
-| the line is not inside a `group` block, and the pack is not of `layout sequential` | `bad-directive` |
+| the line is not inside a `group` block, and the pack is not of `layout sequential` nor on the `cdr` wire (ruling 20) | `bad-directive` |
 | `ext_key` is not the name of a key or list of `core` (a pack writes those bare, so they are the model keys an `ext_key` can equal) | `extension-shadows-key` |
 | the pack has at most 16 `extend` lines | `extension-limit` |
 | the line's `ext_source` is at most 128 bytes and the pack's `ext_producer` at most 64 | `extension-limit` |
@@ -8429,7 +8429,8 @@ first source and producer.
     items are skipped, so a pretty-printed container decodes; any other text
     directly in the container is `extension-invalid`, reported as the error of
     the item it precedes, or, when it follows the last item, as the error of
-    entry 1, found before entry 1's own members are checked.
+    entry 1, found before entry 1's own members are checked. The count comes
+    first (ruling 8): text before the 17th child is `extension-too-large`.
     An empty `source` or `producer` attribute is `extension-invalid`, as is
     any text inside an `entry`, whitespace only included.
 16. **Container items on `json`.** A container that is present and neither an
@@ -8453,18 +8454,23 @@ first source and producer.
     has none of its own). A failing inner entry is reported then, before the
     failure of any outer line after the `inner` line. An inner pack with
     `extend` lines is a fixed layout, whose `extend` lines are bounded at load
-    (16 lines, a text no longer than its bits), so no vector reaches this
-    case.
+    (16 lines, a text no longer than its bits), so no vector reaches a
+    failing inner entry. `conformance-ext-inner` vector 01 pins the join.
 19. **Order of the checks after the file.** For ruling 1, every name of
     Model additions that `core` lacks is `undeclared-key` before any name of
     the wrong type is `key-type-mismatch`, each in the order of Model
     additions. A second `extensions` line in one scope is `bad-directive`
     found after the file is read, before ruling 2. The load kinds of 0.62 run
     before the `at` checks of 0.33 (ruling 10 of 0.33).
+20. **`cdr`.** A `field` line of the `cdr` wire (0.61) has no locator, so an
+    `extend` line has nothing to name there: on `cdr` it is `bad-directive`
+    when the line is read, after its argument count and before its transform,
+    key and type words are checked. `extensions` on `cdr` is `extension-wire`
+    (ruling 12).
 
 ## Not in 0.62
 
-`extend` in a sequential layout, and an `extensions` container on a wire
+`extend` in a sequential layout or on `cdr`, and an `extensions` container on a wire
 other than `xml` and `json`. The register of extension keys
 (`docs/extension-register.md`) and the counter of entries are ADR 0007's, not
 the engines'.

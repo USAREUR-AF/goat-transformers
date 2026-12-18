@@ -492,6 +492,9 @@ void check_pack_lines(const std::string& text, const std::string& source) {
             continue;
         }
         if (kw == "extend") {
+            // v0.62 ruling 20: a cdr field line has no locator; before the line's words.
+            if (wire == Wire::Cdr)
+                c.fail(ErrorKind::BadDirective, "'extend' is not a line of the cdr wire, whose field lines have no locator");
             ExtendWords e;
             split_extend(t, e);
             if (e.extra) c.fail(ErrorKind::BadDirective, "'extend' takes at most 'unit <unit>' and a transform after its type");

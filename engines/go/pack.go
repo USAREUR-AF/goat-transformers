@@ -908,6 +908,11 @@ func ParsePack(text []byte, source string) (*Pack, error) {
 		if kw == "extensions" && p.Wire != WireXML && p.Wire != WireJSON {
 			return nil, perr(ErrExtensionWire, n, args[0], "extensions is valid only on wire xml or json, not %s", p.Wire)
 		}
+		// A cdr field line has no locator, so no `extend` line stands on that
+		// wire: a line check, before the line's words (0.62 ruling 20).
+		if kw == "extend" && p.Wire == WireCDR {
+			return nil, perr(ErrBadDirective, n, args[1], "extend is not a line of the cdr wire, whose field lines have no locator")
+		}
 		if kw == "extend" && p.seq {
 			if late == nil {
 				late = perr(ErrBadDirective, n, "", "extend is not valid in a pack with `layout sequential`")

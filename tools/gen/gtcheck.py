@@ -913,6 +913,9 @@ class _Loader:
                     # 0.62 ruling 12: a line check, before the locator form
                     self.fail("extension-wire", "`extensions` on the %s wire, which is not xml or json"
                               % pack.wire, no)
+                if d == "extend" and pack.wire == "cdr":
+                    # 0.62 ruling 20: a line check, before the line's words
+                    self.bad(no, "`extend` on the cdr wire, whose field lines have no locator")
             if open_blocks and d in HEADER + TABLES + ("tag", "key"):
                 self.bad(no, "`%s` inside a `%s` block" % (d, open_blocks[-1].d))
             if d == "tag" and len(a) != 1:

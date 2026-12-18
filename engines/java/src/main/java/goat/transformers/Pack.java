@@ -1372,6 +1372,10 @@ public final class Pack {
             } else if (kw.equals("group") && seq == null) {
                 lineCheckGroupLocator(wire, args.get(1), !open.isEmpty(), format, where);
             } else if (kw.equals("extend")) {
+                // ruling 20 of 0.62: a cdr field line has no locator; before the line's words
+                if (wire == Wire.CDR) {
+                    throw badDirective(format, args.get(1), where + ": extend is not a line of the cdr wire, whose field lines have no locator");
+                }
                 extendArgs = lineCheckExtend(args, wire, seq != null, !open.isEmpty(), format, where);
             } else if (kw.equals("extensions")) {
                 // ruling 12 of 0.62: the wire before the locator form

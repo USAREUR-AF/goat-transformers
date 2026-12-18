@@ -11100,6 +11100,11 @@ fn pack_line_checks(text: &str) -> Result<(), Error> {
                 }
                 check_locator(wire, sequential, &toks[1], ln)?
             }
+            // ruling 20 of 0.62: a `cdr` field line has no locator, so no
+            // `extend` line stands on that wire; refused before its words
+            "extend" if wire == Some(Wire::Cdr) => {
+                return bad(ln, "`extend` is not a line of the cdr wire, whose field lines have no locator");
+            }
             // engine-spec v0.62: the argument count, the transform, the
             // locator form, then the key and type words (ruling 5b of 0.11)
             "extend" => {
