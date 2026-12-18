@@ -8117,7 +8117,7 @@ does not equal the bytes the collection takes is `malformed-wire`.
 
 # Version 0.62: extension entries
 
-Status: Draft. A value that no output can write today rides in one list of
+Status: Written. A value that no output can write today rides in one list of
 the `core` module, `extensions`, as typed entries (ADR 0007). A pack writes an
 entry from one of its own fields with the directive `extend`; a pack whose
 format has a generic name/value container carries the whole list with the

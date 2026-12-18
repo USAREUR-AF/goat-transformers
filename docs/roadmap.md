@@ -58,7 +58,7 @@ vectors, and the same change in the other six engines.
 | Text and value forms | a time with no fraction at a whole second and three digits otherwise; a scaled value rounded to the decimal places its source states; UTF-8 text in a binary field | Built, seven engines (spec 0.55) |
 | Output conditions | a JSON member written as `null` when its key is absent; a protobuf scalar left out at its proto3 default; a value refused outside a range, or wrapped into it; an absent-value sentinel given as a range | Built, seven engines (spec 0.56) |
 | A minimum length for a block | `length … min <m>` in a sequential layout: a stated extent shorter than `m` is refused on decode, so a message shorter than the fixed fields before its list (a UBX poll request read by the kind of its reply) is not written back longer | Built (spec 0.60) |
-| Extension entries | `extend` copies a decoded value into a typed, bounded entry of `core.extensions`, with its source and producer; `extensions` carries the entries whole in a CoT `detail` element or a JSON array, so a value no output writes reaches a CoT consumer without a model change (ADR 0007) | Designed (spec 0.62) |
+| Extension entries | `extend` copies a decoded value into a typed, bounded entry of `core.extensions`, with its source and producer; `extensions` carries the entries whole in a CoT `detail` element or a JSON array, so a value no output writes reaches a CoT consumer without a model change (ADR 0007) | Built, seven engines (spec 0.62) |
 
 The Designed rows come from generating packs for whole public catalogs
 (MAVLink, NMEA 2000, Mode S, Remote ID) and from the comparisons in

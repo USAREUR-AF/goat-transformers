@@ -138,10 +138,10 @@ list must stay a short, visible path, never a second model.
 | Piece | Status |
 |---|---|
 | This decision | Written |
-| `core.extensions` and its item keys | Designed, not built |
-| `extend` directive and load checks, in the spec and the seven engines | Designed, not built |
-| `extensions` directive and the `cot-xml` container | Designed, not built |
-| `docs/extension-register.md` and its CI check | Designed, not built |
+| `core.extensions` and its item keys | Built (core 0.4.0) |
+| `extend` directive and load checks, in the spec and the seven engines | Built (spec 0.62) |
+| `extensions` directive and the `cot-xml` container | Built (spec 0.62) |
+| `docs/extension-register.md` and its CI check | Built (`tools/extension-register.py`) |
 | `goat_transformers_extension_entries_total` in the open-billie translator | Designed, not built |
 
 ## Consumers re-measured
