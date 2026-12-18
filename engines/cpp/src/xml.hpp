@@ -25,6 +25,9 @@ struct Node {
     bool has_text = false;  // the element holds character data (0.11 ruling 1m: whitespace is text)
     std::string text;
     std::vector<Node> children;
+    // v0.62 ruling 15: the number of child elements before the first text
+    // that is not whitespace only (CDATA included); SIZE_MAX when there is none.
+    std::size_t text_at = static_cast<std::size_t>(-1);
 };
 
 Node parse(const std::string& src);  // throws ParseError

@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "extensions.hpp"
 #include "json.hpp"
 #include "sequential.hpp"
 #include "transforms.hpp"
@@ -665,7 +666,9 @@ void Decoder::finish() {
             first_locator = f.locator;
             if (!f.format.empty()) first_format = f.format;  // v0.34: an inner message's
         }
-        d += " [" + f.key + " (" + f.locator + "): " + f.why + "]";
+        // v0.62: an `extend` line's hidden key is named as the line.
+        const std::string name = !f.key.empty() && f.key[0] == '\x01' ? "extend " + f.key.substr(1) : f.key;
+        d += " [" + name + " (" + f.locator + "): " + f.why + "]";
     }
     if (!d.empty() && current_scope && current_scope->inner_root == &out) {
         // v0.34 ruling 19: the inner message's failures are the outer message's
@@ -1659,6 +1662,59 @@ bool xml_exists(const xml::Node& root, const XmlLocator& loc) {
 
 namespace {
 
+// v0.62: the items of an `extensions` container on xml (Decode; ruling 15).
+// The first failure is kept for the end of the decode; valid items become the
+// list `extensions`, which holds no item when the container has none.
+void xml_decode_entries(const Pack& p, const xml::Node* container, Item& out) {
+    if (!container) return;
+    static const char* const members[] = {"key", "type", "value", "unit", "source", "producer"};
+    const std::size_t n = container->children.size();
+    std::vector<Item> entries;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (i >= 16) {
+            detail::ext_failure(p, ErrorKind::ExtensionTooLarge, i, "a 17th entry");
+            return;
+        }
+        const xml::Node& c = container->children[i];
+        detail::ExtItem in;
+        if (container->text_at == i || (i == 0 && container->text_at != static_cast<std::size_t>(-1) &&
+                                        container->text_at >= n))
+            in.invalid = "the container holds text";
+        else if (c.name != "entry")
+            in.invalid = "the container holds the element <" + c.name + ">";
+        else if (!c.children.empty())
+            in.invalid = "the entry holds an element";
+        else if (c.has_text)
+            in.invalid = "the entry holds text";
+        for (const auto& a : c.attrs) {
+            detail::ExtItem::Member* m = nullptr;
+            for (std::size_t k = 0; k < 6; ++k)
+                if (a.first == members[k])
+                    m = k == 0 ? &in.key : k == 1 ? &in.type : k == 2 ? &in.value : k == 3 ? &in.unit
+                      : k == 4 ? &in.source : &in.producer;
+            if (!m) {
+                if (in.invalid.empty()) in.invalid = "the entry has the attribute '" + a.first + "'";
+                continue;
+            }
+            m->present = true;
+            m->text = a.second;
+        }
+        Item item;
+        ErrorKind kind;
+        std::string why;
+        if (!detail::check_ext_item(in, item, kind, why)) {
+            detail::ext_failure(p, kind, i, why);
+            return;
+        }
+        entries.push_back(std::move(item));
+    }
+    if (n == 0 && container->text_at != static_cast<std::size_t>(-1)) {
+        detail::ext_failure(p, ErrorKind::ExtensionInvalid, 0, "the container holds text");
+        return;
+    }
+    if (!entries.empty()) out.lists["extensions"] = std::move(entries);
+}
+
 // One scope's lines read from `node`: the root element, or an item element.
 // `mapped` (the root only) collects the locators the lines map, for residue.
 void xml_decode_scope(const Pack& p, const std::vector<LineRef>& lines, const xml::Node& node, Item& out,
@@ -1674,6 +1730,10 @@ void xml_decode_scope(const Pack& p, const std::vector<LineRef>& lines, const xm
             XmlLocator tmp;
             const XmlLocator* loc = nullptr;
             xml_locator(p, g.locator, loc, tmp);  // validated at pack load
+            if (g.ext_container) {
+                xml_decode_entries(p, xml_find(node, loc->path, loc->path.size() - 1), out);
+                continue;
+            }
             const std::string& name = loc->path.back();
             const xml::Node* parent = xml_find(node, loc->path, loc->path.size() - 1);
             if (!parent) continue;

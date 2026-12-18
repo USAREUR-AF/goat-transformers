@@ -58,7 +58,9 @@ const std::set<std::string>& pack_directives() {
                                          "charset",
                                          // v0.61, the cdr wire: their values, their wire and a
                                          // second line are checked after the file is read.
-                                         "cdr", "representation"};
+                                         "cdr", "representation",
+                                         // v0.62, extension entries
+                                         "extend", "extensions"};
     return s;
 }
 
@@ -70,7 +72,9 @@ const std::set<std::string>& after_wire() {
                                          // v0.34
                                          "inner",
                                          // v0.92 ruling 16
-                                         "framing"};
+                                         "framing",
+                                         // v0.62 ruling 6
+                                         "extend", "extensions"};
     return s;
 }
 
@@ -309,6 +313,73 @@ bool is_const_part(const std::vector<std::string>& t) {
     return t.size() == 4 && t[0] == "const" && t[2].substr(0, t[2].find(':')) == "part";
 }
 
+void split_extend(const std::vector<std::string>& t, ExtendWords& out) {
+    out = ExtendWords{};
+    if (t.size() > 1) out.key = t[1];
+    if (t.size() > 2) out.locator = t[2];
+    if (t.size() > 3) out.type_word = t[3];
+    std::size_t k = 4;
+    if (k < t.size() && t[k] == "unit") {
+        if (k + 1 < t.size()) {
+            out.has_unit = true;
+            out.unit = t[k + 1];
+            k += 2;
+        } else {
+            out.unit_missing = true;
+            k += 1;
+        }
+    }
+    if (k < t.size()) out.transform = t[k++];
+    out.extra = k < t.size();
+}
+
+std::string extend_default_transform(const std::string& type_word) {
+    if (type_word == "text") return "string";
+    if (type_word == "int") return "int";
+    if (type_word == "float") return "float";
+    return "";
+}
+
+bool ext_key_valid(const std::string& k) {
+    if (k.empty() || k.size() > 48 || k[0] < 'a' || k[0] > 'z') return false;
+    for (char ch : k)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_')) return false;
+    return true;
+}
+
+bool extend_words_valid(const ExtendWords& e, std::string& why) {
+    if (!ext_key_valid(e.key)) {
+        why = "the ext_key '" + e.key + "' is not [a-z][a-z0-9_]* of at most 48 bytes";
+        return false;
+    }
+    if (extend_default_transform(e.type_word).empty()) {
+        why = "the type '" + e.type_word + "' of extend '" + e.key + "' is not text, int or float";
+        return false;
+    }
+    if (e.unit_missing) {
+        why = "'unit' of extend '" + e.key + "' has no argument";
+        return false;
+    }
+    if (e.has_unit && (e.unit.empty() || e.unit.size() > 32)) {
+        why = "the unit of extend '" + e.key + "' is empty or over 32 bytes";
+        return false;
+    }
+    return true;
+}
+
+bool transform_fits_wire(Wire wire, Transform t) {
+    switch (wire) {
+        case Wire::Text:
+        case Wire::Tlv:
+        case Wire::Cbor: return true;  // their wire checks run with the pack
+        case Wire::Protobuf: return transform_is_protobuf(t);
+        case Wire::Bits: return transform_is_bits(t);
+        default:
+            if (t == Transform::CodeNum) return true;
+            return !transform_is_bits(t) && !transform_is_protobuf(t) && (t != Transform::Bool || wire == Wire::Json);
+    }
+}
+
 void check_pack_lines(const std::string& text, const std::string& source) {
     LineChecker c;
     c.source = source;
@@ -356,6 +427,9 @@ void check_pack_lines(const std::string& text, const std::string& source) {
         } else if (one_argument().count(kw)) count(nargs == 1, "exactly one argument");
         else if (kw == "field" && wire == Wire::Cdr) count(nargs >= 2, "a key and a type");
         else if (kw == "field") count(nargs >= 3, "a key, a locator and a transform");
+        // v0.62: `extend <ext_key> <locator> <type> [unit <unit>] [<transform>]`, `extensions <locator>`.
+        else if (kw == "extend") count(nargs >= 3 && nargs <= 6, "a key, a locator, a type, [unit <unit>] and [a transform]");
+        else if (kw == "extensions") count(nargs == 1, "one locator");
         // v0.30: `when <loc> <values> as ...`; whether `as` is allowed, and its
         // key, are checked after the file (ruling 16).
         // v0.33: `at <n>` likewise (ruling 10).
@@ -408,6 +482,42 @@ void check_pack_lines(const std::string& text, const std::string& source) {
             if (!parse_wire_value(t[1], wire, why)) c.fail(ErrorKind::UnknownWire, why);
         }
 
+        if (kw == "extensions") {
+            // v0.62 ruling 12: the wire, before the locator form.
+            if (wire != Wire::Xml && wire != Wire::Json)
+                c.fail(ErrorKind::ExtensionWire, "'extensions' applies to wires xml and json only, not " +
+                                                     std::string(wire_name(wire)));
+            // 8. the locator form: a group locator of the wire
+            if (!sequential) check_group_locator(c, wire, group_depth > 0, t[1]);
+            continue;
+        }
+        if (kw == "extend") {
+            ExtendWords e;
+            split_extend(t, e);
+            if (e.extra) c.fail(ErrorKind::BadDirective, "'extend' takes at most 'unit <unit>' and a transform after its type");
+            // 7. the transform: the line's own, or the default of the type word
+            const std::string tname = !e.transform.empty() ? e.transform : extend_default_transform(e.type_word);
+            if (!tname.empty()) {
+                FieldLine f;
+                f.locator = e.locator;
+                const int tf = parse_any_transform(tname, f, err);
+                if (tf == -2) c.fail(ErrorKind::UnknownTransform, err + " for extend '" + e.key + "'", e.locator);
+                if (tf == -1) c.fail(ErrorKind::BadDirective, err + " for extend '" + e.key + "'", e.locator);
+                if (!transform_fits_wire(wire, f.transform))
+                    c.fail(ErrorKind::BadDirective,
+                           "transform '" + tname + "' of extend '" + e.key + "' is not a transform of wire " +
+                               wire_name(wire) + (e.transform.empty() ? " (the default of its type)" : ""),
+                           e.locator);
+            }
+            // 8. the locator form
+            check_locator(c, wire, sequential, group_depth > 0, true, e.locator);
+            // the key and type words, then where the line stands
+            std::string why;
+            if (!extend_words_valid(e, why)) c.fail(ErrorKind::BadDirective, why, e.locator);
+            if (sequential) c.fail(ErrorKind::BadDirective, "'extend' is not a line of a 'layout sequential' pack");
+            if (group_depth > 0) c.fail(ErrorKind::BadDirective, "'extend' is not allowed inside a group");
+            continue;
+        }
         if (kw == "group") {
             // 8. the locator form
             if (!sequential && nargs >= 2) check_group_locator(c, wire, group_depth > 0, t[2]);

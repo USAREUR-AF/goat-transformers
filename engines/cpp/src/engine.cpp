@@ -11,6 +11,7 @@
 
 #include "codecs.hpp"
 #include "derive.hpp"
+#include "extensions.hpp"
 #include "licences.hpp"
 #include "sequential.hpp"
 #include "transforms.hpp"
@@ -388,6 +389,16 @@ void Engine::add_model(Module module) {
     // every argument one of `core`, of the module or of a module it uses, and
     // the types fit the function (bad-directive).
     if (!module.derives.empty()) detail::check_derives(module, loaded, true);
+    // v0.62: no `derive` line reads or writes an entry key (the list is bad-directive above).
+    for (const auto& d : module.derives) {
+        std::vector<std::string> names = d.args;
+        names.insert(names.begin(), d.target);
+        for (const auto& n : names)
+            if (detail::is_entry_name(n, false))
+                throw Error(ErrorKind::ExtensionRead, "", "",
+                            "a 'derive' line of module '" + module.name + "' names '" + n +
+                                "': only 'extend' and 'extensions' touch the list of entries (" + module.origin + ")");
+    }
     if (modules_.count(module.name))
         throw Error(ErrorKind::DuplicateModule, "", "",
                     "module '" + module.name + "' is already loaded (" + module.origin + ")");
@@ -420,6 +431,72 @@ void split_model_key(const std::string& key, std::string& module, std::string& n
 
 // The v0.4 load checks, each over every `field` line of every kind (and, for the
 // key checks, every `requires` key), in the spec's order.
+namespace {
+// v0.62 ruling 1 (ordered by ruling 19): `core` declares the list `extensions`
+// and the eight entry keys with their types.
+void check_extension_model(const Pack& pack, const Module& core) {
+    static const std::pair<const char*, KeyType> keys[] = {
+        {"ext_key", KeyType::String},  {"ext_type", KeyType::String},   {"ext_text", KeyType::String},
+        {"ext_int", KeyType::Int},     {"ext_float", KeyType::Float},   {"ext_unit", KeyType::String},
+        {"ext_source", KeyType::String}, {"ext_producer", KeyType::String}};
+    const std::string why = " (a pack with 'extend' or 'extensions' needs it in core, " + pack.source + ")";
+    if (!core.find_list("extensions") && !core.find("extensions"))
+        throw Error(ErrorKind::UndeclaredKey, pack.format, "", "core declares no list 'extensions'" + why);
+    for (const auto& k : keys)
+        if (!core.find(k.first) && !core.find_list(k.first))
+            throw Error(ErrorKind::UndeclaredKey, pack.format, "", std::string("core declares no key '") + k.first + "'" + why);
+    if (!core.find_list("extensions"))
+        throw Error(ErrorKind::KeyTypeMismatch, pack.format, "", "core's 'extensions' is a key, not a list" + why);
+    for (const auto& k : keys) {
+        const ModelKey* m = core.find(k.first);
+        if (!m || m->type != k.second)
+            throw Error(ErrorKind::KeyTypeMismatch, pack.format, "",
+                        std::string("core's '") + k.first + "' is not " + key_type_name(k.second) + why);
+    }
+}
+
+// v0.62: extension-shadows-key, extension-limit, duplicate-extension, each over every line.
+void check_extension_lines(const Pack& pack, const Module& core) {
+    if (!pack.has_extend) return;
+    std::vector<const FieldLine*> lines;
+    std::vector<std::size_t> scope;  // 0 common, k + 1 kind k
+    for (const auto& f : pack.fields)
+        if (f.extend) lines.push_back(&f), scope.push_back(0);
+    for (std::size_t k = 0; k < pack.kinds.size(); ++k)
+        for (const auto& f : pack.kinds[k].fields)
+            if (f.extend) lines.push_back(&f), scope.push_back(k + 1);
+    for (const FieldLine* f : lines)
+        if (core.find(f->ext_key) || core.find_list(f->ext_key))
+            throw Error(ErrorKind::ExtensionShadowsKey, pack.format, f->locator,
+                        "extend '" + f->ext_key + "' names a key or list of core: map it with 'field' (" +
+                            pack.source + ":" + std::to_string(f->line) + ")");
+    if (lines.size() > 16)
+        throw Error(ErrorKind::ExtensionLimit, pack.format, "",
+                    "the pack has " + std::to_string(lines.size()) + " 'extend' lines, more than 16 (" + pack.source + ")");
+    std::size_t longest = 0;
+    for (const auto& k : pack.kinds) longest = std::max(longest, k.name.size());
+    const std::string producer = pack.format + "@" + pack.version;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const std::size_t kind_len =
+            scope[i] ? pack.kinds[scope[i] - 1].name.size() + 1 : pack.kinds.empty() ? 0 : longest + 1;
+        const std::size_t source = pack.format.size() + 1 + kind_len + lines[i]->locator.size();
+        if (source > 128)
+            throw Error(ErrorKind::ExtensionLimit, pack.format, lines[i]->locator,
+                        "the ext_source of extend '" + lines[i]->ext_key + "' is " + std::to_string(source) +
+                            " bytes, over 128 (" + pack.source + ")");
+    }
+    if (!lines.empty() && producer.size() > 64)
+        throw Error(ErrorKind::ExtensionLimit, pack.format, "",
+                    "the ext_producer '" + producer + "' is over 64 bytes (" + pack.source + ")");
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j)
+            if (lines[j]->ext_key == lines[i]->ext_key && (scope[j] == 0 || scope[j] == scope[i]))
+                throw Error(ErrorKind::DuplicateExtension, pack.format, lines[i]->locator,
+                            "extend '" + lines[i]->ext_key + "' appears twice among the common lines and one kind (" +
+                                pack.source + ":" + std::to_string(lines[i]->line) + ")");
+}
+}  // namespace
+
 void Engine::add_pack(Pack pack) {
     if (pack.distribution == Distribution::Controlled && max_distribution() == Distribution::Public)
         throw Error(ErrorKind::DistributionRefused, pack.format, "",
@@ -469,6 +546,7 @@ void Engine::add_pack(Pack pack) {
         }
         void groups(const std::vector<GroupLine>& gs) {
             for (const auto& g : gs) {
+                if (g.ext_container) continue;  // v0.62: checked by ruling 1
                 mapped.push_back({&g.list, &g.locator, nullptr, What::Group});
                 fields(g.fields);
                 defaults(g.defaults);
@@ -501,6 +579,9 @@ void Engine::add_pack(Pack pack) {
         mapped.insert(mapped.end(), defaults.begin(), defaults.end());
     }
 
+    // v0.62 ruling 1: a pack that touches the list needs it, and its keys, in `core`.
+    if (pack.has_extend || pack.has_extensions) check_extension_model(pack, modules_.at("core"));
+
     // The module of each name, resolved once.
     std::vector<const Module*> owner(mapped.size(), nullptr);
     std::string mod, name;
@@ -508,6 +589,7 @@ void Engine::add_pack(Pack pack) {
     for (const auto& u : used) used_modules.emplace(u, &modules_.at(u));
     for (std::size_t i = 0; i < mapped.size(); ++i) {
         const Mapped& m = mapped[i];
+        if (m.field && m.field->extend) continue;  // v0.62: reads into no model key
         split_model_key(*m.key, mod, name);
         auto it = used_modules.find(mod);
         if (it == used_modules.end())
@@ -517,6 +599,7 @@ void Engine::add_pack(Pack pack) {
     }
     for (std::size_t i = 0; i < mapped.size(); ++i) {
         const Mapped& m = mapped[i];
+        if (!owner[i]) continue;  // an `extend` line
         split_model_key(*m.key, mod, name);
         if (!owner[i]->find(name) && !owner[i]->find_list(name))
             throw Error(ErrorKind::UndeclaredKey, pack.format, *m.locator,
@@ -548,6 +631,17 @@ void Engine::add_pack(Pack pack) {
     }
     for (std::size_t i = 0; i < mapped.size(); ++i) {
         const Mapped& m = mapped[i];
+        if (!owner[i]) {
+            // v0.62: an `extend` line's transform yields the type the line names,
+            // found in line order among the `field` lines (ruling 8).
+            const KeyType got = transform_yields(m.field->transform);
+            if (got != m.field->ext_type)
+                throw Error(ErrorKind::KeyTypeMismatch, pack.format, *m.locator,
+                            "extend '" + m.field->ext_key + "' is " + key_type_name(m.field->ext_type) +
+                                " but transform '" + transform_name(m.field->transform) + "' yields " +
+                                key_type_name(got));
+            continue;
+        }
         split_model_key(*m.key, mod, name);
         const ModelKey* key = owner[i]->find(name);
         // A `group` names a list; a `field` and a `default` name a scalar key (0.7).
@@ -598,6 +692,10 @@ void Engine::add_pack(Pack pack) {
     // read as its key's type, and the kinds an xml root element selects among.
     auto settle_fields = [&](std::vector<FieldLine>& fields) {
         for (auto& f : fields) {
+            if (f.extend) {
+                f.key_type = f.ext_type;
+                continue;
+            }
             split_model_key(f.key, mod, name);
             f.key_type = modules_.at(mod).find(name)->type;
         }
@@ -689,6 +787,20 @@ void Engine::add_pack(Pack pack) {
                                 "the value '" + values[i] + "' is listed twice in the switch on '" + key + "' (" +
                                     pack.source + ":" + std::to_string(ch.line) + ")");
             }
+        }
+    }
+    // v0.62: the load kinds of extension entries, each over every line before
+    // the next, after key-type-mismatch and before the `at` checks.
+    check_extension_lines(pack, modules_.at("core"));
+    {
+        for (const auto& m : mapped) {
+            if (m.field && m.field->extend) continue;
+            const std::string what = m.what == What::Group ? "group" : m.what == What::Requires ? "requires/with"
+                                     : m.what == What::Default ? "default" : "field";
+            if (detail::is_entry_name(*m.key, m.what == What::Group || m.what == What::Requires))
+                throw Error(ErrorKind::ExtensionRead, pack.format, *m.locator,
+                            "a '" + what + "' line names '" + *m.key +
+                                "': only 'extend' and 'extensions' touch the list of entries (" + pack.source + ")");
         }
     }
     // v0.33: the `at` errors, after every module check (rulings 10, 14 and 25):
@@ -901,7 +1013,9 @@ public:
     std::vector<std::string> model_keys(const Pack& inner) const override { return eng_.model_keys(inner.format); }
     // Within the decode that is running: its limit and its failed fields.
     Entity decode(const Pack& inner, const std::string& hex, bool partial) const override {
-        return decode_wire(inner, hex, nullptr, !partial);
+        Entity e = decode_wire(inner, hex, nullptr, !partial);
+        if (inner.has_extend) detail::finish_entries(inner, e);  // v0.62 ruling 18
+        return e;
     }
     // The inner kind: Entity.inner_kind when it names the format, then
     // Entity.kind (the codecs select by it only when it names the format),
@@ -942,11 +1056,24 @@ Entity Engine::decode(const std::string& format, const std::string& bytes) const
         throw;
     }
     scope.raise_failure();
+    detail::finish_entries(p, e);  // v0.62: entries after every other line
     return e;
 }
 
 std::string Engine::encode(const std::string& format, const Entity& entity) const {
     const Pack& p = pack(format);
+    // v0.62: the entries are checked before they are written; a failing one is
+    // reported after every other line of the encode (ruling 17).
+    if (p.has_extensions && entity.lists.count("extensions")) {
+        ErrorKind kind;
+        std::string why;
+        if (!detail::check_entries(entity, kind, why)) {
+            Entity rest = entity;
+            rest.lists.erase("extensions");
+            (void)encode(format, rest);
+            throw Error(kind, p.format, "", "the 'extensions' entries, " + why);
+        }
+    }
     const Host host(*this);
     // v0.34: at the top level the kind is selected by Entity.kind when it names
     // the format, then by Entity.inner_kind when it names the format.
@@ -1063,7 +1190,7 @@ std::shared_ptr<const Engine::HeldKeys> Engine::held_keys(const Pack& p, const v
     } else {
         const auto* k = static_cast<const Kind*>(kind);
         for (const auto& line : detail::active_lines(p, k)) {
-            if (line.field) add(line.field->key);
+            if (line.field && !line.field->extend) add(line.field->key);
             if (line.group) add(line.group->list + "[]");
         }
         requires_of(k->requires_terms, k->requires_keys);
@@ -1171,6 +1298,7 @@ RunRead read_run(const Engine& eng, const Pack& p, const std::string& bytes) {
     }
     try {
         scope.raise_failure();
+        detail::finish_entries(p, r.outer);  // v0.62
     } catch (const Error& ex) {
         r.failed = ex;
     }
@@ -1392,6 +1520,9 @@ Engine::Context Engine::context_from_text_in_order(const TextContext& text) cons
         if (!k && is_list(kv.first))
             throw Error(ErrorKind::KeyTypeMismatch, "", "", "context key '" + kv.first + "' is a list, not a key");
         if (!k) throw Error(ErrorKind::UndeclaredKey, "", "", "no loaded module declares context key '" + kv.first + "'");
+        if (detail::is_entry_name(kv.first, false))  // v0.62
+            throw Error(ErrorKind::ExtensionRead, "", "",
+                        "context key '" + kv.first + "' is a key of the entries of 'extensions', which no context sets");
         try {
             out[kv.first] = detail::read_as(kv.second, k->type);
         } catch (const std::invalid_argument&) {
@@ -1409,6 +1540,9 @@ void Engine::apply_context(Entity& entity, const Context& context) const {
         if (!k && is_list(kv.first))
             throw Error(ErrorKind::KeyTypeMismatch, "", "", "context key '" + kv.first + "' is a list, not a key");
         if (!k) throw Error(ErrorKind::UndeclaredKey, "", "", "no loaded module declares context key '" + kv.first + "'");
+        if (detail::is_entry_name(kv.first, false))  // v0.62
+            throw Error(ErrorKind::ExtensionRead, "", "",
+                        "context key '" + kv.first + "' is a key of the entries of 'extensions', which no context sets");
         const bool fits = (k->type == KeyType::String && kv.second.kind == Value::Kind::String) ||
                           (k->type == KeyType::Float && kv.second.kind == Value::Kind::Float) ||
                           (k->type == KeyType::Int && kv.second.kind == Value::Kind::Int);
@@ -1441,7 +1575,10 @@ Capability Engine::capability(const std::string& from, const std::string& to) co
     // 6f: `from`, then `to`.
     const std::vector<std::string> source = model_keys(from);
     const std::vector<std::string> target = model_keys(to);
-    const std::unordered_set<std::string> in_target(target.begin(), target.end());
+    std::unordered_set<std::string> in_target(target.begin(), target.end());
+    // v0.62: only a pack with an `extensions` line is a target for the list;
+    // `extend` writes nothing.
+    if (!pack(to).has_extensions) in_target.erase("extensions[]");
     Capability c;
     // 6d: entries compared as exact text, in the order of model_keys(from).
     for (const auto& k : source) (in_target.count(k) ? c.carried : c.dropped).push_back(k);
@@ -1463,10 +1600,13 @@ std::vector<std::string> Engine::model_keys(const std::string& format) const {
         }
         void lines(const std::vector<detail::LineRef>& ls, const std::string& prefix) {
             for (const auto& line : ls) {
-                if (line.field) add(prefix + line.field->key);
+                // v0.62: `extend` and `extensions` add the entry `extensions[]` at their place.
+                if (line.field && line.field->extend) add(prefix + "extensions[]");
+                else if (line.field) add(prefix + line.field->key);
                 if (!line.group) continue;
                 const std::string list = prefix + line.group->list + "[]";
                 add(list);
+                if (line.group->ext_container) continue;
                 lines(detail::group_lines(*line.group), list + ".");
             }
         }

@@ -73,7 +73,8 @@ struct LineRef {
     }
     // Text wires: does the line map its locator, so that what the wire holds
     // there is not residue? `when <locator> present` does not (0.5 ruling 27).
-    bool maps() const { return !when || !when->present; }
+    // v0.62: an `extend` line does not map its locator.
+    bool maps() const { return (!when || !when->present) && !(field && field->extend); }
 };
 // The common lines in line order, then the lines of `kind` (may be null) in line order.
 std::vector<LineRef> active_lines(const Pack& p, const Kind* kind);
@@ -281,6 +282,11 @@ public:
     // outer message's as its keys do, so 0.6 holds across the two packs.
     const Item* inner_root = nullptr;
     std::vector<Decoder::Failure> inner_failures;
+    // v0.62: the first failure of an `extensions` container, raised once the
+    // decode's other lines are read (extensions.cpp).
+    bool ext_failed = false;
+    ErrorKind ext_kind = ErrorKind::ExtensionInvalid;
+    std::string ext_format, ext_detail;
 
 private:
     DecodeScope* outer_ = nullptr;

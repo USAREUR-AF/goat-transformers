@@ -84,6 +84,7 @@ set(GT_SOURCES
   src/codecs.cpp
   src/derive.cpp
   src/engine.cpp
+  src/extensions.cpp
   src/exact.cpp
   src/licences.cpp
   src/linecheck.cpp

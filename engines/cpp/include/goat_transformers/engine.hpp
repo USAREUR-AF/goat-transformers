@@ -62,6 +62,14 @@ enum class ErrorKind {
     BadLicence,             // a licence file that cannot be read as ruling 1 says, or a profile that is no profile
     // v0.92
     MessageCount,       // a run of inner messages where an operation takes exactly one
+    // v0.62: extension entries
+    ExtensionShadowsKey,  // `extend` names an ext_key that is a key or list of `core`
+    ExtensionLimit,       // more than 16 `extend` lines; an ext_source over 128 bytes or an ext_producer over 64
+    DuplicateExtension,   // one ext_key twice among the common lines and one kind
+    ExtensionRead,        // a line other than `extend`/`extensions`, or a context key, names an entry key
+    ExtensionWire,        // `extensions` on a wire other than xml and json
+    ExtensionTooLarge,    // a 17th entry; a value or member over its bound
+    ExtensionInvalid,     // an entry or container item that breaks a rule of Decode
 };
 
 const char* error_kind_name(ErrorKind kind);
@@ -371,7 +379,18 @@ struct FieldLine {
     int scase = -1;
     // v0.61, cdr: the type (`locator` holds it as written).
     CdrType cdr_type = CdrType::None;
+    // v0.62: an `extend` line. It is read as a field into the key
+    // `extend_key(ext_key)`, which no module declares and decode turns into an
+    // entry of `extensions`; it maps no locator for residue and writes nothing.
+    bool extend = false;
+    std::string ext_key;
+    KeyType ext_type = KeyType::String;
+    bool ext_has_unit = false;
+    std::string ext_unit;
 };
+
+// v0.62: the key an `extend` line is read into, which no module can declare.
+inline std::string extend_key(const std::string& ext_key) { return "\x01" + ext_key; }
 
 // `when <locator> <value>` (v0.5), and `const <locator> <value>` (v0.6), which is
 // written as a `when` value is and is never checked on decode.
@@ -497,6 +516,10 @@ struct GroupLine {
     bool cdr_array = false;
     std::uint64_t cdr_n = 0;
     bool cdr_dheader = false;
+    // v0.62: an `extensions` line, read as a group of the list `extensions`
+    // whose body the engine lays out; decode reads the container itself.
+    bool ext_container = false;
+    std::string ext_path;            // the container's locator as written
 };
 
 // ---- sequential layouts (v0.8): a `bits` pack with `layout sequential` is a
@@ -735,6 +758,9 @@ struct Pack {
     // v0.34: the format of each `inner` line, file order (a format named twice
     // is listed twice). Empty for a pack with no `inner` line.
     std::vector<std::string> inner_formats;
+    // v0.62: the pack has an `extend` line, an `extensions` line.
+    bool has_extend = false;
+    bool has_extensions = false;
     bool carrier = false;       // v0.92: the pack has an `inner ... run` line
     bool framing_self = false;  // v0.92: `framing self`
     // v0.61, the `cdr` wire: `cdr <1 | 2>` and `representation <hex>`.
