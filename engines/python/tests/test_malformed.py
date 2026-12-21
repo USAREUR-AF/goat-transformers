@@ -864,5 +864,42 @@ class TestUperEncode(unittest.TestCase):
         self.assertEqual(self.encode(body, {}), "50")  # opt bit 0, then the default 5 in 3 bits
 
 
+class TestCdrInput(unittest.TestCase):
+    """0.61: random and truncated `cdr` input fails with a named error, never
+    a crash or a hang."""
+
+    def test_random_and_truncated(self):
+        eng = engine()
+        rng = random.Random(SEED)
+        good = {
+            "conformance-cdr": "000000000100fffeb2d05e00fffffffffffffffb40040000000000000000000375310001000000037fffffff"
+                               "00070000000000020000000361620000000200000000000263000005000000020000000affffffec3fc00000"
+                               "be800000",
+            "conformance-cdr2": "000600000100fffeb2d05e00fffffffffffffffb40040000000000000000000375310001000000037fffff"
+                                "ff0007000000000018000000020000000361620000000200000000000263000005000000020000000affff"
+                                "ffec3fc00000be800000",
+            "conformance-cdr-tail": "0001000307000000d4fe00000400000061626300c8000000",
+        }
+        problems = []
+        for fmt, text in good.items():
+            if fmt not in eng.packs:
+                continue
+            forms = [text[:i] for i in range(0, len(text) + 1, 2)]
+            raw = bytes.fromhex(text)
+            for _ in range(300):
+                b = bytearray(raw)
+                for _ in range(rng.randrange(1, 4)):
+                    b[rng.randrange(len(b))] = rng.randrange(256)
+                forms.append(b.hex())
+            for _ in range(100):
+                forms.append(text[:8] + bytes(rng.randrange(256) for _ in range(rng.randrange(64))).hex())
+            forms.append(text[:8] + "ffffffff" * 4)
+            for data in forms:
+                what = outcome(eng, fmt, fmt, data)
+                if what is not None:
+                    problems.append("%s: %s on input %r" % (fmt, what, data[:120]))
+        self.assertEqual(problems, [], "\n".join(problems[:40]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 """The wires of this build (spec/engine-spec.md, Version 0.24, ruling 1).
 
-The source tree has all eight. `engines/python/build.py --wires <set>` writes
+The source tree has all nine. `engines/python/build.py --wires <set>` writes
 a package that leaves out the codec modules of every other wire and replaces
 this file with the set it kept."""
 
-WIRES = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor")
+WIRES = ("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr")

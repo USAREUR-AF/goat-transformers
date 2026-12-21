@@ -731,7 +731,8 @@ pub(crate) fn decode_in(p: &Pack, lay: &Layout, input: &str) -> Result<Entity, E
             }
         }
     };
-    for f in &sel.fields {
+    // an `extend` line does not map its locator (engine-spec v0.62)
+    for f in sel.fields.iter().filter(|f| f.ext.is_none()) {
         mark(kept(lay, &f.locator));
     }
     for w in sel.fixed() {

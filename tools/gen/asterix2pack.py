@@ -111,6 +111,8 @@ CORE_KEYS = OrderedDict([
     ("callsign", "string"), ("course", "float"), ("speed_ms", "float"), ("how", "string"),
     ("stale_ms", "int"), ("time_text", "string"), ("stale_text", "string"),
     ("access", "string"), ("display_name", "string"),
+    ("ext_key", "string"), ("ext_type", "string"), ("ext_text", "string"), ("ext_int", "int"),
+    ("ext_float", "float"), ("ext_unit", "string"), ("ext_source", "string"), ("ext_producer", "string"),
 ])
 TRACK_KEYS = OrderedDict([
     ("source_id", "string"), ("generation", "string"), ("scoped_id", "string"), ("vel_east_ms", "float"),

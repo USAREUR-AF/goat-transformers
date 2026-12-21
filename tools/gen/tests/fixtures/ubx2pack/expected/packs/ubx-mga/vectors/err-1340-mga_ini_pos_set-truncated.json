@@ -1,0 +1,9 @@
+{
+  "name": "ubx-mga-mga_ini_pos_set-truncated-is-malformed",
+  "from": "ubx-mga",
+  "to": "ubx-mga",
+  "input": "b56213400a0000e3ba609eef91b422",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-1340-mga_ini_pos_set.json, written by tools/gen/ubx2pack.py from sample values, cut after 9 payload bytes",
+  "reference": "a frame of mga_ini_pos_set whose payload length states 10 bytes and which holds 9: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

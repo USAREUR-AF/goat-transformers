@@ -161,6 +161,30 @@ def module_assignments(text, where):
     return out
 
 
+def esf_meas(defn, mode):
+    """ESF-MEAS as the comment above its definition states it, which pyubx2's
+    own code does not follow. The comment in ubxtypes_get.py and ubxtypes_set.py
+    says: "if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of
+    dataFields excluding calibTtag". So the data words are a group counted by
+    numMeas (the SET table's own form), and calibTtag, a U4, is a group of its
+    own that runs to the end of the payload: none, or one. UBXMessage
+    (ubxmessage.py) reads calibTtag as one more data word in both modes (GET: the
+    table's group runs to the end; SET: numMeas + 1 items) and drops its top two
+    bits (the data word's reserved bits), so a frame with calibTtagValid 1
+    decodes differently here than in pyubx2."""
+    keys = list(defn)
+    if keys != ["timeTag", "flags_bit", "id", keys[3]] or not keys[3].endswith("_grp") \
+            or "numMeas" not in defn["flags_bit"][1]:
+        raise GenError("%s ESF-MEAS: a layout the generator does not know: %s" % (mode, keys))
+    count, items = defn[keys[3]]
+    if count not in (Ref("VARIABLE"), "numMeas"):
+        raise GenError("%s ESF-MEAS: group count %r" % (mode, count))
+    out = collections.OrderedDict((k, defn[k]) for k in keys[:3])
+    out[keys[3]] = ("numMeas", items)
+    out["calibTtag_grp"] = (Ref("VARIABLE"), {"calibTtag": defn["timeTag"]})
+    return out
+
+
 class Source:
     def __init__(self, src, units=None):
         self.units = units
@@ -190,6 +214,10 @@ class Source:
                 if other not in nodes:
                     raise GenError("%s: %s.update(%s) of an unknown name" % (fname, var, other))
                 self.defs[mode].update(literal(nodes[other], fname))
+        if "ESF-MEAS" in self.defs["GET"]:
+            # GET only: the SET table already counts by numMeas, and its kind
+            # esf_meas_set of the fixed pack is left as it is
+            self.defs["GET"]["ESF-MEAS"] = esf_meas(self.defs["GET"]["ESF-MEAS"], "GET")
 
     @staticmethod
     def read_variants(text):
@@ -441,6 +469,7 @@ class KindPlan:
 
 
 Group = collections.namedtuple("Group", "key name start item_bits count_pos count_bits lines")
+VarKind = collections.namedtuple("VarKind", "name mode defname msgname ident lines requires")
 
 
 def tail_group(src, defn, where):
@@ -588,6 +617,8 @@ class ClassPlan:
         self.scaled = []               # (kind, field, transform)
         self.aliases = {}              # kind -> the definition the source gives as its own
         self.lists = collections.OrderedDict()
+        self.var_kinds = []            # VarKind: definitions of variable length, a sequential pack
+        self.var_format = self.format + "-var"
 
     def add(self, src, mode, defname, msgname, ident, defn, suffix, alias_of=None):
         where = "%s %s" % (mode, defname)
@@ -598,10 +629,10 @@ class ClassPlan:
             try:
                 tail = tail_group(src, defn, where)
             except Variable as e2:
-                self.not_built.append((mode, defname, ident, str(e2)))
+                self.add_var(src, mode, defname, msgname, ident, defn, suffix, str(e2))
                 return
             if tail is None:
-                self.not_built.append((mode, defname, ident, str(e)))
+                self.add_var(src, mode, defname, msgname, ident, defn, suffix, str(e))
                 return
             leaves, nbits, gname, count_leaf, body, ibits = tail
             group = (gname, count_leaf, body, ibits)
@@ -699,6 +730,156 @@ class ClassPlan:
             kp.fixed.append((pos, value))
             kp.selector = (pos, value)
         self.kinds.append(kp)
+
+    # ------------------------------------------- the sequential pack ---
+
+    def add_var(self, src, mode, defname, msgname, ident, defn, suffix, why):
+        """A definition the fixed pack cannot state, as a kind of the class's
+        sequential pack; a not-built row (with `why`) when that cannot either."""
+        try:
+            self.plan_var(src, mode, defname, msgname, ident, defn, suffix)
+        except Variable as v:
+            self.not_built.append((mode, defname, ident, why if str(v) == why
+                                   else "%s; in a sequential pack: %s" % (why, v)))
+
+    def var_line(self, kind, leaf, seen, where, defname, mode, fname, prefix=None):
+        """A ("field", key, bits, transform, leaf) line of a sequential kind."""
+        base = "%s_%s" % (prefix or kind, slug(leaf.name))
+        name, n = base, 2
+        while name in seen:
+            name, n = "%s_%d" % (base, n), n + 1
+        seen.add(name)
+        if leaf.kind == "ascii":
+            tr, typ = "ascii", "string"
+        elif leaf.kind in ("f32", "f64"):
+            tr, typ = leaf.kind, "float"
+        elif leaf.scale is not None:
+            tr, typ = ("sscale:" if leaf.kind == "s" else "uscale:") + factor_text(leaf.scale), "float"
+        else:
+            tr, typ = ("twos" if leaf.kind == "s" else "uint"), "int"
+        if name in self.keys or name in self.lists:
+            raise GenError("%s: key %s twice" % (where, name))
+        self.keys[name] = (typ, defname, mode, fname(leaf))
+        return ("field", "%s.%s" % (self.module, name), leaf.bits, tr, leaf)
+
+    def var_run(self, kind, leaves, nbits, seen, where, defname, mode, fname, prefix=None):
+        """Lines for leaves laid out over `nbits` from bit 0: a field per leaf,
+        a pad for each gap (reserved bits of a bit field) and after the last."""
+        out, cursor = [], 0
+        for leaf in sorted(leaves, key=lambda l: l.bitpos):
+            if leaf.bitpos < cursor:
+                raise GenError("%s: overlapping fields at bit %d" % (where, leaf.bitpos))
+            if leaf.bitpos > cursor:
+                out.append(("pad", leaf.bitpos - cursor))
+            out.append(self.var_line(kind, leaf, seen, where, defname, mode, fname, prefix))
+            cursor = leaf.bitpos + leaf.bits
+        if nbits > cursor:
+            out.append(("pad", nbits - cursor))
+        return out
+
+    def plan_var(self, src, mode, defname, msgname, ident, defn, suffix):
+        where = "%s %s" % (mode, defname)
+        if ident[2:] or defname in src.selectors:
+            raise Variable("a kind chosen by a payload byte as well, which this pack does not place")
+        kind = slug(defname) + suffix
+        clash = next((k for k in self.var_kinds if k.ident == ident), None)
+        if clash:
+            raise Variable("the same class and id as kind `%s` of `%s`" % (clash.name, self.var_format))
+        if any(k.name == kind for k in self.var_kinds) or any(k.name == kind for k in self.kinds):
+            raise GenError("two definitions give the kind %s" % kind)
+        items = list(defn.items())
+        lines, seen, placed, fixed_bits = [], set(), {}, 0
+        added = []
+        top = lambda leaf: leaf.name
+        try:
+            for i, (key, v) in enumerate(items):
+                last = i == len(items) - 1
+                is_group = not key.endswith("_bit") and (
+                    key.endswith("_grp") or (isinstance(v, tuple) and len(v) == 2 and isinstance(v[1], dict)))
+                count = None
+                if is_group:
+                    count = src.type_name(v[0]) if isinstance(v[0], Ref) else v[0]
+                if is_group and not (isinstance(count, int) and not isinstance(count, bool)):
+                    gname = key[:-4] if key.endswith("_grp") else key
+                    lname = "%s_%s" % (kind, slug(gname))
+                    body = []
+                    try:
+                        ibits = flatten(src, v[1], "", 0, where, body)
+                    except Variable as e:
+                        raise Variable("a group whose items vary (%s)" % e)
+                    if not body:
+                        raise Variable("a group with empty items")
+                    if lname in self.keys or lname in self.lists:
+                        raise GenError("%s: list %s collides with a key" % (where, lname))
+                    iseen = set()
+                    ilines = self.var_run(kind, body, ibits, iseen, where, defname, mode,
+                                          lambda leaf, g=key: "%s[] %s" % (g, leaf.name), prefix=lname)
+                    added += [l[1].split(".", 1)[1] for l in ilines if l[0] == "field"]
+                    if count == src.consts.get("VARIABLE"):
+                        if not last:
+                            raise Variable("a group repeated to the end of the payload before other fields")
+                        how = "rest"
+                        what = "the items of group %s, repeated to the end of the payload" % key
+                    elif isinstance(count, str) and count in placed:
+                        at, bits = placed.pop(count)
+                        cname = "n_%s" % slug(count)
+                        old = lines[at]
+                        self.keys.pop(old[1].split(".", 1)[1])
+                        added.remove(old[1].split(".", 1)[1])
+                        lines[at] = ("count", cname, bits)
+                        how = "count @" + cname
+                        what = "the items of group %s, counted by field %s" % (key, count)
+                    elif isinstance(count, str):
+                        raise Variable("a group counted by `%s`, which is not one whole unsigned field before it" % count)
+                    else:
+                        raise Variable("a group whose count is %r" % (count,))
+                    self.lists[lname] = "%s %s, %s" % (mode, defname, what)
+                    added.append(("list", lname))
+                    lines.append(("group", "%s.%s" % (self.module, lname), how, ilines))
+                    continue
+                if not is_group and not key.endswith("_bit"):
+                    ty, _ = unpack_type(src, v, where)
+                    if ty == src.consts.get("CH"):
+                        if not last:
+                            raise Variable("text that runs to the end of the payload before other fields")
+                        lname = "%s_%s" % (kind, slug(key))
+                        byte = Leaf("byte", "u", 0, 8, None)
+                        ilines = [self.var_line(kind, byte, set(), where, defname, mode,
+                                                lambda leaf, k=key: "%s, one byte of the text" % k, prefix=lname)]
+                        added.append(ilines[0][1].split(".", 1)[1])
+                        self.lists[lname] = "%s %s, the bytes of text %s, one per item" % (mode, defname, key)
+                        added.append(("list", lname))
+                        lines.append(("group", "%s.%s" % (self.module, lname), "rest", ilines))
+                        continue
+                leaves = []
+                nbits = flatten(src, collections.OrderedDict([(key, v)]), "", 0, where, leaves)
+                run = self.var_run(kind, leaves, nbits, seen, where, defname, mode, top)
+                added += [l[1].split(".", 1)[1] for l in run if l[0] == "field"]
+                if len(leaves) == 1 and leaves[0].kind == "u" and leaves[0].scale is None \
+                        and leaves[0].bits == nbits and leaves[0].name == key:
+                    placed[key] = (len(lines), nbits)
+                elif key.endswith("_bit"):
+                    # an unsigned bit group of a bit field can count a group too:
+                    # a count line reads its bits at the cursor (engine-spec 0.21)
+                    for i, l in enumerate(run):
+                        if l[0] == "field" and l[4].kind == "u" and l[4].scale is None:
+                            placed[l[4].name] = (len(lines) + i, l[2])
+                lines += run
+                fixed_bits += nbits
+        except Variable:
+            for a in added:                        # leave no key or list of a kind not built
+                if isinstance(a, tuple):
+                    self.lists.pop(a[1], None)
+                else:
+                    self.keys.pop(a, None)
+            raise
+        if 8 * 0xFFFF < fixed_bits:
+            raise GenError("%s: a fixed part of %d bits" % (where, fixed_bits))
+        own = [l[1] for l in lines if l[0] == "field"]
+        if not own and not any(l[0] == "group" for l in lines):
+            raise Variable("no field to map")
+        req = own[:1] or [l[1] for l in lines if l[0] == "group"][:1]
+        self.var_kinds.append(VarKind(kind, mode, defname, msgname, ident, lines, req))
 
     def finish(self):
         # a kind chosen by a selector byte goes before a kind of the same
@@ -866,7 +1047,228 @@ def pack_text(cp, sha, tag):
     return "\n".join(o) + "\n"
 
 
-def module_text(cp, sha, tag):
+def var_body(lines, ind):
+    o = []
+    for l in lines:
+        if l[0] == "field":
+            o.append("%sfield  %s  %d  %s" % (ind, l[1], l[2], l[3]))
+        elif l[0] == "pad":
+            o.append("%spad  %d" % (ind, l[1]))
+        elif l[0] == "count":
+            o.append("%scount  %s  %d" % (ind, l[1], l[2]))
+        else:
+            o.append("%sgroup  %s  %s" % (ind, l[1], "rest" if l[2] == "rest" else "count " + l[2][6:]))
+            o += var_body(l[3], ind + "  ")
+            o.append("%send" % ind)
+    return o
+
+
+def fixed_bytes(lines):
+    """The bytes of a kind's payload that are there whatever its groups hold:
+    its lines outside groups. A group of no items adds none."""
+    bits = sum(l[2] if l[0] in ("field", "count") else l[1] for l in lines if l[0] != "group")
+    return (bits + 7) // 8
+
+
+def var_pack_text(cp, sha, tag):
+    """The sequential pack of the class's definitions of variable length."""
+    o = ["# UBX frames of the message class %s (0x%02X) whose payload length is not fixed," % (cp.cname, cp.cls),
+         "# one kind per message definition. Generated by tools/gen/ubx2pack.py; do not",
+         "# edit by hand. The frame without its checksum: sync 0xB5 0x62, class, id,",
+         "# payload length (u16), payload. The payload is a `length 16 bytes` extent; a",
+         "# group or text that runs to its end is a `rest` group (engine-spec 0.8, 0.21).",
+         "format        %s" % cp.var_format,
+         "version       %s" % VERSION,
+         "distribution  public",
+         source_line(tag, sha),
+         "uses          %s" % cp.module,
+         "wire          bits",
+         "layout        sequential",
+         "bit_order     lsb",
+         "when  8  %d" % SYNC[0],
+         "when  8  %d" % SYNC[1],
+         "when  8  %d" % cp.cls]
+    for k in cp.var_kinds:
+        o += ["", "kind  %s" % k.name, "when  8  %d" % k.ident[1]]
+        if k.requires:
+            o.append("requires  %s" % " ".join(k.requires))
+        m = fixed_bytes(k.lines)
+        o.append("length  16  bytes  min  %d" % m if m else "length  16  bytes")      # spec 0.60
+        o += var_body(k.lines, "  ")
+        o.append("end")
+    return "\n".join(o) + "\n"
+
+
+class _Bits:
+    """Bits written least significant first, as `bit_order lsb` reads them."""
+    def __init__(self):
+        self.acc, self.n = 0, 0
+
+    def put(self, value, bits):
+        self.acc |= (value & ((1 << bits) - 1)) << self.n
+        self.n += bits
+
+    def bytes(self):
+        if self.n % 8:
+            raise GenError("a payload of %d bits" % self.n)
+        return self.acc.to_bytes(self.n // 8, "little")
+
+
+VAR_ITEMS = 2
+
+
+def var_value(leaf, salt):
+    if leaf.kind == "ascii":
+        return raw_of(leaf, "".join(chr(65 + (salt + i) % 26) for i in range(leaf.bits // 8)))
+    if leaf.kind in ("f32", "f64"):
+        return raw_of(leaf, ((salt % 41) - 20) * 0.25)
+    return raw_of(leaf, sample(leaf, salt))
+
+
+def var_write(lines, bits, salt):
+    for j, l in enumerate(lines):
+        if l[0] == "field":
+            bits.put(var_value(l[4], salt + 7 * j), l[2])
+        elif l[0] == "pad":
+            bits.put(0, l[1])
+        elif l[0] == "count":
+            bits.put(VAR_ITEMS, l[2])
+        else:
+            for n in range(VAR_ITEMS):
+                var_write(l[3], bits, salt + 101 * (n + 1))
+
+
+def var_vector_files(cp):
+    files = []
+    for k in cp.var_kinds:
+        bits = _Bits()
+        var_write(k.lines, bits, k.ident[0] * 257 + k.ident[1] * 31 + 3)
+        payload = bits.bytes()
+        if len(payload) > 0xFFFF:
+            raise GenError("%s: a vector payload of %d bytes" % (k.defname, len(payload)))
+        data = (bytes(SYNC) + bytes([k.ident[0], k.ident[1]]) + struct.pack("<H", len(payload)) + payload).hex()
+        model = collections.OrderedDict([("@kind", k.name)])
+        for l in k.lines:
+            if l[0] == "group":
+                model[l[1] + ".#"] = str(VAR_ITEMS)
+        files.append(("rt-%02x%02x-%s.json" % (k.ident[0], k.ident[1], k.name), vector_text([
+            ("name", "%s-roundtrip-%s" % (cp.var_format, k.name)), ("from", cp.var_format),
+            ("to", cp.var_format), ("input", data), ("expect", data), ("model", model)])))
+        if not any(n.startswith("err-") for n, _ in files) and payload:
+            # the first kind's frame cut by its last payload byte: the payload's
+            # `length 16 bytes` extent ends beyond the input (engine-spec 0.83, ruling 17)
+            rt = "rt-%02x%02x-%s.json" % (k.ident[0], k.ident[1], k.name)
+            files.append(("err-%02x%02x-%s-truncated.json" % (k.ident[0], k.ident[1], k.name), vector_text([
+                ("name", "%s-%s-truncated-is-malformed" % (cp.var_format, k.name)), ("from", cp.var_format),
+                ("to", cp.var_format), ("input", data[:-2]), ("expect_error", "malformed-wire"),
+                ("source", "synthetic: the input of vectors/%s, written by tools/gen/ubx2pack.py from sample "
+                           "values, without its last byte" % rt),
+                ("reference", "a frame of %s whose payload length states %d bytes and which holds %d: the "
+                              "length extent ends beyond the input (engine-spec 0.83, ruling 17)"
+                              % (k.name, len(payload), len(payload) - 1))])))
+    return files
+
+
+def var_pack_md(cp, sha, tag, nvec, has_err):
+    # a class with no definition of fixed length has no fixed pack: its
+    # not-built rows go here, and the shared sections are read in ubx-nav's
+    ref = cp.format if cp.kinds else "ubx-nav"
+    if cp.kinds:
+        fixed = ["(commit `%s`). The definitions of fixed length, and those whose payload ends in a" % sha,
+                 "group counted by a field before it, are in `%s`." % cp.format, ""]
+    else:
+        fixed = ["(commit `%s`). The class has no definition of fixed length, so there is no" % sha,
+                 "pack `%s`." % cp.format, ""]
+    o = ["# %s" % cp.var_format, "",
+         "The UBX message definitions of the class %s (0x%02X) whose payload length is not fixed," % (cp.cname, cp.cls),
+         "as one `layout sequential` pack written by `tools/gen/ubx2pack.py` from pyubx2 %s" % tag,
+         ] + fixed + [
+         "Each kind is selected by the class and the id; the payload is a `length 16 bytes`",
+         "extent. A group repeated to the end of the payload, or a text that runs to its end,",
+         "is a `rest` group (the text one byte per item). A group counted by an earlier field",
+         "is a group counted by it, and that field's line is then the count (engine-spec 0.21).",
+         "Reserved bits of a bit field are `pad` lines, written as zero. No field binds a shared",
+         "key. The message is hex text of one UBX frame without its checksum: the sync",
+         "characters 0xB5 0x62, the class, the id, the payload length (u16, little-endian)",
+         "and the payload, in both directions; a framer adds and checks the two checksum",
+         "bytes (`%s`'s pack.md, The message)." % ref, "",
+         ] + ([
+         "A kind with fields outside its groups states their bytes as the least payload",
+         "it accepts (`length 16 bytes min <m>`, engine-spec 0.60). A shorter payload is",
+         "`malformed-wire`, the empty payload of a POLL frame that shares the kind's class",
+         "and id among them.", ""] if any(fixed_bytes(k.lines) for k in cp.var_kinds) else []) + [
+         "A text that runs to the end of the payload is a list of byte values, not one text",
+         "key: the pack language has no text field whose length is what remains of its extent.", "",
+         "A message whose GET, SET and POLL definitions share a class and id has one kind",
+         "here, the first in that order; %s." % (
+             "`%s`'s pack.md lists the others" % cp.format if cp.kinds
+             else "the table after the kinds lists the others" if cp.not_built
+             else "this class has none"), "",
+         "| Kind | Mode | Definition | Class, id |", "|---|---|---|---|"]
+    for k in cp.var_kinds:
+        o.append("| `%s` | %s | %s | %s |" % (k.name, k.mode, k.defname, ident_text(k.ident)))
+    o += ["", "Each key of `model/%s.def` names the wire field it holds and its definition" % cp.module,
+          "(`field <name> of <mode> <definition>`; `<group>[]` for a field of a group item).",
+          "Field types map to transforms as in `%s`'s pack.md (What is mapped): a signed" % ref,
+          "integer is `twos`, an unsigned one or a bit group `uint`, a scale the source states",
+          "a `uscale`/`sscale` with the scale as an exact fraction; the source states no unit."]
+    if any(k.defname == "ESF-MEAS" and k.mode == "GET" for k in cp.var_kinds):
+        o += ["", "ESF-MEAS follows the comment above its definition, not pyubx2's code: the data words",
+              "are a group counted by `numMeas`, and `calibTtag` (U4) is a group of its own that runs",
+              "to the end of the payload, holding one item when `calibTtagValid` is 1. The comment",
+              "says \"if calibTtagValid = 1; last dataField = calibTtag, numMeas = num of dataFields",
+              "excluding calibTtag\". `UBXMessage` reads calibTtag as one more data word, in GET and",
+              "SET mode, and drops its top two bits, so such a frame decodes differently in pyubx2."]
+    scaled = []
+
+    def walk(kind, lines):
+        for l in lines:
+            if l[0] == "field" and (l[3].startswith("uscale:") or l[3].startswith("sscale:")):
+                scaled.append((kind, l[1].split(".", 1)[1], l[3]))
+            elif l[0] == "group":
+                walk(kind, l[3])
+    for k in cp.var_kinds:
+        walk(k.name, k.lines)
+    if scaled:
+        o += ["", "Scaled fields:", "", "| Kind | Key | Transform |", "|---|---|---|"]
+        o += ["| `%s` | `%s.%s` | `%s` |" % (k, cp.module, key, tr) for k, key, tr in scaled]
+    if not cp.kinds and cp.not_built:
+        o += ["", "Definitions with no kind:", "", "| Definition | Mode | Identity | Reason |", "|---|---|---|---|"]
+        o += ["| %s | %s | %s | %s |" % (d, mode, ident_text(ident), why) for mode, d, ident, why in cp.not_built]
+    o += ["", "%d round-trip vectors `rt-*`, written by the generator's serializer from the definitions;" % nvec,
+          "each group holds %d items." % VAR_ITEMS]
+    if has_err:
+        o[-1] += " One vector `err-*`, the first kind's frame without its last"
+        o += ["payload byte, is `malformed-wire`: the payload's `length` extent ends beyond the input",
+              "(engine-spec 0.83, ruling 17)."]
+    o += ["Vectors `derived-*`, where present, were derived by hand from",
+          "the definitions, independently of the generator and of every engine; the generator keeps them.", "",
+          "Do not edit `pack.def`, `PROVENANCE.md`, the module or the vectors by hand: change the",
+          "generator or its inputs and run it again."]
+    return "\n".join(o) + "\n"
+
+
+RETIRED = "; no longer mapped by the pack"
+KEY_LINE = re.compile(r'^key\s+(\S+)\s+(\S+)\s+(\S+)\s+"(.*)"\s*$')
+
+
+def retired_keys(cp, before):
+    """The key lines of `before`, the module as committed, that this run does
+    not declare: they stay declared, so no key of the module is ever removed
+    (AGENTS.md rule 7). Each says it is no longer mapped."""
+    out = []
+    for line in (before or "").splitlines():
+        m = KEY_LINE.match(line)
+        if not m or m.group(1) in cp.keys or m.group(1) in cp.lists:
+            continue
+        name, typ, unit, what = m.groups()
+        if not what.endswith(RETIRED):
+            what += RETIRED
+        out.append('key  %s  %s  %s  "%s"' % (name, typ, unit, what))
+    return out
+
+
+def module_text(cp, sha, tag, before=None):
     o = ["# The %s module: the payload fields of the UBX message class %s." % (cp.module, cp.cname),
          "# Generated by tools/gen/ubx2pack.py; do not edit by hand. A key is",
          "# <definition>_<field>, the field name in lower case with a group's repeat",
@@ -880,6 +1282,7 @@ def module_text(cp, sha, tag):
             o.append('key  %s  %s  -  "UBX frame: %s"' % (name, typ, fname))
         else:
             o.append('key  %s  %s  -  "field %s of %s %s"' % (name, typ, fname, mode, defname))
+    o += retired_keys(cp, before)
     for name, what in cp.lists.items():
         o.append('list  %s  "%s"' % (name, what))
     return "\n".join(o) + "\n"
@@ -965,6 +1368,31 @@ def vector_text(pairs):
     return json.dumps(collections.OrderedDict(pairs), indent=2) + "\n"
 
 
+def truncated_vector(cp):
+    """One frame of the pack cut one byte short of its last field: a kind of
+    fixed length with no group whose selecting bytes (class, id, payload length
+    and any payload byte that selects it) all lie before the cut, so the kind is
+    still selected and a field lies beyond the input. The input must reach every
+    field bit (engine-spec 0.5, bits wire): malformed-wire."""
+    for i, k in enumerate(cp.kinds):
+        if k.group:
+            continue
+        end = (max(l.pos + l.bits for l in k.lines) - PAYLOAD_BIT0 + 7) // 8    # payload bytes the fields reach
+        keep = end - 1
+        if keep < 0 or any(j >= keep for j, _ in k.fixed):
+            continue
+        values = {l.leaf.name: sample(l.leaf, k.mid * 31 + j * 7 + i * 3 + 3) for j, l in enumerate(k.lines) if l.leaf}
+        data = frame(k, payload_of(k, values), False)[:6 + keep].hex()
+        return [("err-%02x%02x-%s-truncated.json" % (k.cls, k.mid, k.name), vector_text([
+            ("name", "%s-%s-truncated-is-malformed" % (cp.format, k.name)), ("from", cp.format),
+            ("to", cp.format), ("input", data), ("expect_error", "malformed-wire"),
+            ("source", "synthetic: the input of vectors/rt-%02x%02x-%s.json, written by tools/gen/ubx2pack.py "
+                       "from sample values, cut after %d payload byte%s" % (k.cls, k.mid, k.name, keep, "" if keep == 1 else "s")),
+            ("reference", "a frame of %s whose payload length states %d bytes and which holds %d: its last field "
+                          "lies beyond the input (engine-spec 0.5, bits wire)" % (k.name, k.size, keep))]))]
+    return []
+
+
 def vector_files(cp):
     files = []
     for i, k in enumerate(cp.kinds):
@@ -982,6 +1410,7 @@ def vector_files(cp):
             files.append(("rt-%02x%02x-%s%s.json" % (k.cls, k.mid, k.name, suffix), vector_text([
                 ("name", "%s-roundtrip-%s%s" % (cp.format, k.name, suffix)), ("from", cp.format), ("to", cp.format),
                 ("input", data), ("expect", data), ("model", model)])))
+    files += truncated_vector(cp)
     by_name = {(k.mode, k.defname): k for k in cp.kinds}
     for n, (name, given, expect) in enumerate(CROSS, 1):
         k = by_name.get(("GET", name))
@@ -1138,6 +1567,15 @@ def check_vectors(pack, vectors, fmt):
     n, seen = 0, set()
     for fn, text in vectors:
         vec = json.loads(text)
+        if "expect_error" in vec:
+            try:
+                decode(pack, bytes.fromhex(vec["input"]))
+            except CodecError as e:
+                if str(e) != vec["expect_error"]:
+                    raise GenError("%s/%s: decode gives %s, vector expects %s" % (fmt, fn, e, vec["expect_error"]))
+                n += 1
+                continue
+            raise GenError("%s/%s: decodes, vector expects %s" % (fmt, fn, vec["expect_error"]))
         try:
             kname, ent = decode(pack, bytes.fromhex(vec["input"]))
             for key, want in vec.get("model", {}).items():
@@ -1303,6 +1741,11 @@ def pack_md(cp, sha, tag, nvec):
     a("")
     a("## What is not mapped")
     a("")
+    if cp.var_kinds:
+        a("The %d definitions of this class whose payload length is not fixed, and that" % len(cp.var_kinds))
+        a("this pack cannot state, are kinds of the sequential pack `%s`:" % cp.var_format)
+        a("%s." % ", ".join("%s %s" % (k.defname, k.mode) for k in cp.var_kinds))
+        a("")
     if cp.not_built:
         a("Definitions with no kind:")
         a("")
@@ -1314,10 +1757,9 @@ def pack_md(cp, sha, tag, nvec):
         var = sum(1 for _, _, _, w in cp.not_built if "repeated" in w or "end of the payload" in w
                   or "payload length gives" in w)
         if var:
-            a("%d of them have a variable part the pack cannot state: a group that does not" % var)
-            a("end the payload or whose items vary, a group repeated to the end of the")
-            a("payload, or text that runs to the end. Stating one needs a group counted by a")
-            a("field that is not last, or a trailing field of the remaining length.")
+            a("%d of them have a variable part that this pack cannot state, and the sequential" % var)
+            a("pack `%s` has no kind for them either; the reason after `in a sequential pack`" % cp.var_format)
+            a("says why (a layout it cannot state, or the class and id of a kind it has).")
             a("")
         same = sum(1 for _, _, _, w in cp.not_built if w.startswith("the same class"))
         if same:
@@ -1335,6 +1777,11 @@ def pack_md(cp, sha, tag, nvec):
     a("`vectors/rt-<class><id>-<kind>.json`: one same-format round trip per kind, the")
     a("frame written by a UBX serializer in the generator from sample values; a kind")
     a("with a counted group has one with two items and one with none (`-no-items`).")
+    if any(n.startswith("err-") for n, _ in truncated_vector(cp)):
+        a("")
+        a("`vectors/err-<class><id>-<kind>-truncated.json`: one frame cut one byte short of")
+        a("its last field, its stated payload length unchanged, is `malformed-wire`: the input")
+        a("must reach every field (engine-spec 0.5, bits wire).")
     if any(k.mode == "GET" and k.defname == name for k in cp.kinds for name, _, _ in CROSS):
         a("")
         a("`vectors/x-*-to-geojson.json`: a frame converted to GeoJSON; the expected text")
@@ -1360,6 +1807,7 @@ def provenance_md(cp, sha, tag, table):
         "| date read | 2026-11-19 |",
         "| what the pack takes | message names and identities; field names, types, scales, bit widths and repeat counts; no description text |",
         "| generator | `tools/gen/ubx2pack.py` |",
+        "| copied | no source file is copied into this tree; the licence text is quoted in `%s` |" % PROV,
         ""]
     return "\n".join(rows)
 
@@ -1462,12 +1910,18 @@ def run(args, out):
     plans, orphans = plan(source)
     plans = [cp for cp in plans if cp.cname != "FOO"]          # the source's test class
     built = [cp for cp in plans if cp.kinds]
+    with_var = [cp for cp in plans if cp.var_kinds]
     core_text = read_text(args.core_def) if args.core_def else out.read("model/core.def")
     track_text = read_text(args.track_def) if args.track_def else out.read("model/track.def")
+    before = {}                                         # each module as committed, read once
+    for cp in plans:
+        if cp.kinds or cp.var_kinds:
+            rel = "model/%s.def" % cp.module
+            before[cp.module] = out.read(rel) if out.exists(rel) else None
     total = 0
     for cp in built:
         pdir = "packs/" + cp.format
-        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag))
+        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag, before[cp.module]))
         out.write(pdir + "/pack.def", pack_text(cp, sha, tag))
         vecs = vector_files(cp)
         keep = {n for n, _ in vecs}
@@ -1484,6 +1938,28 @@ def run(args, out):
         total += check_vectors(pack, [(n, out.read("%s/vectors/%s" % (pdir, n))) for n, _ in vecs], cp.format)
         out.write(pdir + "/pack.md", pack_md(cp, sha, tag, len(vecs)))
         out.write(pdir + "/PROVENANCE.md", provenance_md(cp, sha, tag, table))
+    nvar = 0
+    for cp in with_var:
+        pdir = "packs/" + cp.var_format
+        out.write("model/%s.def" % cp.module, module_text(cp, sha, tag, before[cp.module]))
+        out.write(pdir + "/pack.def", var_pack_text(cp, sha, tag))
+        vecs = var_vector_files(cp)
+        keep = {n for n, _ in vecs}
+        for old in out.listdir(pdir + "/vectors"):     # rt-* and err-*: derived-* vectors are kept
+            if old.startswith(("rt-", "err-")) and old.endswith(".json") and old not in keep:
+                out.remove("%s/vectors/%s" % (pdir, old))
+        for n, t in vecs:
+            out.write("%s/vectors/%s" % (pdir, n), t)
+        model = gtcheck.Model()
+        model.add(core_text, "model/core.def")
+        model.add(track_text, "model/track.def")
+        model.add(out.read("model/%s.def" % cp.module), "model/%s.def" % cp.module)
+        gtcheck.load_pack(out.read(pdir + "/pack.def"), model, pdir + "/pack.def")
+        nrt = sum(1 for n, _ in vecs if n.startswith("rt-"))
+        out.write(pdir + "/pack.md", var_pack_md(cp, sha, tag, nrt, any(n.startswith("err-") for n, _ in vecs)))
+        out.write(pdir + "/PROVENANCE.md", provenance_md(cp, sha, tag, table).replace(
+            "# Provenance: %s" % cp.format, "# Provenance: %s" % cp.var_format))
+        nvar += nrt
     nb = collections.Counter(re.sub(r"`[^`]*`", "`…`", w) for cp in plans for _, _, _, w in cp.not_built)
     return ["tag             %s (commit %s)" % (tag, sha),
             "classes         %d, packs %d%s" % (len(plans), len(built), "".join(
@@ -1495,6 +1971,8 @@ def run(args, out):
             "scaled fields   %d" % sum(len(cp.scaled) for cp in built),
             "core bindings   %d" % sum(len(cp.core) for cp in built),
             "not built       %d %s" % (sum(nb.values()), dict(nb)),
+            "variable        %d packs, %d kinds, %d round trips (sequential)" % (
+                len(with_var), sum(len(cp.var_kinds) for cp in with_var), nvar),
             "vectors         %d checked" % total,
             "self-check      ok"]
 

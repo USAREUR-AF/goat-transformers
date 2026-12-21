@@ -488,6 +488,17 @@ public final class ModelModule {
         // the last checks of a module but duplicate-module.
         List<Derive> derives = new ArrayList<>();
         for (String[] d : deriveLines) derives.add(derive(d, name, keys, uses, loaded, false));
+        // engine-spec 0.62: no derive line names an ext_ key of core (the list itself is the bad-directive above)
+        for (Derive d : derives) {
+            List<String> named = new ArrayList<>(d.args);
+            named.add(0, d.target);
+            for (String k : named) {
+                if (Ext.isExtKey(k)) {
+                    throw new GtException(GtException.Code.EXTENSION_READ, name, null, source + ": derive " + d.target
+                            + " names " + k + ": only extend and extensions touch the entries");
+                }
+            }
+        }
         return new ModelModule(name, version, distribution, sources, keys, derives, lists, uses);
     }
 

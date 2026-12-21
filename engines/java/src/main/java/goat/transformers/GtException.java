@@ -39,7 +39,15 @@ public final class GtException extends RuntimeException {
         // Version 0.29, ruling 3f: a licence file that cannot be read as ruling 1 says, or an unknown profile name.
         BAD_LICENCE,
         // Version 0.92: decode or convert of a carrier that does not hold exactly one message.
-        MESSAGE_COUNT;
+        MESSAGE_COUNT,
+        // Version 0.62: extension entries.
+        EXTENSION_SHADOWS_KEY,
+        EXTENSION_LIMIT,
+        DUPLICATE_EXTENSION,
+        EXTENSION_READ,
+        EXTENSION_WIRE,
+        EXTENSION_TOO_LARGE,
+        EXTENSION_INVALID;
 
         private final String specKind;
 

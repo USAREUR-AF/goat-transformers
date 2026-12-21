@@ -364,6 +364,10 @@ class Pack:
             if t[0] == "inner":
                 refuse("unsupported-feature", "%s: `inner <format>` (a message of another pack inside a field, "
                        "spec 0.34) is not in the device profile" % self.format)
+        for t in rows:      # spec 0.62: entries of `extensions` are not in the device profile
+            if t[0] == "extend":
+                refuse("unsupported-feature", "%s: `extend` (extension entries, spec 0.62) is not in the device "
+                       "profile" % self.format)
         for t in rows:      # spec 0.22: long and terminated fields are not in the device profile
             if ((t[0] == "bit_order" and t[1:] == ["msb-lsb"])
                     or (t[0] in ("field", "also") and len(t) > 3
@@ -373,6 +377,10 @@ class Pack:
         for t in rows:      # spec 0.83: a length given by an earlier count is not in the device profile
             if t[0] == "length" and len(t) > 1 and t[1].startswith("@"):
                 refuse("unsupported-feature", "%s: `length @<name> units <u>` (spec 0.83) is not in the device profile"
+                       % self.format)
+        for t in rows:      # spec 0.60: a minimum length for a length block is not in the device profile
+            if t[0] == "length" and "min" in t[2:]:
+                refuse("unsupported-feature", "%s: `length ... min <m>` (spec 0.60) is not in the device profile"
                        % self.format)
         for t in rows:      # spec 0.46: character-coded identifiers are not in the device profile
             if t[0] == "charset" or (t[0] == "field" and len(t) > 3 and t[3].split(":")[0] in ("code", "codenum")):

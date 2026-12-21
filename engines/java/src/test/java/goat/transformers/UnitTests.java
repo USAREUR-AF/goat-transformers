@@ -34,6 +34,47 @@ final class UnitTests {
         armor();
         uper();
         heldRuns();
+        extensionsOnEncode();
+    }
+
+    /** Engine-spec 0.62, ruling 17 and the checks of Encode: no conversion reaches them, so they are pinned here. */
+    static void extensionsOnEncode() {
+        String core = "module core\nversion 0.4.0\ndistribution public\nsource t\nkey uid string -\nkey lat float deg\n"
+                + "list extensions\nkey ext_key string -\nkey ext_type string -\nkey ext_text string -\nkey ext_int int -\n"
+                + "key ext_float float -\nkey ext_unit string -\nkey ext_source string -\nkey ext_producer string -\n";
+        Engine e = new Engine();
+        e.loadModel(core);
+        e.loadPack("format c\nversion 0.1.0\ndistribution public\nsource t\nwire xml\nroot msg\nfield uid @id string\n"
+                + "field lat @lat float\nextensions detail/ext\n", "t");
+        Entity bad = new Entity();
+        bad.put("ext_key", "k");
+        bad.put("ext_type", "bogus");
+        bad.put("ext_text", "x");
+        bad.put("ext_source", "s");
+        bad.put("ext_producer", "p");
+        Entity en = new Entity();
+        en.put("uid", "u");
+        en.put("lat", "not a number");
+        en.putList("extensions", new java.util.ArrayList<>(java.util.List.of(bad)));
+        throwsCode("0.62 ruling 17: a field's failure before an entry's", GtException.Code.TRANSFORM_ENCODE, () -> e.encode("c", en));
+        en.put("lat", 1.5);
+        throwsCode("0.62 encode: an entry with an unknown type", GtException.Code.EXTENSION_INVALID, () -> e.encode("c", en));
+        bad.put("ext_type", "text");
+        bad.put("ext_int", 3L);
+        throwsCode("0.62 ruling 5: a second value key", GtException.Code.EXTENSION_INVALID, () -> e.encode("c", en));
+        bad.fields().remove("ext_int");
+        bad.put("ext_unit", "");
+        throwsCode("0.62 ruling 9: an empty unit", GtException.Code.EXTENSION_INVALID, () -> e.encode("c", en));
+        bad.put("ext_unit", "m");
+        bad.put("other", "x");
+        throwsCode("0.62 ruling 9: a key other than the eight", GtException.Code.EXTENSION_INVALID, () -> e.encode("c", en));
+        bad.fields().remove("other");
+        eq("0.62 encode: one entry", "<msg id=\"u\" lat=\"1.5\"><detail><ext><entry key=\"k\" type=\"text\" value=\"x\" unit=\"m\" source=\"s\" producer=\"p\"/></ext></detail></msg>",
+                e.encode("c", en));
+        java.util.List<Entity> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 17; i++) many.add(bad);
+        en.putList("extensions", many);
+        throwsCode("0.62 encode: a 17th entry", GtException.Code.EXTENSION_TOO_LARGE, () -> e.encode("c", en));
     }
 
     /** Version 0.27: the two check values of the CRC-32 of ISO/IEC 13818-1. */

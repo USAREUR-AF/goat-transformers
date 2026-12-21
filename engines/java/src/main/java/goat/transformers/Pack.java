@@ -11,7 +11,7 @@ import java.util.Set;
 
 /** A parsed {@code pack.def}. */
 public final class Pack {
-    public enum Wire { XML, GEOJSON, BITS, PROTOBUF, JSON, TEXT, TLV, CBOR }
+    public enum Wire { XML, GEOJSON, BITS, PROTOBUF, JSON, TEXT, TLV, CBOR, CDR }
 
     /** One {@code field} or {@code when} line: a locator on the wire. */
     public abstract static class Line {
@@ -51,6 +51,11 @@ public final class Pack {
         Part part;
         /** {@code unlisted} (engine-spec 0.64): on decode a text without a table entry leaves the line absent. */
         boolean unlisted;
+        /**
+         * engine-spec 0.62: the {@code extend} line this field reads for, or null for a {@code field} line. Its
+         * {@link #key} is then a name no model key can have; decode leaves the value there for {@link Ext#finishDecode}.
+         */
+        Ext.Extend ext;
         /** The value table named by {@code via}, or null. */
         public final String via;
         /** bits: the field's bytes are reversed before the transform reads them and after it writes them. */
@@ -322,6 +327,14 @@ public final class Pack {
         Object info;
         /** engine-spec 0.64: the part groups by locator; set once the scope's lines are checked. */
         Map<String, Part.Group> parts = Collections.emptyMap();
+        /**
+         * engine-spec 0.62: the locator of the scope's {@code extensions} line, or null; the line is not among
+         * {@link #lines}: it stands before {@code lines.get(extIndex)} ({@code extIndex == lines.size()}: after them).
+         */
+        String extLocator;
+        int extIndex = -1;
+        /** The codec's parsed form of {@link #extLocator}. */
+        Object extLoc;
 
         Scope(List<Line> lines, Map<String, String> defaults) {
             this.lines = Collections.unmodifiableList(lines);
@@ -541,6 +554,9 @@ public final class Pack {
         boolean element;
         /** {@code const <locator> part:<sep>:<n> <text>} (engine-spec 0.64): the second argument. */
         String partName;
+        /** engine-spec 0.62: an {@code extend} line (a field line with this set), or an {@code extensions} line. */
+        Ext.Extend extend;
+        boolean extensions;
 
         LineSpec(String key, String locator, String arg, List<String> opts, boolean isConst, int line) {
             this.key = key;
@@ -587,6 +603,11 @@ public final class Pack {
     int bitOrder;
     /** True when the pack has at least one {@code kind} line. */
     public final boolean hasKinds;
+    /** engine-spec 0.62: the {@code extend} lines (fields with {@code ext} set), in file order. */
+    List<Field> extendFields = List.of();
+    boolean hasExtend;
+    /** engine-spec 0.62: the pack has an {@code extensions} line. */
+    boolean hasExtensions;
     /** {@code when} lines before the first {@code kind}. */
     public final List<When> commonWhens;
     /** The kinds in pack order. A pack with no {@code kind} line has one implicit kind with a null name. */
@@ -644,6 +665,14 @@ public final class Pack {
     /** tlv wire: the checksum is {@code crc32} (0.27), else {@code sum16}. */
     boolean tlvCrc32;
     long tlvChecksumTag = -1;
+    /** cdr wire (engine-spec 0.61): the XCDR version, 1 or 2. */
+    int cdrVersion;
+    /** cdr wire: the {@code representation} identifier, as a 16-bit value. */
+    int cdrRepresentation;
+    /** cdr wire: the common lines that are wire lines ({@code field}, {@code group}, {@code const}), in order. */
+    List<Line> cdrCommonWire = Collections.emptyList();
+    /** cdr wire: the number of common lines, the first lines of every kind. */
+    int cdrCommonCount;
     /** The {@code requires =} and {@code case} value lists, in line order: read as their keys' types at load. */
     List<ValueList> valueLists = new ArrayList<>();
     /** cbor wire: {@code tag <n>}, the message is tag n enclosing the item (engine-spec 0.28). */
@@ -738,14 +767,19 @@ public final class Pack {
         }
         Set<Line> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Kind k : kinds) {
-            for (Line l : k.lines) if (seen.add(l)) modelKeys(l, "", out);   // common lines are shared by the kinds
+            for (int i = 0; i < k.lines.size(); i++) {
+                if (i == k.scope.extIndex) out.add(Ext.LIST + "[]");   // engine-spec 0.62: an extensions line at its place
+                Line l = k.lines.get(i);
+                if (seen.add(l)) modelKeys(l, "", out);   // common lines are shared by the kinds
+            }
+            if (k.scope.extIndex == k.lines.size()) out.add(Ext.LIST + "[]");
         }
         return new ArrayList<>(out);
     }
 
     private static void modelKeys(Line l, String prefix, Set<String> out) {
         if (l instanceof Field) {
-            out.add(prefix + ((Field) l).key);
+            out.add(((Field) l).ext != null ? Ext.LIST + "[]" : prefix + ((Field) l).key);   // engine-spec 0.62, Capability
         } else if (l instanceof Group) {
             Group g = (Group) l;
             out.add(prefix + g.list + "[]");
@@ -772,7 +806,8 @@ public final class Pack {
     private static final Set<String> NOT_IN_GROUP = Set.of("format", "version", "distribution", "source", "uses", "wire",
             "word_bytes", "bit_order", "layout", "root", "map", "kind", "requires", "when", "typemap",
             "delimiter", "start", "checksum", "tag", "key", "length", "armor", "encoding", "framing",
-            "charset");   // ruling 16 of 0.46
+            "charset",   // ruling 16 of 0.46
+            "cdr", "representation");   // 0.61: header lines, before the first kind
 
     /** The directives of a pack (ruling 5 of 0.11): any other first word is {@code unknown-directive}. */
     static final Set<String> DIRECTIVES = Set.of("format", "version", "distribution", "source", "uses", "wire", "root",
@@ -785,7 +820,9 @@ public final class Pack {
             "count",    // engine-spec 0.21
             "inner",   // engine-spec 0.34
             "framing",   // engine-spec 0.92
-            "charset");   // engine-spec 0.46
+            "charset",   // engine-spec 0.46
+            "cdr", "representation",   // engine-spec 0.61
+            "extend", "extensions");   // engine-spec 0.62
 
     /** The directives that take exactly one argument (ruling 5e of 0.11). */
     private static final Set<String> ONE_ARGUMENT = Set.of("format", "version", "distribution", "source", "uses", "wire",
@@ -794,13 +831,15 @@ public final class Pack {
             "tag",      // tag: exactly one argument, checked as the line is read (engine-spec 0.28)
             "element",  // element (0.18): its count does not depend on the layout (step 3 of 5b of 0.11)
             "framing",   // engine-spec 0.92, ruling 16
-            "encoding", "alt");   // 0.19, ruling 23: counted at step 3 of 5b, as armor is
+            "encoding", "alt",   // 0.19, ruling 23: counted at step 3 of 5b, as armor is
+            "cdr", "representation");   // 0.61, ruling 10
 
     /** The lines that stand after the {@code wire} line (ruling 5b of 0.11); one before it is {@code missing-wire}. */
     private static final Set<String> AFTER_WIRE = Set.of("root", "field", "when", "const", "group", "end", "word_bytes",
             "bit_order", "layout", "also", "pad", "align", "presence", "if", "opt", "chain", "fx", "length",
             "inner",   // engine-spec 0.34
-            "framing");   // engine-spec 0.92
+            "framing",   // engine-spec 0.92
+            "extend", "extensions");   // ruling 6 of 0.62
 
     /** Every transform of the specification, by the text before its first {@code :}. */
     private static final Set<String> TRANSFORMS = Set.of("string", "float", "int", "iso8601_ms", "iso8601_short", "iso8601_s", "iso8601_si", "bool", "uint", "twos",
@@ -815,11 +854,11 @@ public final class Pack {
             "part");   // engine-spec 0.64
 
     /** Check 3 of ruling 5b: the number of arguments of the directives whose count does not depend on the layout. */
-    private static void lineArity(String kw, List<String> args, String where, String format) {
+    private static void lineArity(String kw, List<String> args, String where, String format, boolean cdrWire) {
         int n = args.size();
         boolean ok;
         switch (kw) {
-            case "field": ok = n >= 3; break;
+            case "field": ok = n >= (cdrWire ? 2 : 3); break;   // 0.61: a cdr field line may omit its transform
             // engine-spec 0.30: `when <len> <values> as …` passes here; its syntax is checked after the file (ruling 16)
             // engine-spec 0.33: and `when <len> <values> at …`, whose form is checked after the module checks (ruling 10)
             case "when": ok = n == 2 || (n >= 3 && (args.get(2).equals("as") || args.get(2).equals("at"))); break;   // ruling 27 of 0.33: the rest after the file
@@ -842,6 +881,8 @@ public final class Pack {
             // 0.13 adds `checksum sum16 <tag>`, the tlv form, beside the one-argument form of 5e; 0.27 `checksum crc32 <tag>`
             case "checksum": ok = n == 1 || (n == 2 && (args.get(0).equals("sum16") || args.get(0).equals("crc32"))); break;
             case "inner": ok = n == 1 || n == 2; break;   // 0.34: a format name, then perhaps `partial` or `run` (0.92)
+            case "extend": ok = n >= 3 && n <= 6; break;   // engine-spec 0.62: <key> <locator> <type> [unit <u>] [<transform>]
+            case "extensions": ok = n == 1; break;
             default: ok = !ONE_ARGUMENT.contains(kw) || n == 1;
         }
         if (!ok) throw bad(format, null, where + ": " + kw + " has the wrong number of arguments (" + n + ")");
@@ -886,6 +927,7 @@ public final class Pack {
             case PROTOBUF: why = loc.equals(".") ? null : Locators.protobufField(loc); break;
             case TLV: return;   // 0.13: a tlv path is checked after the file, and its failures are bad-directive
             case CBOR: why = CborLayout.checkPath(loc, false); break;   // when and const: never `.` (ruling 22 of 0.28)
+            case CDR: return;   // 0.61: a when position and a const type are checked after the file
             case BITS:
                 // a bit length as the locator of a fixed-layout pack stays bad-directive (resolved after the file);
                 // so does a UPER locator outside a UPER pack (ruling 9 of 0.19, checked after the file)
@@ -905,7 +947,7 @@ public final class Pack {
     /** The header lines a pack has once (check 5 of ruling 5b). */
     private static final Set<String> HEADERS = Set.of("format", "version", "wire", "distribution");
 
-    private static final Set<String> WIRES = Set.of("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor");
+    private static final Set<String> WIRES = Set.of("xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr");
 
     /** Check 8 for a {@code group} line of a fixed-layout pack: the form of its locator (ruling 5a of 0.11). */
     private static void lineCheckGroupLocator(Wire wire, String loc, boolean inGroup, String format, String where) {
@@ -997,10 +1039,14 @@ public final class Pack {
 
     /** Check 9: the options this specification has, each once, each with its argument. Returns the absent argument. */
     private static String optionSyntax(List<String> args, String format, String loc, String where) {
+        return optionSyntax(args, 3, format, loc, where);
+    }
+
+    private static String optionSyntax(List<String> args, int from, String format, String loc, String where) {
         String absent = null;
         Set<String> seen = new HashSet<>();
         OutputOptions out = new OutputOptions();   // engine-spec 0.56: their form here, the rest after the file
-        for (int i = 3; i < args.size(); i++) {
+        for (int i = from; i < args.size(); i++) {
             String o = args.get(i);
             if (OutputOptions.isName(o)) {
                 i = out.take(args, i, format, loc, where);
@@ -1035,6 +1081,10 @@ public final class Pack {
      * length the check after the file refuses).
      */
     private static void lineCheckField(List<String> args, Wire wire, boolean inGroup, String format, String where) {
+        if (wire == Wire.CDR) {
+            lineCheckCdrField(args, format, where);
+            return;
+        }
         String loc = args.get(1), tname = args.get(2);
         if (wire == Wire.TLV) {
             // 0.13: on tlv the transform (ruling 8), the path (bad-directive, not a 5a form) and absent (ruling 10)
@@ -1088,8 +1138,70 @@ public final class Pack {
         }
     }
 
+    /**
+     * The field option names (rulings 26 and 32 of 0.61): as the third token of a cdr field line they begin the
+     * options. {@code wrap} is not one: it follows the two numbers of {@code range}, so as the third token it is a
+     * transform name, and an unknown one.
+     */
+    static final Set<String> FIELD_OPTIONS = Set.of("via", "with", "absent", "optional", "swap", "trim", "stop",
+            "range", "null", "implicit",   // engine-spec 0.56
+            "unlisted");   // engine-spec 0.64
+
+    /** The index of the first option token of a cdr field line's arguments: 2 when the transform is omitted. */
+    static int cdrOptionStart(List<String> args) {
+        return args.size() >= 3 && !FIELD_OPTIONS.contains(args.get(2)) ? 3 : 2;
+    }
+
+    /**
+     * Checks 7 and 9 of ruling 5b for a {@code cdr} field line (engine-spec 0.61): a transform name the
+     * specification does not have is {@code unknown-transform}; a known transform and its parameters (ruling 33),
+     * whether it fits the type, the type itself and the options that do not fit the wire are checked after the file
+     * (rulings 4, 13, 23, 29 and 31).
+     */
+    private static void lineCheckCdrField(List<String> args, String format, String where) {
+        String type = args.get(1);
+        int from = cdrOptionStart(args);
+        if (from == 3) {
+            String name = args.get(2);
+            int c = name.indexOf(':');
+            String head = c < 0 ? name : name.substring(0, c);
+            if (!TRANSFORMS.contains(head)) {
+                throw new GtException(GtException.Code.UNKNOWN_TRANSFORM, format, type, where + ": unknown transform \"" + name + "\"");
+            }
+        }
+        optionSyntax(args, from, format, type, where);
+    }
+
+    /**
+     * The line checks of an {@code extend} line (engine-spec 0.62), in the order of ruling 5b of 0.11 after the count:
+     * the transform (the default one when none is named), the locator form, then the key and type words and the unit.
+     * Returns {key, locator, type, unit or null, transform}.
+     */
+    private static String[] lineCheckExtend(List<String> args, Wire wire, boolean seq, boolean inGroup, String format, String where) {
+        int n = args.size();
+        String key = args.get(0), loc = args.get(1), type = args.get(2), unit = null, transform = null, shape = null;
+        int i = 3;
+        if (i < n && args.get(i).equals("unit")) {
+            if (i + 1 >= n) shape = "unit has no argument";
+            else unit = args.get(i + 1);
+            i += 2;
+        }
+        if (i < n) transform = args.get(i++);
+        if (i < n) shape = "extend takes <ext_key> <locator> <text|int|float> [unit <unit>] [<transform>]";
+        String t = transform != null ? transform : type.equals("int") ? "int" : type.equals("float") ? "float" : "string";
+        if (seq) checkTransformName(t, format, loc, where);   // the line is refused after the file
+        else lineCheckField(List.of(key, loc, t), wire, inGroup, format, where);
+        if (!Ext.validKey(key)) {
+            throw badDirective(format, loc, where + ": extend: ext_key \"" + key + "\" is not [a-z][a-z0-9_]* of at most 48 bytes");
+        }
+        if (!Ext.validType(type)) throw badDirective(format, loc, where + ": extend: the type word is text, int or float, got \"" + type + "\"");
+        if (shape != null) throw badDirective(format, loc, where + ": " + shape);
+        if (unit != null && (unit.isEmpty() || Ext.bytes(unit) > Ext.MAX_UNIT)) throw badDirective(format, loc, where + ": extend: the unit is empty or over 32 bytes");
+        return new String[]{key, loc, type, unit, t};
+    }
+
     /** The only lines allowed inside a gate block (engine-spec 0.17, Load errors). */
-    private static final Set<String> IN_GATE = Set.of("field", "const", "default", "if", "end");
+    private static final Set<String> IN_GATE = Set.of("field", "const", "default", "if", "end", "extend");   // extend: ruling 7 of 0.62
 
     /** What {@link #resolve} needs to know about the pack, and what it collects. */
     private static final class Ctx {
@@ -1134,6 +1246,8 @@ public final class Pack {
         String[] delimiterDir = null, startDir = null, checksumDir = null;
         // tlv wire directives (tag, length, key, checksum sum16), checked once the file is read: {kw, args, line, after a kind}
         List<Object[]> tlvDirs = new ArrayList<>();
+        // cdr wire directives (engine-spec 0.61), checked once the file is read: {kw, value, line, after a kind}
+        List<String[]> cdrDirs = new ArrayList<>();
         Distribution distribution = null;
         List<String> sources = new ArrayList<>();
         List<String> uses = new ArrayList<>();
@@ -1166,7 +1280,7 @@ public final class Pack {
         }
         // On wire tlv every transform check runs after the file is read (ruling 8 of 0.13), so the parameters of a
         // text transform are not checked as the file is read there.
-        boolean tlvWire = false;
+        boolean tlvWire = false, cdrWire = false;
         for (String l : lines) {
             if (!l.trim().startsWith("wire")) continue;
             List<String> tok;
@@ -1178,6 +1292,7 @@ public final class Pack {
             if (tok.size() == 2 && tok.get(0).equals("wire")) {
                 // cbor defers its transform checks to after the file as tlv does (ruling 25 of 0.28)
                 tlvWire = tok.get(1).equals("tlv") || tok.get(1).equals("cbor");
+                cdrWire = tok.get(1).equals("cdr");
                 break;
             }
         }
@@ -1205,6 +1320,8 @@ public final class Pack {
         List<CodeSeq.Dir> charsetDirs = new ArrayList<>();   // engine-spec 0.46, checked once the file is read
         boolean messageKindSeen = false;   // ruling 16 of 0.46: an item kind does not count
         int firstElement = 0;   // the line of the first element line, 0 when there is none
+        String[] extendArgs = null;   // engine-spec 0.62: the parts of the extend line being read
+        boolean hasExtend = false, hasExtensions = false;
         for (int i = 0; i < lines.length; i++) {
             int ln = i + 1;
             String where = source + ":" + ln;
@@ -1218,7 +1335,7 @@ public final class Pack {
             if (!DIRECTIVES.contains(kw) || (kw.equals("key") && args.size() != 1)) {
                 throw new GtException(GtException.Code.UNKNOWN_DIRECTIVE, format, null, where + ": unknown directive \"" + kw + "\"");
             }
-            lineArity(kw, args, where, format);
+            lineArity(kw, args, where, format, cdrWire);
             if (AFTER_WIRE.contains(kw)) {
                 if (wire == null) {
                     throw new GtException(GtException.Code.MISSING_WIRE, format, null,
@@ -1245,6 +1362,8 @@ public final class Pack {
             if (kw.equals("field") && seq == null) {
                 lineCheckField(args, wire, !open.isEmpty(), format, where);
             } else if (kw.equals("field")) {
+                // a cdr field line may have 2 arguments (0.61); a sequential layout is not one of cdr's
+                if (args.size() < 3) throw bad(format, null, where + ": field takes at least 3 arguments, got " + args.size());
                 lineCheckSeqField(args, format, where);
             } else if ((kw.equals("when") || kw.equals("const")) && seq == null) {
                 lineCheckLocator(wire, args.get(0), !open.isEmpty(), format, where);
@@ -1252,6 +1371,19 @@ public final class Pack {
                 lineCheckSeqLocator(args.get(0), format, where);
             } else if (kw.equals("group") && seq == null) {
                 lineCheckGroupLocator(wire, args.get(1), !open.isEmpty(), format, where);
+            } else if (kw.equals("extend")) {
+                // ruling 20 of 0.62: a cdr field line has no locator; before the line's words
+                if (wire == Wire.CDR) {
+                    throw badDirective(format, args.get(1), where + ": extend is not a line of the cdr wire, whose field lines have no locator");
+                }
+                extendArgs = lineCheckExtend(args, wire, seq != null, !open.isEmpty(), format, where);
+            } else if (kw.equals("extensions")) {
+                // ruling 12 of 0.62: the wire before the locator form
+                if (wire != Wire.XML && wire != Wire.JSON) {
+                    throw new GtException(GtException.Code.EXTENSION_WIRE, format, args.get(0),
+                            where + ": extensions is for the xml and json wires only");
+                }
+                lineCheckGroupLocator(wire, args.get(0), !open.isEmpty(), format, where);
             }
             try {
             if (AFTER_WIRE.contains(kw)) {
@@ -1308,6 +1440,10 @@ public final class Pack {
                 continue;
             }
             switch (kw) {
+                case "cdr":
+                case "representation":
+                    cdrDirs.add(new String[]{kw, args.get(0), Integer.toString(ln), cur != common ? "after" : null});
+                    break;
                 case "format":
                     arity(kw, args, 1, where, format);
                     if (format != null) throw dup(kw, where, format);
@@ -1374,6 +1510,7 @@ public final class Pack {
                         case "text": wire = Wire.TEXT; break;
                         case "tlv": wire = Wire.TLV; break;
                         case "cbor": wire = Wire.CBOR; break;
+                        case "cdr": wire = Wire.CDR; break;
                         default:
                             throw new GtException(GtException.Code.UNKNOWN_WIRE, format, null, where + ": unknown wire \"" + args.get(0) + "\"");
                     }
@@ -1507,6 +1644,17 @@ public final class Pack {
                     break;
                 }
                 case "field": {
+                    if (wire == Wire.CDR) {
+                        // 0.61: field <key> <type> [<transform>] [options]; the third token may begin the options
+                        String key = args.get(0);
+                        int from = cdrOptionStart(args);
+                        List<String> opts = new ArrayList<>(args.subList(from, args.size()));
+                        body.lines.add(new LineSpec(key, args.get(1), from == 3 ? args.get(2) : null, opts, false, ln));
+                        keyRefs.add(new String[]{key, args.get(1)});
+                        String with = withKey(opts, args.get(1), where, format);
+                        if (with != null) keyRefs.add(new String[]{with, args.get(1)});
+                        break;
+                    }
                     if (args.size() < 3) throw bad(format, null, where + ": field takes at least 3 arguments, got " + args.size());
                     String key = args.get(0);
                     // the parameters of a text transform are checked as the file is read (ruling 2 of 0.10)
@@ -1540,6 +1688,27 @@ public final class Pack {
                     if (open.isEmpty()) throw badDirective(format, null, where + ": end with no open group or if block");
                     open.pop();
                     break;
+                case "extend": {
+                    // engine-spec 0.62: where a field line of the entity may stand, but not in a group or a sequential layout
+                    if (seq != null) throw badDirective(format, null, where + ": extend is not a line of a pack with layout sequential");
+                    for (LineSpec o : open) {
+                        if (!o.gate) throw badDirective(format, null, where + ": extend is not allowed inside a group");
+                    }
+                    String[] x = extendArgs;
+                    LineSpec ls = new LineSpec("extend " + x[0], x[1], x[4], new ArrayList<>(), false, ln);
+                    ls.extend = new Ext.Extend(x[0], x[2], x[3], cur == common ? null : cur.name);
+                    body.lines.add(ls);
+                    hasExtend = true;
+                    break;
+                }
+                case "extensions": {
+                    if (!open.isEmpty()) throw badDirective(format, null, where + ": extensions is not allowed inside a group");
+                    LineSpec ls = new LineSpec(null, args.get(0), null, null, false, ln);
+                    ls.extensions = true;
+                    body.lines.add(ls);
+                    hasExtensions = true;
+                    break;
+                }
                 case "typemap":
                     arity(kw, args, 2, where, format);
                     n2c.putIfAbsent(args.get(0), args.get(1));
@@ -1566,6 +1735,26 @@ public final class Pack {
             LineSpec g = open.peek();
             throw badDirective(format, g.locator, source + ":" + g.line + ": " + (g.gate ? "if " + g.locator : "group " + g.key) + " has no end");
         }
+        // engine-spec 0.62, ruling 19: a second extensions line in one scope (common lines plus one kind), then ruling 2
+        if (hasExtensions) {
+            LineSpec commonExt = null;
+            for (LineSpec s : common.lines) {
+                if (!s.extensions) continue;
+                if (commonExt != null) throw badDirective(format, s.locator, source + ":" + s.line + ": a second extensions line in one scope");
+                commonExt = s;
+            }
+            for (KindSpec ks : kindSpecs) {
+                LineSpec seen = commonExt;
+                for (LineSpec s : ks.lines) {
+                    if (!s.extensions) continue;
+                    if (seen != null) throw badDirective(format, s.locator, source + ":" + s.line + ": a second extensions line in one scope");
+                    seen = s;
+                }
+            }
+        }
+        if (hasExtend && hasExtensions) {
+            throw badDirective(format, null, source + ": a pack has extend lines or an extensions line, not both (ruling 2 of 0.62)");
+        }
         // Checks that need the whole file run here, before missing-distribution (ruling 25 of 0.5).
         if (fixedUperLine != 0) {
             throw badDirective(format, null, source + ":" + fixedUperLine + ": ext, choice and alt are lines of a pack with encoding uper (wire bits, layout sequential)");
@@ -1587,7 +1776,7 @@ public final class Pack {
         boolean hasKinds = seqRoot != null ? seqRoot.hasKinds : !kindSpecs.isEmpty();
         if (!hasKinds) {
             for (LineSpec s : common.lines) {
-                if (s.key == null && !s.isConst && !s.gate && !s.element) {
+                if (s.key == null && !s.isConst && !s.gate && !s.element && !s.extensions) {
                     throw badDirective(format, s.locator, source + ":" + s.line + ": when line in a pack with no kind line");
                 }
             }
@@ -1662,6 +1851,7 @@ public final class Pack {
             }
         }
         int[] tlvSizes = wire == null ? null : tlvDirectives(tlvDirs, wire, checksumDir, format, source);
+        int[] cdrHeader = cdrDirectives(cdrDirs, wire, format, source);
         boolean kindRoots = false;
         for (KindSpec ks : kindSpecs) {
             if (ks.root == null) continue;
@@ -1699,13 +1889,21 @@ public final class Pack {
         List<Line> commonLines = new ArrayList<>();
         List<When> commonWhens = new ArrayList<>();
         List<Kind> kinds = new ArrayList<>();
+        List<Line> cdrCommon = null;
         if (seq != null) {
             ctx.fields.addAll(seq.fields);
             ctx.typed.addAll(seq.typed);
             ctx.bodies.addAll(seq.scopes);
         } else if (wire != null) {
             Set<String> commonLists = new HashSet<>();
+            LineSpec commonExt = null;
+            int commonExtIndex = -1;
             for (LineSpec s : common.lines) {
+                if (s.extensions) {
+                    commonExt = s;
+                    commonExtIndex = commonLines.size();
+                    continue;
+                }
                 Line l = resolve(s, ctx, false);
                 commonLines.add(l);
                 if (l instanceof When && !((When) l).isConst) commonWhens.add((When) l);
@@ -1716,13 +1914,24 @@ public final class Pack {
                 if (wire == Wire.TLV) TlvLayout.checkScope(commonLines, format, source);
                 kinds.add(new Kind(null, new ArrayList<>(), commonLines, new ArrayList<>(), root, common.defaults));
                 kinds.get(0).scope.parts = Part.groups(commonLines, format, source);
+                if (commonExt != null) {
+                    kinds.get(0).scope.extLocator = commonExt.locator;
+                    kinds.get(0).scope.extIndex = commonExtIndex;
+                }
             }
             for (KindSpec ks : kindSpecs) {
                 List<Line> all = new ArrayList<>(commonLines.size() + ks.lines.size());
                 all.addAll(commonLines);
                 List<When> whens = new ArrayList<>();
                 Set<String> lists = null;
+                LineSpec ext = commonExt;
+                int extIndex = commonExtIndex;
                 for (LineSpec s : ks.lines) {
+                    if (s.extensions) {
+                        ext = s;
+                        extIndex = all.size();
+                        continue;
+                    }
                     Line l = resolve(s, ctx, false);
                     all.add(l);
                     if (l instanceof When && !((When) l).isConst) whens.add((When) l);
@@ -1737,9 +1946,14 @@ public final class Pack {
                 defaults.putAll(ks.defaults);
                 Kind kind = new Kind(ks.name, ks.requires, all, whens, ks.root != null ? ks.root : root, defaults);
                 kind.scope.parts = Part.groups(all, format, source);
+                if (ext != null) {
+                    kind.scope.extLocator = ext.locator;
+                    kind.scope.extIndex = extIndex;
+                }
                 kinds.add(kind);
             }
             if (wire == Wire.CBOR) CborLayout.checkPack(kinds, format, source);
+            if (wire == Wire.CDR) cdrCommon = cdrWhens(commonLines, commonWhens, kinds, ctx);
             if (wire == Wire.TEXT) {
                 TextLayout.checkPack(kinds, ctx.bodies, delimiterDir == null ? "," : delimiterDir[0],
                         startDir == null ? null : startDir[0], checksumDir != null && checksumDir[0].equals("nmea"), format, source);
@@ -1778,6 +1992,13 @@ public final class Pack {
                 commonWhens, kinds, ctx.fields, ctx.typed, ctx.bodies, keyRefs, tables, kindRoots, n2c, c2n,
                 seqRoot, seq == null ? 0 : seq.presences);
         pack.armorSixbit = armorSixbit;
+        pack.hasExtend = hasExtend;
+        pack.hasExtensions = hasExtensions;
+        if (hasExtend) {
+            List<Field> ext = new ArrayList<>();
+            for (Field f : ctx.fields) if (f.ext != null) ext.add(f);
+            pack.extendFields = ext;
+        }
         // engine-spec 0.33, ruling 10: the `at` form, then the fixed window; raised after the module checks
         pack.lateAt = lateAt != null ? lateAt : seq == null ? null : seq.atError != null ? seq.atError : seq.windowError;
         pack.bitOrder = "msb".equals(bitOrder) ? BitsLayout.MSB : "msb-lsb".equals(bitOrder) ? BitsLayout.MSB_LSB : BitsLayout.LSB;
@@ -1800,6 +2021,12 @@ public final class Pack {
                 pack.cborTag = Long.parseUnsignedLong(a.get(0));
             }
         }
+        if (wire == Wire.CDR) {
+            pack.cdrVersion = cdrHeader[0];
+            pack.cdrRepresentation = cdrHeader[1];
+            pack.cdrCommonWire = cdrCommon;
+            pack.cdrCommonCount = commonLines.size();
+        }
         if (wire == Wire.TLV) {
             pack.tlvTagSize = tlvSizes[0];
             pack.tlvLengthSize = tlvSizes[1];
@@ -1809,6 +2036,78 @@ public final class Pack {
             pack.tlvCrc32 = ctx.tlvCrc32;
         }
         return pack;
+    }
+
+    /**
+     * Check the {@code cdr} and {@code representation} lines once the file is read (engine-spec 0.61, rulings 10 and
+     * 22): on the cdr wire only, each exactly once, before the first kind, {@code cdr} 1 or 2 and
+     * {@code representation} four lowercase hex digits. Returns {version, identifier}; null on another wire.
+     */
+    private static int[] cdrDirectives(List<String[]> dirs, Wire wire, String format, String source) {
+        if (wire != Wire.CDR) {
+            if (!dirs.isEmpty()) {
+                String[] d = dirs.get(0);
+                throw badDirective(format, null, source + ":" + d[2] + ": " + d[0] + " is for the cdr wire only");
+            }
+            return null;
+        }
+        String version = null, rep = null;
+        for (String[] d : dirs) {
+            String where = source + ":" + d[2] + ": ";
+            boolean isCdr = d[0].equals("cdr");
+            if ((isCdr ? version : rep) != null) throw badDirective(format, null, where + d[0] + " given twice");
+            if (d[3] != null) throw badDirective(format, null, where + d[0] + " after the first kind line");
+            if (isCdr) {
+                if (!d[1].equals("1") && !d[1].equals("2")) throw badDirective(format, null, where + "cdr takes 1 or 2, got \"" + d[1] + "\"");
+                version = d[1];
+            } else {
+                if (!d[1].matches("[0-9a-f]{4}")) {
+                    throw badDirective(format, null, where + "representation takes four lowercase hex digits, got \"" + d[1] + "\"");
+                }
+                rep = d[1];
+            }
+        }
+        if (version == null) throw badDirective(format, null, source + ": wire cdr needs a cdr line");
+        if (rep == null) throw badDirective(format, null, source + ": wire cdr needs a representation line");
+        return new int[]{Integer.parseInt(version), Integer.parseInt(rep, 16)};
+    }
+
+    /** True for a line that stands on the cdr wire: a field, a group or a const. */
+    static boolean isCdrWireLine(Line l) {
+        return l instanceof Field || l instanceof Group || (l instanceof When && ((When) l).isConst);
+    }
+
+    /**
+     * The {@code when <n>} lines of a cdr pack (rulings 3 and 24 of 0.61): {@code <n>} names the n-th wire line of
+     * the common scope, which is a field of neither a string nor a float type, or a const; each value fits the
+     * line's size. Sets each when's {@code loc} to the 0-based position. Returns the common wire lines.
+     */
+    private static List<Line> cdrWhens(List<Line> commonLines, List<When> commonWhens, List<Kind> kinds, Ctx ctx) {
+        List<Line> wireLines = new ArrayList<>();
+        for (Line l : commonLines) if (isCdrWireLine(l)) wireLines.add(l);
+        List<When> all = new ArrayList<>(commonWhens);
+        for (Kind k : kinds) all.addAll(k.whens);
+        all.sort((a, b) -> Integer.compare(a.line, b.line));
+        for (When w : all) {
+            String where = ctx.source + ":" + w.line;
+            Long n = Transform.parseUnsigned(w.locator, 31);
+            if (n == null || n < 1 || n > wireLines.size()) {
+                throw badDirective(ctx.format, w.locator, where + ": when " + w.locator + " names no wire line of the common scope (1 to "
+                        + wireLines.size() + ")");
+            }
+            Line target = wireLines.get((int) (long) n - 1);
+            if (target instanceof Group) throw badDirective(ctx.format, w.locator, where + ": when " + w.locator + " names a group");
+            CdrType t = (CdrType) target.loc;
+            if (!t.isWhenTarget()) throw badDirective(ctx.format, w.locator, where + ": when " + w.locator + " names a " + t.name + " line");
+            long[] r = w.ranges != null ? w.ranges : new long[]{w.number, w.number};
+            for (long v : r) {
+                if (Long.compareUnsigned(v, t.mask()) > 0) {
+                    throw badDirective(ctx.format, w.locator, where + ": when value " + v + " does not fit " + t.name);
+                }
+            }
+            w.loc = (int) (long) n - 1;
+        }
+        return wireLines;
     }
 
     /**
@@ -1909,7 +2208,7 @@ public final class Pack {
      * {@code bad-directive} (ruling 21 of 0.7; {@code field} lines only, ruling 15 of 0.8).
      */
     private static void notThroughAGroup(List<Line> lines, Ctx ctx) {
-        if (ctx.wire == Wire.BITS || ctx.wire == Wire.TEXT) return;
+        if (ctx.wire == Wire.BITS || ctx.wire == Wire.TEXT || ctx.wire == Wire.CDR) return;
         Map<String, Group> paths = null;
         for (Line g : lines) {
             if (!(g instanceof Group)) continue;
@@ -2020,7 +2319,19 @@ public final class Pack {
         String why;
         TextLayout.Loc textLoc = null;
         if (ctx.wire == Wire.TLV) throw badDirective(format, s.locator, where + ": group is not allowed on the tlv wire");
-        if (ctx.wire == Wire.TEXT) {
+        if (ctx.wire == Wire.CDR) {
+            // 0.61: group <list> <seq | array:<n>>, n from 1 (ruling 14)
+            if (!s.opts.isEmpty()) throw badDirective(format, s.locator, where + ": a cdr group is group <list> <seq | array:<n>>");
+            if (!s.locator.equals("seq")) {
+                Long n = s.locator.startsWith("array:") ? Transform.parseUnsigned(s.locator.substring(6), 31) : null;
+                if (n == null) throw badDirective(format, s.locator, where + ": a cdr group is group <list> <seq | array:<n>>");
+                if (n < 1) throw badDirective(format, s.locator, where + ": array:0 is not allowed");
+                countFixed = n;
+            }
+            boolean wireLine = false;
+            for (LineSpec b : s.body.lines) if (b.body != null || b.key != null || b.isConst) wireLine = true;
+            if (!wireLine) throw badDirective(format, s.locator, where + ": group " + s.key + " has no wire line in its body");
+        } else if (ctx.wire == Wire.TEXT) {
             if (inGroup) throw badDirective(format, s.locator, where + ": a group inside a group is not allowed on the text wire");
             if (s.opts.size() != 2 || !s.opts.get(0).equals("item")) {
                 throw badDirective(format, s.locator, where + ": a text group is group <list> <i> item <n>");
@@ -2134,6 +2445,12 @@ public final class Pack {
      * locator. {@code inGroup}: the line is in a group body, so its locator is relative to one item.
      */
     private static Line resolve(LineSpec s, Ctx ctx, boolean inGroup) {
+        Line l = resolveLine(s, ctx, inGroup);
+        if (s.extend != null) ((Field) l).ext = s.extend;
+        return l;
+    }
+
+    private static Line resolveLine(LineSpec s, Ctx ctx, boolean inGroup) {
         Wire wire = ctx.wire;
         String format = ctx.format;
         Map<String, List<String[]>> tables = ctx.tables;
@@ -2143,7 +2460,8 @@ public final class Pack {
         if (s.body != null) return resolveGroup(s, ctx, inGroup);
         // `.` is the item itself as a scalar: a field of a group body on json, geojson and protobuf.
         boolean dot = s.locator.equals(".") && wire != Wire.XML && wire != Wire.BITS && wire != Wire.TEXT && wire != Wire.TLV
-                && wire != Wire.CBOR;   // cbor: `.` is a line check (ruling 22 of 0.28)
+                && wire != Wire.CBOR   // cbor: `.` is a line check (ruling 22 of 0.28)
+                && wire != Wire.CDR;
         if (dot && (!inGroup || s.key == null)) {
             throw badDirective(format, s.locator, where + ": the locator . is for a field inside a group");
         }
@@ -2203,7 +2521,7 @@ public final class Pack {
                     throw badDirective(format, s.locator, where + ": unknown field option \"" + o + "\"");
             }
         }
-        boolean isPart = Part.isName(s.arg);
+        boolean isPart = s.arg != null && Part.isName(s.arg);   // a cdr field line may omit its transform (0.61)
         if (unlisted && (!isPart || via == null)) {
             throw badDirective(format, s.locator, where + ": unlisted is for a part line with via");
         }
@@ -2218,6 +2536,15 @@ public final class Pack {
         }
         if (wire != Wire.BITS && (swap || trim || stop != null || (optional && wire != Wire.TEXT))) {
             throw badDirective(format, s.locator, where + ": " + (swap ? "swap" : trim ? "trim" : stop != null ? "stop" : "optional") + " is for the bits wire only");
+        }
+        if (wire == Wire.CDR) {
+            Field f = cdrField(s, via, ctx, where);
+            if (absent != null) throw badDirective(format, s.locator, where + ": absent is not an option on the cdr wire (ruling 13 of 0.61)");
+            checkOutputOptions(out, f, wire, false, inGroup, format, where);   // 0.56's options: none fits cdr
+            f.with = with;
+            ctx.fields.add(f);
+            ctx.typed.add(f);
+            return f;
         }
         if (wire != Wire.TEXT && TextTransform.isTextOnlyName(s.arg)) {
             throw badDirective(format, s.locator, where + ": transform \"" + s.arg + "\" is valid on the text wire only");
@@ -2445,6 +2772,9 @@ public final class Pack {
         if (out.min != null && wire == Wire.CBOR) {
             throw badDirective(format, f.locator, where + ": range is not an option on the cbor wire (its field options are via and with)");
         }
+        if (out.min != null && wire == Wire.CDR) {
+            throw badDirective(format, f.locator, where + ": range is not an option on the cdr wire (its field options are via and with, ruling 13 of 0.61)");
+        }
         if (out.nul) {
             if (wire != Wire.JSON && wire != Wire.GEOJSON) {
                 throw badDirective(format, f.locator, where + ": null is an option of the json and geojson wires only");
@@ -2463,6 +2793,36 @@ public final class Pack {
         }
     }
 
+    /**
+     * The typed form of a cdr field line (engine-spec 0.61, Types; rulings 4, 23 and 29): a known type, and its
+     * default transform (omitted, or named without parameters), or {@code uscale}/{@code sscale} on an integer type.
+     */
+    private static Field cdrField(LineSpec s, String via, Ctx ctx, String where) {
+        String format = ctx.format;
+        CdrType t = CdrType.byName(s.locator);
+        if (t == null) throw badDirective(format, s.locator, where + ": unknown cdr type \"" + s.locator + "\"");
+        String name = s.arg == null ? t.defaultTransform() : s.arg;
+        String head = BitsTransform.headOf(name);
+        Field f;
+        if (head.equals("uscale") || head.equals("sscale")) {
+            if (!t.takesScale()) throw badDirective(format, s.locator, where + ": " + head + " is not valid on type " + t.name);
+            BitsTransform bt = BitsTransform.parse(name, format, where);   // its parameters: after the file (ruling 33)
+            if (bt.hasPlaces()) {
+                throw badDirective(format, s.locator, where + ": " + head + " takes no <places> argument on the cdr wire (ruling 31 of 0.61)");
+            }
+            f = new Field(s.key, s.locator, null, bt, null, via, false, false, false, s.line);
+        } else if (name.equals(t.defaultTransform())) {
+            f = new Field(s.key, s.locator, Transform.byName(name), null, null, via, false, false, false, s.line);
+        } else if (!TRANSFORMS.contains(head)) {
+            throw new GtException(GtException.Code.UNKNOWN_TRANSFORM, format, s.locator, where + ": unknown transform \"" + name + "\"");
+        } else {
+            throw badDirective(format, s.locator, where + ": transform \"" + name + "\" is not valid on cdr type " + t.name
+                    + " (its default is " + t.defaultTransform() + ")");
+        }
+        f.loc = t;
+        return f;
+    }
+
     /** The {@code absent} values of a field, read as its wire's raw value (Version 0.9, The raw value). */
     static Sentinels sentinels(Field f, String arg, Wire wire, String format, String where) {
         switch (wire) {
@@ -2476,6 +2836,8 @@ public final class Pack {
             case TEXT:
                 // `absent` on the text wire is bad-directive (ruling 16 of 0.10)
                 throw badDirective(format, f.locator, where + ": absent is not valid on the text wire (ruling 16 of 0.10)");
+            case CDR:
+                throw badDirective(format, f.locator, where + ": absent is not an option on the cdr wire (ruling 13 of 0.61)");
             case TLV:
                 // `absent` on the tlv wire is bad-directive (ruling 10 of 0.13)
                 throw badDirective(format, f.locator, where + ": absent is not valid on the tlv wire (ruling 10 of 0.13)");
@@ -2511,6 +2873,26 @@ public final class Pack {
         Wire wire = ctx.wire;
         String format = ctx.format;
         String v = s.arg;
+        if (wire == Wire.CDR) {
+            if (s.isConst) {
+                // 0.61 rulings 12, 27 and 29: const <type> <value>, an integer type or bool, a value that fits it
+                CdrType t = CdrType.byName(s.locator);
+                if (t == null) throw badDirective(format, s.locator, where + ": unknown cdr type \"" + s.locator + "\"");
+                if (!t.isConstType()) throw badDirective(format, s.locator, where + ": const takes an integer type or bool, not " + t.name);
+                Long n = Transform.parseUnsigned(v, 64);
+                if (n == null || Long.compareUnsigned(n, t.cls == CdrType.Cls.BOOL ? 1 : t.mask()) > 0) {
+                    throw badDirective(format, s.locator, where + ": const value \"" + v + "\" does not fit " + t.name);
+                }
+                When w = new When(s.locator, v, false, v, false, n, true, s.line);
+                w.loc = t;
+                return w;
+            }
+            // when <n> <value>: the position and the value's size are checked once the common lines are known
+            if (!Transform.UNSIGNED.matcher(s.locator).matches()) {
+                throw badDirective(format, s.locator, where + ": a cdr when is when <n> <value>, n a position from 1");
+            }
+            return numericWhen(s, v, 64, format, where);
+        }
         if (s.isConst && v.equals("present")) {
             throw badDirective(format, s.locator, where + ": const takes a value; write =present for the text");
         }

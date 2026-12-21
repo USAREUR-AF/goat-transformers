@@ -1,0 +1,11 @@
+{
+  "name": "ubx-nav-var-roundtrip-nav_midcount",
+  "from": "ubx-nav-var",
+  "to": "ubx-nav-var",
+  "input": "b56201540500023e131744",
+  "expect": "b56201540500023e131744",
+  "model": {
+    "@kind": "nav_midcount",
+    "ubxnav.nav_midcount_sv.#": "2"
+  }
+}

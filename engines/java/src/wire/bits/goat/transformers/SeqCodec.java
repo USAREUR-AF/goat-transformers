@@ -617,6 +617,7 @@ final class SeqCodec extends BitsWire<byte[]> {
                             break;
                         }
                         long units = r.take(n.len);
+                        belowMin(units, n);
                         bits = extent(units, n, r.limit() - r.pos);
                     }
                     long outer = r.soft;
@@ -756,6 +757,12 @@ final class SeqCodec extends BitsWire<byte[]> {
             throw malformed("the " + (lim - start) / 8 + " bytes of the inner line of " + n.name + " go on after the end of its message");
         }
         Entity got = layer.entity;
+        // ruling 18 of 0.62: the inner pack's extend entries are made when the inner decode finishes, as a decode of
+        // the inner pack alone makes them, and join the outer entity as its extensions
+        if (layer.stopped == null && inner.pack.hasExtend) {
+            Pack.Kind ik = inner.pack.hasKinds ? inner.pack.kind(got.kindName()) : inner.pack.kinds.get(0);
+            if (ik != null) Ext.finishDecode(inner.pack, ik, got);
+        }
         r.fails.addInner(layer.fails, got, e);
         r.fails.joined = e;
         for (Map.Entry<String, Object> kv : got.fields().entrySet()) {
@@ -768,7 +775,7 @@ final class SeqCodec extends BitsWire<byte[]> {
             if (e.list(l.getKey()) != null) continue;   // the outer list read first is kept whole
             e.putList(l.getKey(), l.getValue());
             r.innerLists.add(l.getKey());
-            kept += deepCount(l.getValue());
+            if (!l.getKey().equals(Ext.LIST)) kept += deepCount(l.getValue());   // entries are not list items (0.62)
         }
         // the entity holds the inner items kept and no other (7g of 0.11)
         if (before >= 0) setItemsLeft(Math.max(0, before - kept));
@@ -887,6 +894,19 @@ final class SeqCodec extends BitsWire<byte[]> {
         int[] c = new int[codes.size()];
         for (int i = 0; i < c.length; i++) c[i] = codes.get(i);
         return f.bits.decodeExact(c);
+    }
+
+    /**
+     * Engine-spec 0.60: the extent the field states, its value less {@code plus} in the block's units, compared with
+     * {@code min} before any line of the block is read and whatever the input holds after it (ruling 2).
+     */
+    private void belowMin(long units, Seq.Node n) {
+        if (n.min == null) return;
+        BigInteger stated = new BigInteger(Long.toUnsignedString(units)).subtract(BigInteger.valueOf(n.plus));
+        if (stated.compareTo(n.min) < 0) {
+            throw malformed("a length of " + Long.toUnsignedString(units) + (n.plus == 0 ? "" : " less " + n.plus) + " states an extent of "
+                    + stated + (n.inBits ? " bits" : " bytes") + ", below its min " + n.min);
+        }
     }
 
     /** The bits of the block a length field of value {@code units} counts; malformed when it is not within {@code left} bits. */
@@ -1750,6 +1770,11 @@ final class SeqCodec extends BitsWire<byte[]> {
                         CountSlot c = w.slotOf.get(n.countRef);
                         if (c != null) c.value = BigInteger.valueOf(size / n.unit).add(BigInteger.valueOf(n.countRef.plus));
                         break;
+                    }
+                    // engine-spec 0.60: a block shorter than min units, after its padding to a whole byte (ruling 5),
+                    // is transform-encode, checked before the length field is filled in
+                    if (n.min != null && BigInteger.valueOf(units).compareTo(n.min) < 0) {
+                        throw encodeError("the block of the length is " + units + (n.inBits ? " bits" : " bytes") + ", below its min " + n.min);
                     }
                     long value = units + n.plus;
                     if (value < 0 || (n.len < 63 && value > BitsTransform.mask(n.len))) {

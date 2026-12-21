@@ -1,0 +1,9 @@
+{
+  "name": "first-failure-in-wire-order-invalid",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"a\" type=\"int\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"c\" type=\"bool\" value=\"1\" source=\"s/1\" producer=\"p@1\"/><entry key=\"b\" type=\"int\" value=\"1\" unit=\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\" source=\"s/1\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62, The entries of one decode: among the entries the first failure in order is the error; item 2 is invalid, item 3 too large"
+}

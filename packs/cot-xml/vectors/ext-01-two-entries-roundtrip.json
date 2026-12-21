@@ -1,0 +1,23 @@
+{
+  "name": "ext-01-two-entries-roundtrip",
+  "from": "cot-xml",
+  "to": "cot-xml",
+  "input": "<event version=\"2.0\" uid=\"J-01334\" type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00Z\" start=\"2021-02-27T20:00:00Z\" how=\"m-g\"><point lat=\"30.0090027\" lon=\"-85.9578182\" hae=\"-42.6\" ce=\"45.3\" le=\"99.5\"/><detail><contact callsign=\"GATOR\"/><uid Droid=\"Gator 1\"/><goat_extensions><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"operator_lon\" type=\"float\" value=\"-85.5\" unit=\"deg\" source=\"remote-id/system/0:48:32\" producer=\"remote-id@1.0.0\"/></goat_extensions></detail></event>",
+  "expect": "<event version=\"2.0\" uid=\"J-01334\" type=\"a-f-G-U-C\" time=\"2021-02-27T20:00:00Z\" start=\"2021-02-27T20:00:00Z\" how=\"m-g\"><point lat=\"30.0090027\" lon=\"-85.9578182\" hae=\"-42.6\" ce=\"45.3\" le=\"99.5\"/><detail><contact callsign=\"GATOR\"/><uid Droid=\"Gator 1\"/><goat_extensions><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"operator_lon\" type=\"float\" value=\"-85.5\" unit=\"deg\" source=\"remote-id/system/0:48:32\" producer=\"remote-id@1.0.0\"/></goat_extensions></detail></event>",
+  "model": {
+    "callsign": "GATOR",
+    "display_name": "Gator 1",
+    "extensions.#": "2",
+    "extensions[0].ext_key": "operator_lat",
+    "extensions[0].ext_type": "float",
+    "extensions[0].ext_float": "30.25",
+    "extensions[0].ext_unit": "deg",
+    "extensions[0].ext_source": "remote-id/system/0:16:32",
+    "extensions[0].ext_producer": "remote-id@1.0.0",
+    "extensions[1].ext_key": "operator_lon",
+    "extensions[1].ext_float": "-85.5",
+    "extensions[1].ext_source": "remote-id/system/0:48:32"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions` on xml: each `entry` child of detail/goat_extensions is one entry, source and producer unchanged; Encode writes them in order at the line's position, the last child of detail after uid (0.7, Encode; ruling 4 of 0.62: detail is shared); the rest of the event as in 05-full-event-roundtrip"
+}

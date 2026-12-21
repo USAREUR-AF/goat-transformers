@@ -106,7 +106,7 @@ cd engines/go && go build -o goat-xf ./cmd/goat-xf
 
 | Subcommand | Does |
 |---|---|
-| `convert --from F --to F [--set KEY=VALUE]...` | reads standard input to its end, converts it, writes the result with nothing added (lower-case hex text for the `bits`, `protobuf` and `tlv` wires) |
+| `convert --from F --to F [--set KEY=VALUE]...` | reads standard input to its end, converts it, writes the result with nothing added (lower-case hex text for the `bits`, `protobuf`, `tlv`, `cbor` and `cdr` wires) |
 | `list-formats` | one line per loaded pack, in byte order of format: format, version, wire, separated by tabs |
 | `capability --from F --to F` | the capability report of the pair (spec 0.11, ruling 6) as one line: from, to, grade, carried, dropped |
 | `matrix` | the header `from to grade carried dropped`, then that line for every ordered pair of loaded formats |
@@ -136,7 +136,7 @@ no option of its own (`--x-...`). From the repository root, with the input of
 $ engines/go/goat-xf convert --from cot-xml --to geojson --packs packs --packs-only cot-xml,geojson < in.xml
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-85.9578182,30.0090027,-42.6]},"properties":{"type":"a-f-G-U-C","time_ms":1614456000000,"how":"m-g","ce":45.3,"le":99.5,"callsign":"GATOR"},"id":"J-01334"}
 $ engines/go/goat-xf list-formats --packs packs --packs-only cot-xml,geojson
-cot-xml	0.7.0	xml
+cot-xml	0.8.0	xml
 geojson	0.1.0	geojson
 ```
 
@@ -232,11 +232,11 @@ under Node 22 `node:wasi` with the repository root preopened, gave the same
 
 The engine can be built with the codecs of only some wires
 (`spec/engine-spec.md`, Version 0.24). The switch is a Go build tag. A build
-with no tag has all eight wires. A build with the tag `goat_wires` has only
+with no tag has all nine wires. A build with the tag `goat_wires` has only
 the wires named by a tag `goat_wire_<wire>`, from `goat_wire_xml`,
 `goat_wire_geojson`, `goat_wire_json`, `goat_wire_bits`,
-`goat_wire_protobuf`, `goat_wire_text`, `goat_wire_tlv` and `goat_wire_cbor`
-(0.28 ruling 38):
+`goat_wire_protobuf`, `goat_wire_text`, `goat_wire_tlv`, `goat_wire_cbor`
+(0.28 ruling 38) and `goat_wire_cdr` (0.61 ruling 30):
 
 ```
 go build -tags goat_wires,goat_wire_xml,goat_wire_json,goat_wire_geojson -o goat-xf ./cmd/goat-xf
@@ -272,12 +272,14 @@ It builds the engine with `xml`, `json` and `geojson` only and runs
 `TestReducedBuild` in that build (`reduced_test.go`, built only with the tag
 `goat_wires`): it loads every pack on those three wires, runs every
 conversion vector whose `from` and `to` are among them, and checks that every
-pack on `bits`, `protobuf`, `text`, `tlv` and `cbor` is `unknown-wire` at its `wire`
-line with the wire named. Then it builds `goat-xf` with all eight wires and
-with the three, loads one pack of each missing wire with the reduced tool
-(each must exit 1 with `unknown-wire` naming the wire), checks with
-`go tool nm` that the reduced tool holds no decoder or encoder of those five
-wires, and prints both sizes. It exits non-zero on any failure.
+pack on `bits`, `protobuf`, `text`, `tlv`, `cbor` and `cdr` is `unknown-wire`
+at its `wire` line with the wire named. Then it builds `goat-xf` with all nine
+wires and with the three, loads one pack of each missing wire with the reduced
+tool (`packs/conformance-<wire>` when that pack is on the wire, so
+`conformance-cdr` for `cdr`; else the first pack on it), each of which must
+exit 1 with `unknown-wire` naming the wire, checks with `go tool nm` that the
+reduced tool holds no decoder or encoder of those six wires, and prints both
+sizes. It exits non-zero on any failure.
 
 Measured with Go 1.26.8 on Linux x86_64:
 
@@ -285,7 +287,7 @@ Measured with Go 1.26.8 on Linux x86_64:
 |---|---|
 | packs loaded in the reduced build | 1750 |
 | conversion vectors on `xml`, `json` and `geojson` | 8516 run, 8515 passed, 1 failed (`conformance-held-src/reqlist-requires-met-by-an-empty-list`, open) |
-| packs refused with `unknown-wire` | `bits` 2317, `protobuf` 876, `text` 87, `tlv` 11, `cbor` 7 |
+| packs refused with `unknown-wire` | `bits` 2317, `protobuf` 876, `text` 87, `tlv` 11, `cbor` 7, `cdr` 3 |
 | `goat-xf`, all eight wires | 5404032 bytes |
 | `goat-xf`, `xml`, `json` and `geojson` | 4785521 bytes (618511 bytes less) |
 
@@ -297,7 +299,7 @@ From the repository root:
 sh engines/go/single-wire-check.sh
 ```
 
-For each of the eight wires it runs `go vet` and builds with that wire alone and
+For each of the nine wires it runs `go vet` and builds with that wire alone and
 with every wire but it, then runs `TestReducedBuild` with the wire alone. It
 exits non-zero at the first failure, and also when no conversion vector ran on a
 wire. `GOAT_WIRES="xml cbor"` checks only the wires it names.

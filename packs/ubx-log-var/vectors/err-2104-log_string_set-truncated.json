@@ -1,0 +1,9 @@
+{
+  "name": "ubx-log-var-log_string_set-truncated-is-malformed",
+  "from": "ubx-log-var",
+  "to": "ubx-log-var",
+  "input": "b56221040200ae",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-2104-log_string_set.json, written by tools/gen/ubx2pack.py from sample values, without its last byte",
+  "reference": "a frame of log_string_set whose payload length states 2 bytes and which holds 1: the length extent ends beyond the input (engine-spec 0.83, ruling 17)"
+}

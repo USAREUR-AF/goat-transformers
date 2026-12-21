@@ -287,9 +287,10 @@ def cmd_formats(_args, root):
 # plan
 # --------------------------------------------------------------------------
 
-# How each engine builds with only some wires (spec 0.24; each engine's README).
+# How each engine builds with only some wires (spec 0.24, with `cbor` of 0.28
+# and `cdr` of 0.61 ruling 30; each engine's README).
 # {wires} is the comma-separated set; Go names each wire as a tag.
-WIRES = ["xml", "geojson", "json", "bits", "protobuf", "text", "tlv"]
+WIRES = ["xml", "geojson", "json", "bits", "protobuf", "text", "tlv", "cbor", "cdr"]
 WIRE_SWITCH = {
     "rust": "cargo build --release --no-default-features --features {wires}",
     "go": "go build -tags goat_wires,{go_tags} ./cmd/goat-xf",

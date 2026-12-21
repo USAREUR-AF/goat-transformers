@@ -7801,3 +7801,686 @@ mapped keys, right after the `key-type-mismatch` check of the same line.
 
 Stated, not yet pinned by a vector: a submessage holding only fields that
 `implicit` leaves out, without a `when … present`.
+
+# Version 0.60: a minimum length for a `length` block
+
+Status: Written. A `length` block of a sequential layout (Version 0.8) may state
+the least extent it accepts. A message that states a shorter extent is refused
+on decode. Without it, 0.8 reads the lines that start at or after the end of
+the extent as absent (its ruling 7) and encode writes every line, so a
+same-format conversion of a short message returns a longer one. No model
+change.
+
+```
+length <len> [bytes|bits] [plus <n>] min <m>
+  …
+end
+```
+
+## Decode
+
+The length field is read as in 0.8. The extent it states, its value less `n`
+in the block's units, is compared with `m` before any line of the block is
+read: an extent below `m` is `malformed-wire`. An extent of `m` or more is read
+as 0.8 states.
+
+## Encode
+
+The block is written as in 0.8. A written block shorter than `m` units is
+`transform-encode`, checked before the length field is filled in.
+
+## Example
+
+A u-blox UBX message of variable length has fixed fields, then a list that
+runs to the end of the payload: MGA-DBD has 12 bytes of fixed fields before
+its data. A pack selects its kind by class and id and reads the payload in a
+`length 16 bytes` block. Without `min`, the empty payload of the MGA-DBD poll
+request (`b56213800000`) and a payload of 8 bytes decode with the fixed fields
+that start at or past the end absent, and encode writes all 12 bytes. With
+
+```
+length  16  bytes  min  12
+```
+
+both frames are `malformed-wire`, and a 12-byte payload with an empty list
+decodes and encodes back to the same 12 bytes.
+
+## Load errors
+
+`bad-directive`: `min` with no `<m>`; an `<m>` that is not an unsigned decimal
+integer (0.11 ruling 2); an `<m>` above the largest extent the field can state,
+`2^len − 1 − n`; `min` with `whole`. `min` on a `length @<name>` line is
+already `bad-directive` (0.83 Load errors).
+
+## Rulings for 0.60
+
+1. **Amends 0.8 ruling 8:** the words after `length <len>` are, in any order
+   and each at most once, `bytes` or `bits`, `plus <n>`, `whole` and `min <m>`.
+   A second `min` is `bad-directive`.
+2. **The extent compared is the one the field states**, whatever the input
+   holds after it. An extent of at least `m` that runs past the end of the
+   input or of the enclosing extent is as 0.8 states.
+3. **A nested `length` at the end of its enclosing extent** reads as absent
+   (0.8 ruling 21): its field is not read and `min` is not checked.
+4. **`min` and kind selection.** `min` takes no part in selection: a kind is
+   selected by its `when` lines as before, and a short extent in a selected
+   kind is `malformed-wire`, not `no-kind`.
+5. **On encode, a block counted in bytes** is compared with `m` after its
+   padding to a whole byte (0.8).
+6. **`inner`** (0.34, 0.92): `min` is checked on the stated extent before the
+   inner pack reads the block.
+
+## Vectors
+
+- `conformance-seq-length-min`: a kind with `length 16 bytes min 12` around
+  12 bytes of fields and a `rest` group; payloads of 0, 4, 8 and 11 bytes are
+  `malformed-wire` with the kind selected (ruling 4), a stated extent below
+  `m` with more input after it is `malformed-wire` (ruling 2), 12 bytes with
+  no items and with one and three items round-trip, and a block shorter than
+  `m` on encode to `conformance-seq-length-min-enc` is `transform-encode`;
+- `conformance-seq-length-min-units`: `min` with `plus 1`, a block counted in
+  `bits`, and a block in bytes whose 12 bits reach `min 2` after padding
+  (ruling 5);
+- `ubx-mga-var`: the empty payload of the MGA-DBD poll request and an 8-byte
+  payload are `malformed-wire`; 12 bytes with no data round-trip;
+- load vectors 9600 to 9617: the words in any order (ruling 1), `min 0`, the
+  largest `m`, with and without `plus`, and each `bad-directive` above.
+
+Stated, not yet pinned by a vector: a nested `length` at the end of its
+enclosing extent (ruling 3); `min` with `inner` (ruling 6); on encode, a block
+with `plus` compared in its own units, not by the value of its field.
+
+---
+
+# Version 0.61: the `cdr` wire
+
+Status: Draft. A `cdr` format is one value of a final IDL struct in the OMG
+CDR encoding, as a DDS writer sends it in the data of an RTPS message: a
+4-byte encapsulation header, then the members in declaration order, each
+aligned. XCDR version 1 (DDS-XTypes clause 7.4.1.1) and version 2
+(clause 7.4.3.4) are both stated. Input and output are hex text. Mutable and
+appendable types, optional members, unions and maps are not in this version.
+
+```
+wire            cdr
+cdr             <1 | 2>                       # the XCDR version; required
+representation  <hex>                         # the 2-byte identifier written on encode
+field  <model-key> <type> [<transform>] [via <table>]
+group  <list> <seq | array:<n>>               # 0.7 groups: a sequence or an array of structs
+  field ...
+end
+```
+
+`cdr` and `representation` appear once each, before the first `kind`, on
+`cdr` only; `<hex>` is four lowercase hex digits. A field line has no
+locator: its place is its position among the lines, as in a sequential
+`bits` pack (Version 0.8). These checks run after the file is read.
+
+## The header
+
+The input begins with 4 bytes: the representation identifier and 2 option
+bytes. The low bit of the identifier's second byte gives the byte order of
+every multi-byte value: 0 big-endian, 1 little-endian. On decode the
+identifier's first byte and the second byte's other bits must equal those of
+`representation`, else `malformed-wire`; the options are read and not used.
+On encode the identifier is `representation`, with its low bit set by the
+byte order written (always big-endian unless `representation`'s low bit is
+1), and the options are `00 0p`, where `p` is the number of padding bytes
+written after the last member to end on a multiple of 4 (XTypes 7.6.3.1.2).
+Offsets for alignment count from the byte after the header (RTPS 10.2).
+
+## Types
+
+| Type | Size | Align (cdr 1) | Align (cdr 2) | Decode | Default transform |
+|---|---|---|---|---|---|
+| `int8`, `uint8`, `char8`, `octet` | 1 | 1 | 1 | the byte, signed for `int8` | `int` |
+| `bool` | 1 | 1 | 1 | 0 or 1; another value is `transform-decode` | `bool` |
+| `int16`, `uint16` | 2 | 2 | 2 | signed or unsigned | `int` |
+| `int32`, `uint32` | 4 | 4 | 4 | signed or unsigned | `int` |
+| `int64`, `uint64` | 8 | 8 | 4 | signed or unsigned; `uint64` above 2^63-1 is `transform-decode` | `int` |
+| `float32`, `float64` | 4, 8 | 4, 8 | 4, 4 | IEEE 754 | `float` |
+| `enum8`, `enum16`, `enum32` | 1, 2, 4 | as the size | as the size | signed | `int` |
+| `string` | 4 + n | 4 | 4 | a `uint32` length counting the bytes and a final NUL, the UTF-8 bytes, the NUL | `string` |
+
+A field's transform is its type's default, or `uscale` or `sscale` (Version
+0.2) on an integer type, read from the integer. `via` applies as on every
+wire. Before each value the writer adds the fewest bytes, each zero, that
+bring the offset to a multiple of its alignment; the reader skips them,
+whatever they hold.
+
+## Strings
+
+A string's length must be at least 1 and its last byte 0, else
+`malformed-wire`; a NUL before the last byte, or bytes that are not UTF-8,
+are `transform-decode`. An absent string key writes the empty string
+(length 1, one zero byte).
+
+## Groups
+
+`group <list> seq` is an IDL sequence of a struct: a `uint32` element count,
+then each element's members as the body lines state them. `group <list>
+array:<n>` is an array of `n` elements with no count; a list of another
+length is `transform-encode`. A sequence or array of a primitive type is a
+group whose body is one field line; each item holds that one key.
+With `cdr 2`, a sequence or array whose element is a struct or a string is
+preceded by a DHEADER: a `uint32`, 4-aligned, the byte length of what
+follows it in that collection (XTypes 7.4.3.4.1). On decode a DHEADER that
+does not equal the bytes the collection takes is `malformed-wire`.
+
+## Reading and writing
+
+1. Lines are read in order; each value is aligned, then read. An input that
+   ends inside a value, a count or a DHEADER is `malformed-wire`.
+2. After the last line, at most 3 bytes may remain, each zero; anything else
+   is `malformed-wire`.
+3. An absent key writes zero bits of its type's size (0, false, 0.0), and an
+   absent list writes a count of 0 (`seq`) or is `transform-encode`
+   (`array:<n>`).
+4. A group's elements count against the item limit of ruling 7 of 0.11; a
+   count larger than the bytes left could hold (one byte per element at
+   least) is `malformed-wire` before any memory is taken.
+
+## Rulings for 0.61
+
+1. **The identifier values of XCDR2 differ between the published
+   documents** (XTypes 1.3 Table 60 and 1.4 Table 57 against RTPS 2.5
+   Table 10.3). The pack states the bytes it writes, and decode checks
+   only them and the byte-order bit, so no engine chooses between the
+   tables.
+2. **Kinds** are chosen by `when <n> <value>`, where `<n>` is the
+   1-based position of a common line, compared as on `bits`.
+3. **`when <n>`.** `<n>` counts the `field` and `group` lines of the common
+   scope in file order from 1, not lines inside a group body. A `when`
+   naming 0, a number past the last such line, a `group`, a `string` or a
+   float line, or standing inside a group, is `bad-directive` after the
+   file. The line's value, as an unsigned integer of its size in the
+   message's byte order, is compared with an unsigned decimal; lists and
+   ranges are allowed as on `bits`; on encode that value is written over
+   the field. Input ending inside the common lines is `malformed-wire`.
+4. **Transforms.** The third token may be omitted, may name the type's
+   default, or may be `uscale` or `sscale` on `int8` to `uint64` or
+   `octet`; any other known transform is `bad-directive` after the file,
+   and an unknown name is `unknown-transform`. This amends the validity
+   sentences of 0.2 and 0.5 for `cdr`. The scales take the integer the type
+   decodes, signed as the table says, and encode is checked against the
+   type's range.
+5. **Trailing padding.** Encode always pads with zero bytes after the last
+   member until the length after the header is a multiple of 4, under both
+   versions, and writes that number as `p`. Decode never reads `p`.
+6. **Counts and absent lists.** A count of 0 decodes as a present, empty
+   list. An absent `seq` list writes a count of 0; this replaces 0.7's
+   "An absent list writes nothing" on `cdr`.
+7. **Encode ranges.** A value outside its type's range, compared as an
+   integer of any size, is `transform-encode` (`bool` takes 0 and 1 only,
+   `enum8/16/32` are signed, `uint64` takes 0 to 2^63-1); so is a float
+   outside single range for `float32`. A NaN or an infinity read from the
+   wire is `transform-decode`. A string holding U+0000 is
+   `transform-encode`.
+8. **What takes a DHEADER under `cdr 2`.** A group's body is primitive
+   exactly when its only wire line is one `field` of a type other than
+   `string` and `enum8/16/32` (XTypes 7.2.2.2 lists neither as
+   primitive); every other body, a nested group included, takes a
+   DHEADER.
+9. **Where the DHEADER stands.** Before the count of a `seq` (before the
+   first element of an `array`), counting from the byte after it through
+   the last byte of the last element: the count included, padding after
+   the last element excluded.
+10. **The new lines and 0.11.** `cdr` and `representation` join 5b's
+    directive list and 5e with one argument each, checked as the line is
+    read; they may stand before `wire`. A missing `cdr` or
+    `representation`, a `<hex>` that is not four lowercase digits, an
+    unknown type, and either line on another wire are `bad-directive` after
+    the file. `representation` is not checked against `cdr`.
+11. **Structural errors first.** Every structural check (header, length,
+    count, DHEADER, trailing bytes, item limit) wins over a
+    `transform-decode` of any line.
+12. **`const <type> <value>`** is a wire line written at its position, an
+    unsigned decimal for integer types, not checked on decode, and counted
+    by `when <n>`.
+13. **Options.** Only `via` (and 0.18's `with`) is a field option on `cdr`;
+    `absent`, `optional`, `swap`, `trim` and `stop` are `bad-directive`
+    after the file.
+14. **Groups.** A group with no wire line in its body and `array:0` are
+    `bad-directive`; nested `seq` and `array` groups are allowed; an
+    array's `n` is checked against the bytes left as a count is.
+15. **No struct padding.** CDR adds no padding at the end of a struct or an
+    element; padding comes only before a value that needs alignment.
+16. **`default` first.** An absent key with a `default` in scope writes the
+    default; zero bits, or the empty string, only when none applies.
+17. **Hex text** follows rulings 36 and 40 of 0.8 and ruling 7 of 0.5;
+    output is lowercase.
+18. **Input shorter than 4 bytes** is `malformed-wire`.
+19. **No residue.** Decode keeps none; encode writes `representation`'s
+    byte order, zero padding and its own `p`, so a same-format round trip
+    is exact only for input in that form.
+20. **Three trailing zero bytes** after a body whose length is already a
+    multiple of 4 are accepted (step 2 as written).
+21. **A `when` value over a field** replaces the field's value before any
+    range check (as ruling 29 of 0.28): the field's own key value is never
+    encoded.
+22. **The header lines' values.** `cdr` other than `1` or `2`, and a second
+    `cdr` or `representation` line, are `bad-directive` after the file.
+23. **The scales** are valid only on `int8`, `uint8`, `int16`, `uint16`,
+    `int32`, `uint32`, `int64`, `uint64` and `octet`; on `char8`, `bool`,
+    `enum8/16/32`, a float or `string` they are `bad-directive` after the
+    file.
+24. **A `when` value that does not fit its line's size** is `bad-directive`
+    after the file.
+25. **Structural errors before `no-kind`.** Ruling 11 also ranks every
+    structural check above `no-kind`.
+26. **The third token.** When the third token of a field line is a field
+    option name (`via`, `with`, `absent`, `optional`, `swap`, `trim`,
+    `stop`), the transform is the default and the token begins the options.
+27. **`const` types.** `const` takes an integer type, or `bool` with 0 or
+    1; `const string` and `const` of a float type are `bad-directive` after
+    the file.
+28. **A common and a kind `when` on one line.** On encode the kind's value
+    is written; for a list or a range, its first value.
+29. **`const` values and transform parameters.** A `const` value that does
+    not fit its type (`const uint8 256`), and a type's default transform
+    written with parameters (`int16 int:3`), are `bad-directive` after the
+    file.
+30. **`cdr` and Versions 0.24 and 0.25.** `cdr` is a wire of ruling 1a of
+    0.24: a build may leave it out, a build that names no set has all nine
+    wires (the seven 0.24 lists, `cbor` and `cdr`), and a pack on `cdr` in a
+    build without it is `unknown-wire` with the message 1c states. An engine
+    names the switch for `cdr` the way it names the others, in its README.
+    The reduced-build check of 0.24 also loads a pack on `cdr` and expects
+    that error. The benchmark set of 0.25 (ruling 2a, every wire) holds a
+    `cdr` vector, `packs/conformance-cdr/vectors/01-roundtrip-every-type.json`.
+31. **Options and blocks of other versions.** Ruling 13 also refuses the
+    field options of 0.56 (`range`, with or without `wrap`, `null` and
+    `implicit`) and of 0.64 (`unlisted`): each is `bad-directive` after the
+    file. So are a `<places>` argument on `uscale` or `sscale` (0.55), a
+    `part:` transform (ruling 4) and a `const` line whose second token is
+    not a type (ruling 27), and a gate block `if … end`, which 0.17 allows
+    on `bits` only.
+32. **The third token, completed.** Ruling 26's list holds every field
+    option name, so `range`, `null`, `implicit` and `unlisted` as the third
+    token also begin the options, and ruling 31 refuses them after the
+    file. `wrap` is not a field option (it follows the two numbers of
+    `range`): as the third token it is an unknown transform name,
+    `unknown-transform` as the line is read (ruling 4).
+33. **When transform parameters are checked.** On `cdr`, as on `tlv` and
+    `cbor` (ruling 8 of 0.13, ruling 25 of 0.28), a known transform and its
+    parameters are checked after the file, not by the line check of 0.11
+    (ruling 5b, step 7): parameters that do not parse (`bool:1`,
+    `uscale:x`), a parameter on a type's default (ruling 29) and a
+    `<places>` argument are found after the file, so a later line that the
+    line check refuses wins. An unknown transform name stays a line check.
+34. **Ruling 10 in every layout.** `cdr` or `representation` in a pack on
+    another wire is accepted as the line is read and refused after the
+    file, whatever the pack's layout: a `bits` pack with `layout
+    sequential` included.
+
+---
+
+# Version 0.62: extension entries
+
+Status: Written. A value that no output can write today rides in one list of
+the `core` module, `extensions`, as typed entries (ADR 0007). A pack writes an
+entry from one of its own fields with the directive `extend`; a pack whose
+format has a generic name/value container carries the whole list with the
+directive `extensions`. No other line of the library reads an entry.
+
+## Model additions
+
+`model/core.def` gains the list `extensions` and the keys `ext_key`,
+`ext_type`, `ext_text`, `ext_int`, `ext_float`, `ext_unit`, `ext_source` and
+`ext_producer` (types in ADR 0007, Changes); its version becomes 0.4.0. An
+item of `extensions` is one **entry**:
+
+| Key | Holds |
+|---|---|
+| `ext_key` | the entry's name: `[a-z][a-z0-9_]*`, at most 48 bytes |
+| `ext_type` | `text`, `int` or `float` |
+| `ext_text`, `ext_int`, `ext_float` | the value; exactly the one `ext_type` names is present |
+| `ext_unit` | the unit, at most 32 bytes; absent when the value has none |
+| `ext_source` | where the value was read, at most 128 bytes |
+| `ext_producer` | the pack that wrote the entry, at most 64 bytes |
+
+An entity holds at most 16 entries, and an `ext_text` value at most 256 bytes
+of UTF-8. An entity with no entries has no `extensions` list: decode never
+gives a present, empty `extensions`.
+
+## `extend`
+
+`extend` and `extensions` join the directives of a pack (ruling 5 of 0.11,
+`unknown-directive`).
+
+```
+extend <ext_key> <locator> <text|int|float> [unit <unit>] [<transform>]
+```
+
+An `extend` line stands among the common lines or in a kind, where a `field`
+line of the entity may stand. It reads its locator as a `field` line of the
+same place reads it, through the transform, and appends one entry on decode.
+
+- **Transform.** Without one, the transform is `string` for `text`, `int` for
+  `int` and `float` for `float`. The transform must yield the type the line
+  names: `string` for `text`, `int` for `int`, `float` for `float`
+  (`key-type-mismatch` otherwise, as for a `field` line). A transform the
+  wire does not have is `bad-directive` (ruling 5 of 0.11), the default
+  transform included: an `extend` on `bits` names its transform.
+- **The entry.** `ext_key` and `ext_type` are the line's; the value is the
+  decoded value; `ext_unit` is the `unit` argument, absent without one.
+  `ext_source` is `<format>/<kind>/<locator>`, or `<format>/<locator>` in a
+  pack without kinds, with the locator as the line writes it, unquoted.
+  `ext_producer` is `<format>@<version>` from the pack's `format` and
+  `version` lines. A pack cannot set either.
+- **Absent.** A locator that is absent on the wire gives no entry. A
+  transform that fails is `transform-decode`, as for a `field` line.
+- **Other lines of the same locator.** A `field` line may read the same
+  locator into a model key; both are kept. An `extend` line does not count as
+  mapping its locator for residue: where the locator is otherwise unmapped,
+  its text stays in residue as before, so a same-format round trip is
+  unchanged by adding an `extend` line.
+- **Encode.** `extend` writes nothing.
+
+### Load checks
+
+| Check | Error kind |
+|---|---|
+| `ext_key` matches `[a-z][a-z0-9_]*` and is at most 48 bytes | `bad-directive` |
+| the type word is `text`, `int` or `float`; `unit` has its argument; the unit is 1 to 32 bytes | `bad-directive` |
+| the line is not inside a `group` block, and the pack is not of `layout sequential` nor on the `cdr` wire (ruling 20) | `bad-directive` |
+| `ext_key` is not the name of a key or list of `core` (a pack writes those bare, so they are the model keys an `ext_key` can equal) | `extension-shadows-key` |
+| the pack has at most 16 `extend` lines | `extension-limit` |
+| the line's `ext_source` is at most 128 bytes and the pack's `ext_producer` at most 64 | `extension-limit` |
+| an `ext_key` appears once among the common lines and one kind together | `duplicate-extension` |
+
+`extension-shadows-key` says the pack should map the value with `field`: the
+model already has a key for it. A key of another module is written
+`<module>.<name>` and never equals an `ext_key`: the `remote-id` example below
+reads `rid.operator_lat` with `field` and the same bits as entry
+`operator_lat` with `extend`.
+
+## `extensions`
+
+```
+extensions <locator>
+```
+
+One `extensions` line may stand among the common lines or in a kind; a second
+in one scope (common lines plus one kind) is `bad-directive`, as is one inside
+a `group`. The pack's wire must be `xml` or `json` (`extension-wire`
+otherwise). The locator is a group locator of the wire (0.7): an element path
+on `xml`, a member path on `json`. The engine, not the pack, lays out the
+items:
+
+| Wire | Container | An item is | Members |
+|---|---|---|---|
+| `xml` | the element at the path | each child element `entry` | attributes `key`, `type`, `value`, `unit`, `source`, `producer` |
+| `json` | the member at the path, an array | each array element, an object | members `key`, `type`, `value`, `unit`, `source`, `producer` |
+
+`value` holds the entry's `ext_text`, `ext_int` or `ext_float`. On `xml` it is
+the attribute text: as is for `text`, in the grammar of the `int` and `float`
+transforms for the others (ruling 2 of 0.11). On `json` it is a string for
+`text` and a number for `int` and `float`, an `int` value an integer within the
+64-bit signed range. `unit` is left out when the entry has none; every other
+member is required.
+
+### Decode
+
+When the container is present, each item becomes one entry, in wire order,
+with its `source` and `producer` unchanged: an entry keeps its first source
+and producer across hops. An absent container, a `json` `null`, and a
+container with no items give no entries. The container and its items are not
+residue.
+
+A container's items come from any sender, so each is checked as strictly as an
+`extend` line. An item fails the decode with `extension-invalid` when: `key`
+does not follow the rules of `ext_key`; `type` is not `text`, `int` or
+`float`; `value` does not parse as that type; a required member is missing; a
+member or attribute other than the six is present; on `xml`, the container
+holds a child element that is not `entry`, or an `entry` holds an element or
+text; on `json`, the container is not an array, an item is not an object, or a
+member has the wrong JSON type. An item whose `unit` is over 32 bytes, `source`
+over 128 or `producer` over 64, or whose text value is over 256 bytes, fails
+with `extension-too-large`.
+
+### Encode
+
+When the entity has `extensions`, the engine writes one item per entry, in
+order, at the locator: on `xml` at the position a `group` line at that place
+would take (0.7, Encode), on `json` an array at the member. Attributes and
+members are written in the order of the table above. Each entry is checked by
+the rules of Decode before it is written: a failing entry is
+`extension-invalid` or `extension-too-large`, and nothing is written. An
+entity with no `extensions` writes nothing; there is no empty container.
+
+## The entries of one decode
+
+The entries of an entity are the items of the `extensions` container, in wire
+order, or one entry per `extend` line that gave a value, in line order, common
+lines before the kind's; a pack has one or the other (ruling 2). Two items of
+a container may share an `ext_key`. The 17th entry fails the decode with
+`extension-too-large`.
+
+Entries are checked after every `field`, `group` and `when` of the decode has
+been read, and after the residue: a decode that fails for another reason
+reports that failure. Among
+the entries, the first failure in the order above is the error of the decode.
+Entries are not list items under the limit of ruling 7 of 0.11; their own
+bound is 16.
+
+## No line reads an entry
+
+No `field`, `also`, `group`, `requires`, `default` or `when` line of a pack,
+and no `derive` line of a module, names `extensions` or an
+`ext_` key of `core`: `extension-read` at load. `convert` with context that
+names one of them is `extension-read`, checked where 0.6 checks a context key
+against the model. `extend` and `extensions` are the only lines that touch the
+list.
+
+## Capability
+
+An `extend` line and an `extensions` line each add the entry `extensions[]` to
+`model_keys` at their place (ruling 6 of 0.11), once per pack. A conversion
+from a pack with either line to a pack with an `extensions` line carries
+`extensions[]`; to any other pack it is dropped and the capability report
+lists it among `dropped`. `extend` does not make a pack a target for the list:
+`convert` to a pack whose only touch of the list is `extend` drops the
+entries. The per-conversion loss report that ADR 0007 decision 5
+also names is not yet in this specification; when it is, it lists
+`extensions[]` where the capability report drops it.
+
+## Error kinds added in 0.62
+
+| Kind | Raised by | When |
+|---|---|---|
+| `extension-shadows-key` | load of a pack | `extend` names an `ext_key` that is the name of a key or list of `core` |
+| `extension-limit` | load of a pack | more than 16 `extend` lines; an `ext_source` over 128 bytes or an `ext_producer` over 64 |
+| `duplicate-extension` | load of a pack | one `ext_key` twice among the common lines and one kind |
+| `extension-read` | load of a pack or a module; `convert` with context | a line other than `extend` and `extensions`, or a context key, names `extensions` or an `ext_` key |
+| `extension-wire` | load of a pack | `extensions` on a wire other than `xml` and `json` |
+| `extension-too-large` | `decode`, `encode`, `convert` | a 17th entry; a value or member over its bound |
+| `extension-invalid` | `decode`, `encode`, `convert` | an entry or container item that breaks a rule of Decode |
+
+The line checks of `extend` (`bad-directive`) run in the order of ruling 5b of
+0.11: the argument count, then the transform, then the locator form, then the
+key and type words. `extension-wire` is a line check (ruling 12). After the file is read, the
+other new load kinds follow `key-type-mismatch` in the order of the table
+above, each over every line
+before the next starts.
+
+## Example
+
+The `remote-id` pack reads the operator's position from the System message
+into `rid.operator_lat` and `rid.operator_lon`, and no output writes them. Two
+lines in its `system` kind
+
+```
+extend  operator_lat  0:16:32  float  unit deg  sscale:1/10000000
+extend  operator_lon  0:48:32  float  unit deg  sscale:1/10000000
+```
+
+give each System message two entries, `ext_source`
+`remote-id/system/0:16:32` and `remote-id/system/0:48:32`, `ext_producer`
+`remote-id@<version>`. The `cot-xml` pack's line
+
+```
+extensions  detail/goat_extensions
+```
+
+writes them into the event as
+
+```
+<detail><goat_extensions>
+  <entry key="operator_lat" type="float" value="…" unit="deg" source="remote-id/system/0:16:32" producer="remote-id@…"/>
+  …
+</goat_extensions></detail>
+```
+
+and a node that decodes that event gets the same two entries back, with their
+first source and producer.
+
+## Vectors
+
+- `conformance-ext-xml`: `extend` lines of each type, with and without
+  `unit` and a transform, a locator read by a `field` line too, an absent
+  locator, residue kept for an unmapped locator;
+- `conformance-ext-xml-carry` and `conformance-ext-json-carry`: an
+  `extensions` container decoded and encoded, and each `extension-invalid`
+  and `extension-too-large` case of Decode, the 17th entry among them. The
+  checks of Encode cannot be reached by a conversion, since decode refuses
+  every entry they refuse; an engine tests them in its own suite;
+- `conformance-ext-plain`: a pack without `extensions`, the target that drops
+  the entries;
+- `conformance-ext-inner`: a sequential pack whose `inner` line carries a
+  `conformance-ext-bits` message; its entries join the outer entity
+  (ruling 18);
+- `conformance-ext-bits`: `extend` on a fixed layout with a named transform;
+  conversion to `conformance-ext-xml` carries the entries, to a pack without
+  `extensions` drops them;
+- capability vectors for `extensions[]` carried and dropped;
+- load vectors `extension-01` onward: each load kind above, each
+  `bad-directive` of the line, `extend` in a group and in a sequential layout,
+  `extensions` on `bits`, and context naming `ext_key`.
+
+## Rulings for 0.62
+
+1. **The model must have the list.** A pack with an `extend` or `extensions`
+   line loads only when `core` declares the list `extensions` and the eight
+   keys of Model additions with their types: `undeclared-key` for one that is
+   missing, `key-type-mismatch` for one of another type. A load vector states
+   them in its `core` module.
+2. **One pack does not both write and carry entries.** A pack with an
+   `extend` line and an `extensions` line is `bad-directive`, checked after
+   the file is read. Otherwise a same-format round trip would write the
+   `extend` entries into the container, and decoding that output would give
+   each entry twice.
+3. **Values on the wire.** On `xml` an `int` value is written as the `int`
+   transform writes it and a `float` as the `float` transform writes it
+   (shortest round-trip decimal); on `json` both are numbers in the wire's
+   canonical output (Version 0.5). A text value is written as is, escaped as
+   the wire escapes text.
+4. **Where the container is written.** On `xml` the path's elements are
+   created as a `group` line's are (0.7, Encode), and an element on the path
+   that the pack writes for another line is shared, not written twice. On
+   `json` the member path is created as a `group` line's is.
+5. **`ext_type` decides the value key.** On decode from a container, an item
+   with `type` `int` gives `ext_int`, and so on; the other two value keys are
+   absent. On encode, an entry whose `ext_type` names a value key that is
+   absent, or that also holds another value key, is `extension-invalid`.
+
+6. **Before the `wire` line.** `extend` and `extensions` have locators and
+   stand after the `wire` line, as `field` does (ruling 5b of 0.11): either
+   before it is `missing-wire`.
+7. **Gate blocks.** On a fixed layout `extend` may stand inside a gate block
+   (0.17), where a `field` line may; the gate decides whether it is read.
+8. **Order of checks.** Ruling 1 is checked before the per-line model checks
+   of 0.4. An `extend` line's `key-type-mismatch` is found in line order among
+   the `field` lines. Within one container item, `extension-invalid` is
+   reported before `extension-too-large`; the count of 16 is checked before
+   the item's own members, so a 17th item is `extension-too-large` whatever
+   it holds.
+9. **Strict entries.** On encode, an entry that holds a key other than the
+   eight is `extension-invalid`. On decode and encode, an empty `unit` is
+   `extension-invalid`: an entry with no unit has no `unit` member.
+10. **`bits` length.** On a fixed layout the bits an `extend` line reads count
+    toward the message length as a `field` line's do: decode requires them,
+    and encode writes a message of that length, with the bits no line writes
+    zero, as for any unmapped bits.
+11. **A common `extend` line in a pack with kinds** names the kind the decode
+    selected in its `ext_source`. The load bound of 128 bytes is checked with
+    the longest kind name of the pack.
+12. **`extension-wire` is a line check.** On a wire other than `xml` and
+    `json`, an `extensions` line with one argument is `extension-wire` when
+    the line is read, before its locator form is checked, on a fixed and on a
+    sequential layout alike. It is reported in line order among the line
+    errors of ruling 5b of 0.11, before the checks that run after the file is
+    read (ruling 1 among them).
+13. **A line that names the list.** A `field` or `default` line, or a
+    context key, that names the list `extensions` is `key-type-mismatch`,
+    and a `derive` line that names it is `bad-directive` (ruling 18 of 0.7):
+    those checks run before the load kinds of 0.62. `extension-read` is the
+    error of a line that names an `ext_` key, and of a `group` or `requires`
+    line that names `extensions`.
+14. **Bounds of an `extend` entry.** On decode an entry an `extend` line gives
+    is checked against the bounds of Decode as a container item is: a text
+    value over 256 bytes is `extension-too-large`. Its key, unit, source and
+    producer were bounded at load. An empty text value is valid, from an
+    `extend` line and from a container item; an absent value gives no entry
+    (Absent).
+15. **Container items on `xml`.** Every child element of the container counts
+    toward the 16 entries, an element that is not `entry` included, so the
+    17th child element is `extension-too-large` whatever its name (ruling 8).
+    Whitespace-only text, comments and processing instructions between the
+    items are skipped, so a pretty-printed container decodes; any other text
+    directly in the container is `extension-invalid`, reported as the error of
+    the item it precedes, or, when it follows the last item, as the error of
+    entry 1, found before entry 1's own members are checked. The count comes
+    first (ruling 8): text before the 17th child is `extension-too-large`.
+    An empty `source` or `producer` attribute is `extension-invalid`, as is
+    any text inside an `entry`, whitespace only included.
+16. **Container items on `json`.** A container that is present and neither an
+    array nor `null` is `extension-invalid`, reported as the error of entry 1.
+    A `unit` member that is `null` is a member of the wrong JSON type
+    (`extension-invalid`), not an absent unit. An empty `source` or `producer`
+    is `extension-invalid`. An `int` value follows ruling 2d of 0.11 (`1.0`
+    and `1e3` are integers); a value whose nearest double is infinite, of an
+    item or of anything else in the container, is `extension-invalid`, not
+    the `malformed-wire` of residue (the container is not residue).
+17. **Order on encode.** As on decode, entries are checked after every other
+    line of the encode has been written: a `transform-encode` or other failure
+    of a `field`, `group` or `when` line is reported before an entry's
+    `extension-invalid` or `extension-too-large`. A conversion cannot reach
+    this case (decode gives only valid entries), so an engine pins it in its
+    own tests.
+18. **Entries of an inner message.** An `inner` line (0.34) whose inner pack
+    has `extend` lines makes the inner entries when the inner decode finishes,
+    as a decode of the inner pack alone makes them, and they join the outer
+    entity as its `extensions` (the outer pack, `layout sequential` `bits`,
+    has none of its own). A failing inner entry is reported then, before the
+    failure of any outer line after the `inner` line. An inner pack with
+    `extend` lines is a fixed layout, whose `extend` lines are bounded at load
+    (16 lines, a text no longer than its bits), so no vector reaches a
+    failing inner entry. `conformance-ext-inner` vector 01 pins the join.
+19. **Order of the checks after the file.** For ruling 1, every name of
+    Model additions that `core` lacks is `undeclared-key` before any name of
+    the wrong type is `key-type-mismatch`, each in the order of Model
+    additions. A second `extensions` line in one scope is `bad-directive`
+    found after the file is read, before ruling 2. The load kinds of 0.62 run
+    before the `at` checks of 0.33 (ruling 10 of 0.33).
+20. **`cdr`.** A `field` line of the `cdr` wire (0.61) has no locator, so an
+    `extend` line has nothing to name there: on `cdr` it is `bad-directive`
+    when the line is read, after its argument count and before its transform,
+    key and type words are checked. `extensions` on `cdr` is `extension-wire`
+    (ruling 12).
+21. **A container item may name a `core` key.** `extension-shadows-key` is a
+    check of a pack's `extend` line only. An item whose `key` is the name of a
+    `core` key or list is a valid entry: the sender's model may be older than
+    the reader's, and a key the model gains later must not make its messages
+    unreadable. The entry stays an entry and sets no model key.
+22. **Characters `xml` cannot hold.** A text value, unit, source or producer
+    with a character that `xml` cannot hold (ruling 1d of 0.11) is
+    `transform-encode` on encode to `xml`, as it is for a `field`, checked
+    after the rules of Decode.
+
+## Not in 0.62
+
+`extend` in a sequential layout or on `cdr`, and an `extensions` container on a wire
+other than `xml` and `json`. The register of extension keys
+(`docs/extension-register.md`) and the counter of entries are ADR 0007's, not
+the engines'.

@@ -44,6 +44,18 @@ UBX_PAYLOADS_GET = {
         "ch_grp": ("numCh", {"svId": U1}),
     },
     "NAV-TEXT": {"code": U2, "text": CH},
+    "NAV-REST": {
+        "iTOW": U4,
+        "sv_grp": (
+            VARIABLE,
+            {"svId": U1, "flags_bit": (X1, {"used": U1, "health": U2})},
+        ),
+    },
+    "NAV-MIDCOUNT": {
+        "numSv": U1,
+        "sv_grp": ("numSv", {"svId": U1}),
+        "tail": U2,
+    },
     "NAV-VARIANT": {"version": U1, "a": U4},
     "NAV-VARIANTB": {"version": U1, "b": U4},
     "NAV-VARIANT-L": {"version": U1, "c": U4, "d": U4},

@@ -1,0 +1,9 @@
+{
+  "name": "empty-producer",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"int\",\"value\":1,\"source\":\"s/1\",\"producer\":\"\"}]}}",
+  "expect_error": "extension-invalid",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 16: an empty `producer` is extension-invalid"
+}

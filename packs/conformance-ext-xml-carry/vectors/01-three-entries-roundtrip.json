@@ -1,0 +1,28 @@
+{
+  "name": "three-entries-roundtrip",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/><entry key=\"seq\" type=\"int\" value=\"-12\" source=\"src/a\" producer=\"p@1\"/></ext></detail></msg>",
+  "expect": "<msg id=\"c1\"><pos lat=\"30.5\" lon=\"-85.5\"/><detail><ext><entry key=\"operator_lat\" type=\"float\" value=\"30.25\" unit=\"deg\" source=\"remote-id/system/0:16:32\" producer=\"remote-id@1.0.0\"/><entry key=\"serial\" type=\"text\" value=\"ABC123\" source=\"remote-id/basic/0:8:160\" producer=\"remote-id@1.0.0\"/><entry key=\"seq\" type=\"int\" value=\"-12\" source=\"src/a\" producer=\"p@1\"/></ext></detail></msg>",
+  "model": {
+    "extensions.#": "3",
+    "extensions[0].ext_key": "operator_lat",
+    "extensions[0].ext_type": "float",
+    "extensions[0].ext_float": "30.25",
+    "extensions[0].ext_source": "remote-id/system/0:16:32",
+    "extensions[0].ext_producer": "remote-id@1.0.0",
+    "extensions[0].ext_unit": "deg",
+    "extensions[1].ext_key": "serial",
+    "extensions[1].ext_type": "text",
+    "extensions[1].ext_text": "ABC123",
+    "extensions[1].ext_source": "remote-id/basic/0:8:160",
+    "extensions[1].ext_producer": "remote-id@1.0.0",
+    "extensions[2].ext_key": "seq",
+    "extensions[2].ext_type": "int",
+    "extensions[2].ext_int": "-12",
+    "extensions[2].ext_source": "src/a",
+    "extensions[2].ext_producer": "p@1"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: each `entry` child is one entry in wire order, source and producer unchanged; ruling 5: ext_type decides the value key; spec 0.62, `extensions`, Encode and rulings 3 and 4"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "ubx-cfg-var-roundtrip-cfg_valdel_set",
+  "from": "ubx-cfg-var",
+  "to": "ubx-cfg-var",
+  "input": "b562068c0c0026050107fbac2b0dd0af0e79",
+  "expect": "b562068c0c0026050107fbac2b0dd0af0e79",
+  "model": {
+    "@kind": "cfg_valdel_set",
+    "ubxcfg.cfg_valdel_set_key.#": "2"
+  }
+}

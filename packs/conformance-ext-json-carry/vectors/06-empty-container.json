@@ -1,0 +1,12 @@
+{
+  "name": "empty-container",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[]}}",
+  "expect": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5}}",
+  "model": {
+    "extensions.#": "absent"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Decode: a container with no items gives no entries; Encode: an entity with no extensions writes nothing; 0.5: a nested object that would have no members is not written"
+}

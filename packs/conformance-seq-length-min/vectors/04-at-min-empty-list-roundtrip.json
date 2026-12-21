@@ -1,0 +1,16 @@
+{
+  "name": "at-min-empty-list-roundtrip",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "01000c0000001100001234ffffffff",
+  "expect": "01000c0000001100001234ffffffff",
+  "model": {
+    "@kind": "a",
+    "probe.x": "17",
+    "probe.y": "4660",
+    "probe.z": "4294967295",
+    "probe.nums.#": "0"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode (an extent of m or more is read as 0.8 states) and Example (a 12-byte payload with an empty list decodes and encodes back to the same 12 bytes); Version 0.21 ruling 3: an empty rest group at the end of a length extent is present and empty. Encode: when 01, the 12-byte block, length 000c."
+}

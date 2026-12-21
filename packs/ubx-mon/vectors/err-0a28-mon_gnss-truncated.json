@@ -1,0 +1,9 @@
+{
+  "name": "ubx-mon-mon_gnss-truncated-is-malformed",
+  "from": "ubx-mon",
+  "to": "ubx-mon",
+  "input": "b5620a280800a40505058f66a4",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-0a28-mon_gnss.json, written by tools/gen/ubx2pack.py from sample values, cut after 7 payload bytes",
+  "reference": "a frame of mon_gnss whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

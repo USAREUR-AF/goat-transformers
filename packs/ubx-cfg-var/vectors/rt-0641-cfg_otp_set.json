@@ -1,0 +1,11 @@
+{
+  "name": "ubx-cfg-var-roundtrip-cfg_otp_set",
+  "from": "ubx-cfg-var",
+  "to": "ubx-cfg-var",
+  "input": "b56206410e00a17574330000000078c9f806764b",
+  "expect": "b56206410e00a17574330000000078c9f806764b",
+  "model": {
+    "@kind": "cfg_otp_set",
+    "ubxcfg.cfg_otp_set_data.#": "2"
+  }
+}

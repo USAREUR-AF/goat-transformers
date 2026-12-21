@@ -1,0 +1,12 @@
+{
+  "name": "cdr-04-context-uint32-minus-1-is-transform-encode",
+  "from": "conformance-groups-protobuf",
+  "to": "conformance-cdr",
+  "input": "0a0275313d0000c03f3d000080be",
+  "expect_error": "transform-encode",
+  "context": {
+    "probe.y": "-1"
+  },
+  "source": "constructed",
+  "reference": "0.61 ruling 7: uint32 takes 0 to 2^32-1"
+}

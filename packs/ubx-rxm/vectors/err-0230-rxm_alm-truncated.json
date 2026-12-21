@@ -1,0 +1,9 @@
+{
+  "name": "ubx-rxm-rxm_alm-truncated-is-malformed",
+  "from": "ubx-rxm",
+  "to": "ubx-rxm",
+  "input": "b562023028001cf2197df3459e50ca992224a1eda67778412b4b4f95af1e26e93372fd3cb845d4903c19abe4c0",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-0230-rxm_alm.json, written by tools/gen/ubx2pack.py from sample values, cut after 39 payload bytes",
+  "reference": "a frame of rxm_alm whose payload length states 40 bytes and which holds 39: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

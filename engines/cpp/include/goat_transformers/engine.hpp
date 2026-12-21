@@ -62,6 +62,14 @@ enum class ErrorKind {
     BadLicence,             // a licence file that cannot be read as ruling 1 says, or a profile that is no profile
     // v0.92
     MessageCount,       // a run of inner messages where an operation takes exactly one
+    // v0.62: extension entries
+    ExtensionShadowsKey,  // `extend` names an ext_key that is a key or list of `core`
+    ExtensionLimit,       // more than 16 `extend` lines; an ext_source over 128 bytes or an ext_producer over 64
+    DuplicateExtension,   // one ext_key twice among the common lines and one kind
+    ExtensionRead,        // a line other than `extend`/`extensions`, or a context key, names an entry key
+    ExtensionWire,        // `extensions` on a wire other than xml and json
+    ExtensionTooLarge,    // a 17th entry; a value or member over its bound
+    ExtensionInvalid,     // an entry or container item that breaks a rule of Decode
 };
 
 const char* error_kind_name(ErrorKind kind);
@@ -232,7 +240,13 @@ enum class Transform { String, Float, Int, Iso8601Ms, Uint, Twos, Linscale,
                        Part,                             // v0.64, xml, json, geojson and text
                        Iso8601Si                         // v0.55, xml, json and geojson
 };
-enum class Wire { Xml, GeoJson, Bits, Protobuf, Json, Text, Tlv, Cbor };
+enum class Wire { Xml, GeoJson, Bits, Protobuf, Json, Text, Tlv, Cbor,
+                  Cdr  // v0.61
+};
+
+// v0.61, the `cdr` wire: the type of a `field` or `const` line. None on every other wire.
+enum class CdrType : std::uint8_t { None, Int8, Uint8, Char8, Octet, Bool, Int16, Uint16, Int32, Uint32,
+                                    Int64, Uint64, Float32, Float64, Enum8, Enum16, Enum32, String };
 
 // A locator of the `text` wire (v0.10): a field, a column of a field, or a pair
 // of fields. Inside a group the indexes count from the item's first field.
@@ -253,8 +267,8 @@ KeyType transform_yields(Transform t);  // the model type a transform produces
 const char* wire_name(Wire w);
 
 // Version 0.24: the wires this build has, in the order xml, geojson, json,
-// bits, protobuf, text, tlv. A build that names no set has all seven
-// (README.md, Wires of a build). A pack on a wire the build lacks is refused
+// bits, protobuf, text, tlv, cbor (0.28), cdr (0.61). A build that names no
+// set has all nine (README.md, Wires of a build). A pack on a wire the build lacks is refused
 // with `unknown-wire`, and its message says this build does not have it.
 std::vector<std::string> built_wires();
 bool wire_built(Wire w);
@@ -363,7 +377,20 @@ struct FieldLine {
     // v0.20, sequential: the innermost `case` or `else` holding the line
     // (index in Pack::seq_cases); -1 outside any.
     int scase = -1;
+    // v0.61, cdr: the type (`locator` holds it as written).
+    CdrType cdr_type = CdrType::None;
+    // v0.62: an `extend` line. It is read as a field into the key
+    // `extend_key(ext_key)`, which no module declares and decode turns into an
+    // entry of `extensions`; it maps no locator for residue and writes nothing.
+    bool extend = false;
+    std::string ext_key;
+    KeyType ext_type = KeyType::String;
+    bool ext_has_unit = false;
+    std::string ext_unit;
 };
+
+// v0.62: the key an `extend` line is read into, which no module can declare.
+inline std::string extend_key(const std::string& ext_key) { return "\x01" + ext_key; }
 
 // `when <locator> <value>` (v0.5), and `const <locator> <value>` (v0.6), which is
 // written as a `when` value is and is never checked on decode.
@@ -387,6 +414,10 @@ struct WhenLine {
     std::size_t line = 0;         // line number in pack.def
     int gate = -1;                // v0.17, a `const` only: the innermost gate block holding it
     std::shared_ptr<FieldLine> part;  // v0.64, a `const ... part` only: the line as decode reads it
+    // v0.61, cdr. A `const`: its type (`locator` holds it as written). A
+    // `when`: the common line it names, from 0 (`locator` holds `<n>`).
+    CdrType cdr_type = CdrType::None;
+    std::size_t cdr_index = 0;
     // v0.20, a `when` only: the values it holds for. bits and the integer form
     // of protobuf: closed ranges, a single value as lo == hi, in line order (the
     // first is `number`). Text wires: the texts, each with a leading `=`
@@ -480,6 +511,15 @@ struct GroupLine {
     std::vector<DefaultLine> defaults;
     std::vector<GroupLine> groups;   // nested
     std::vector<int> gates;          // v0.17: the body's gate blocks, line order (indices in Pack::gates)
+    // v0.61, cdr: `seq` or `array:<n>` (the locator); `cdr_dheader` when the
+    // collection takes a DHEADER under `cdr 2`.
+    bool cdr_array = false;
+    std::uint64_t cdr_n = 0;
+    bool cdr_dheader = false;
+    // v0.62: an `extensions` line, read as a group of the list `extensions`
+    // whose body the engine lays out; decode reads the container itself.
+    bool ext_container = false;
+    std::string ext_path;            // the container's locator as written
 };
 
 // ---- sequential layouts (v0.8): a `bits` pack with `layout sequential` is a
@@ -574,6 +614,7 @@ struct SeqNode {
     Repeat repeat = Repeat::Count;     // group
     bool unit_bits = false;            // length: the block is counted in bits, not bytes
     std::int64_t plus = 0;             // length: `plus <n>`
+    std::uint64_t min = 0;             // length: `min <m>` (0.60), the least extent in its units; 0 when none
     SeqBody inner;                     // if, opt, chain, length, ext, alt: the block; group: one item; choice: its alts
     // v0.19. field: the UPER locator form, with `lb` and `ub` (int:<lb>:<ub>,
     // int:<lb>:, chars and octets with `bounded`; enum: 0 and n - 1). group
@@ -717,8 +758,14 @@ struct Pack {
     // v0.34: the format of each `inner` line, file order (a format named twice
     // is listed twice). Empty for a pack with no `inner` line.
     std::vector<std::string> inner_formats;
+    // v0.62: the pack has an `extend` line, an `extensions` line.
+    bool has_extend = false;
+    bool has_extensions = false;
     bool carrier = false;       // v0.92: the pack has an `inner ... run` line
     bool framing_self = false;  // v0.92: `framing self`
+    // v0.61, the `cdr` wire: `cdr <1 | 2>` and `representation <hex>`.
+    int cdr_version = 0;
+    std::uint16_t cdr_representation = 0;
 };
 
 // Parse the text of a pack.def. `source` names the file in error messages.

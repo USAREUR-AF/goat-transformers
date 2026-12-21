@@ -1,0 +1,9 @@
+{
+  "name": "ubx-aid-var-aid_alm-truncated-is-malformed",
+  "from": "ubx-aid-var",
+  "to": "ubx-aid-var",
+  "input": "b5620b301000b7c7b62b8e1b3b7f8cca991761cd7c",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-0b30-aid_alm.json, written by tools/gen/ubx2pack.py from sample values, without its last byte",
+  "reference": "a frame of aid_alm whose payload length states 16 bytes and which holds 15: the length extent ends beyond the input (engine-spec 0.83, ruling 17)"
+}

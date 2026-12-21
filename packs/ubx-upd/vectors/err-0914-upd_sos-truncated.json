@@ -1,0 +1,9 @@
+{
+  "name": "ubx-upd-upd_sos-truncated-is-malformed",
+  "from": "ubx-upd",
+  "to": "ubx-upd",
+  "input": "b56209140800f8cfa985a67d51",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-0914-upd_sos.json, written by tools/gen/ubx2pack.py from sample values, cut after 7 payload bytes",
+  "reference": "a frame of upd_sos whose payload length states 8 bytes and which holds 7: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

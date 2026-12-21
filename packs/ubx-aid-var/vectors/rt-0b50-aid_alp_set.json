@@ -1,0 +1,11 @@
+{
+  "name": "ubx-aid-var-roundtrip-aid_alp_set",
+  "from": "ubx-aid-var",
+  "to": "ubx-aid-var",
+  "input": "b5620b5004006c58415b",
+  "expect": "b5620b5004006c58415b",
+  "model": {
+    "@kind": "aid_alp_set",
+    "ubxaid.aid_alp_set_alp.#": "2"
+  }
+}

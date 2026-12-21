@@ -182,7 +182,7 @@ error, checked before anything is loaded. Run from `engines/python`, with
 
 ```
 $ ./goat-xf-py.py list-formats --packs ../../packs --packs-only cot-xml,geojson
-cot-xml	0.7.0	xml
+cot-xml	0.8.0	xml
 geojson	0.1.0	geojson
 $ ./goat-xf-py.py convert --from geojson --to cot-xml --packs ../../packs --packs-only cot-xml,geojson --set stale_ms=1614456180000 < feature.json
 <event version="2.0" uid="J-01334" type="a-f-G-U-C" time="2021-02-27T20:00:00Z" start="2021-02-27T20:00:00Z" stale="2021-02-27T20:03:00Z" how="m-g"><point lat="30.0090027" lon="-85.9578182" hae="-42.6" ce="45.3" le="99.5"/><detail><contact callsign="GATOR"/></detail></event>
@@ -196,13 +196,13 @@ of every wire not named, so the reduced package does not carry their code.
 From the repository root:
 
 ```
-python3 -I engines/python/build.py                            # all eight wires
+python3 -I engines/python/build.py                            # all nine wires
 python3 -I engines/python/build.py --wires xml,json,geojson   # only these
 python3 -I engines/python/build.py --wires bits --out /tmp/gx # elsewhere
 ```
 
 `--wires` takes a comma-separated set from `xml`, `geojson`, `json`, `bits`,
-`protobuf`, `text`, `tlv`, `cbor`; without it the build has all eight, as the source
+`protobuf`, `text`, `tlv`, `cbor`, `cdr`; without it the build has all nine, as the source
 tree and `pip install` from the repository have. The build writes
 `<out>/src/goat_transformers/` (put `<out>/src` on the import path) and a
 wheel, `<out>/dist/goat_transformers-<version>-py3-none-any.whl`, for
@@ -219,8 +219,9 @@ copy's `_build.py` names the set; `goat_transformers._build.WIRES` reads it.
 | `text` | `wire_text` |
 | `tlv` | `wire_tlv` |
 | `cbor` | `wire_cbor` (Version 0.28, ruling 38) |
+| `cdr` | `wire_cdr` (Version 0.61, ruling 30); `--wires` names it `cdr` |
 | `json` and `geojson` both | `jsonio`, the JSON reader and writer they share; `geojson` needs nothing of `wire_json` |
-| `bits`, `protobuf`, `tlv` and `cbor` all | `octets`, hex input and the `utf8` and `hex` octet transforms |
+| `bits`, `protobuf`, `tlv`, `cbor` and `cdr` all | `octets`, hex input and the `utf8` and `hex` octet transforms |
 
 Everything else (the pack and module parsers, the transforms, the engine, the
 tool) is in every build. A reduced build behaves for a pack on a wire it has
@@ -240,13 +241,13 @@ Status: Measured. From the repository root:
 python3 -I engines/python/reduced-build-check.py
 ```
 
-It builds the engine with all eight wires and with `xml`, `json` and
+It builds the engine with all nine wires and with `xml`, `json` and
 `geojson`, then, in a fresh interpreter on the reduced package: checks that
 the left-out modules are absent and never imported; loads every model module
 and every pack on the three wires; runs every conversion vector whose `from`
 and `to` packs are on them, and every load vector whose packs name no other
 wire of the specification; loads one pack on `bits` (and one sequential
-`bits` pack), `protobuf`, `text`, `tlv` and `cbor`, each of which must be
+`bits` pack), `protobuf`, `text`, `tlv`, `cbor` and `cdr` (`packs/conformance-cdr`), each of which must be
 `unknown-wire` naming the wire and saying this build does not have it; and
 compares `model_keys` of every loaded format and the capability report of
 every converted pair with the full build. It prints the sizes and exits 1 on
@@ -283,6 +284,23 @@ line of a `switch` key is read back; a line that fails by ruling 26 is
 itself when after it, so a later line's own error comes second
 (`tests/test_parts64.py`). Every vector of `conformance-part-*`,
 `conformance-twolines-*` and load vectors 6400 to 6556 passes.
+
+## Version 0.61: the `cdr` wire
+
+Status: Built. `wire cdr` with `cdr <1 | 2>` and `representation <hex>`
+(`wire_cdr.py`): a pack on `cdr` has its own parser, `parse_cdr_pack_text`,
+since a field line has no locator and its place is its position among the
+lines. Decode reads the 4-byte header, then each line aligned (XCDR 1 or 2),
+counts, DHEADERs under `cdr 2` (ruling 8), and the trailing bytes; every
+structural check runs before any transform (rulings 11 and 25). Encode writes
+`representation` with its byte-order bit, the lines, zero padding to a
+multiple of 4 and `p` (ruling 5). The kind on encode is chosen as on every
+wire: the recorded kind that names the format, else the first whose
+`requires` hold. A key mapped by several lines follows 0.6 and ruling 10 of
+0.7, and a value with no table entry fails the decode (ruling 26 of 0.64).
+`cdr` and `representation` on another wire are `bad-directive` after the
+file. The build switch is `cdr` in `build.py --wires` (ruling 30; "Builds
+with fewer wires" above).
 
 ## Version 0.94: a conversion into a kind holds one of its keys
 
@@ -342,7 +360,7 @@ It loads every pack and model module. One run on 2026-11-27 gave
 | Test file | Covers |
 |---|---|
 | `test_vectors.py` | every conversion vector of every pack (26279, all passed), with its `max_items` and its `model` values read by the grammar of their key's type; every load vector, with `pack` or `packs` (1991, all passed); every capability vector (29, all passed) |
-| `test_malformed.py` | the input of every conversion vector cut and changed (153732 damaged inputs from 26275 vectors over 5164 packs, none raised anything but a named error); rulings 35 to 39; on the `cbor` wire (0.28) random bytes, deep nesting through arrays, maps and tags, huge declared lengths, unending indefinite items and hostile residue on encode |
+| `test_malformed.py` | the input of every conversion vector cut and changed (153732 damaged inputs from 26275 vectors over 5164 packs, none raised anything but a named error); rulings 35 to 39; on the `cbor` wire (0.28) random bytes, deep nesting through arrays, maps and tags, huge declared lengths, unending indefinite items and hostile residue on encode; on the `cdr` wire (0.61) random, changed and truncated input of the three `conformance-cdr*` packs |
 | `test_bits.py`, `test_kinds.py`, `test_rules.py`, `test_groups.py`, `test_seq.py`, `test_rulings08.py`, `test_engine.py` | the bits wire, kinds and the json wire, mapping rules, groups, sequential layouts, rulings 16 to 30 of 0.8, `packs_only`, grammar and residue, the exit status of the tool; the `iso8601_s` transform of Version 0.26 (whole seconds written, milliseconds dropped; valid on `xml`, `geojson`, `json` and `text` only, no parameter, an `int` key only) |
 | `test_whenas30.py` | Version 0.30, what `convert` cannot reach: a kind or item kind recorded on the entity skips the implicit term, writes the held value or the first listed value, and is `transform-encode` for a held value its `when` does not match (ruling 25); a 64-bit label with the top bit set decodes negative and encodes back (ruling 7); `when 8 1 as as` is `bad-directive` (ruling 31) |
 | `test_lookahead33.py` | Version 0.33, what the vectors do not reach: overlapping windows, a written window overwritten without a check and a standing one leaving held bits (ruling 26); a switch on an `as` key a window binds (ruling 22) and on a field a window wrote; a partial window in the `msb`, `lsb` and `msb-lsb` bit orders |

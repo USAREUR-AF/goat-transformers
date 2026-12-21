@@ -16,7 +16,7 @@ var needsWire = map[string]bool{
 	"root": true, "field": true, "when": true, "const": true, "group": true, "end": true,
 	"word_bytes": true, "bit_order": true, "layout": true, "also": true, "pad": true,
 	"align": true, "presence": true, "if": true, "opt": true, "chain": true, "fx": true,
-	"length": true, "inner": true, "framing": true,
+	"length": true, "inner": true, "framing": true, "extend": true, "extensions": true,
 }
 
 // noParamTransforms are the transforms whose name stands alone.
@@ -242,7 +242,8 @@ func (p *Pack) checkGroupLocator(s string, inGroup bool) error {
 
 // checkWhenLine checks the locator form of a when or const line (8).
 func (p *Pack) checkWhenLine(s string, inGroup bool) (ErrorKind, error) {
-	if p.seq {
+	// A cdr `when <n>` and `const <type>` are checked after the file (0.61).
+	if p.seq || p.Wire == WireCDR {
 		return "", nil
 	}
 	// `const .` and `when .` are bad-locator on cbor (0.28 ruling 22).

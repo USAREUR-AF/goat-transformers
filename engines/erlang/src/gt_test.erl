@@ -56,11 +56,13 @@ run(PacksDir, ModelsDir) ->
     NFail = run_named_load(PacksDir, ModelsDir),
     {MPass0, MFail0} = run_malformed(Engine, PacksDir),
     {RPass, RFail} = run_ruling_cases(Engine),
+    {BPass, BFail} = run_cdr_bytes(Engine, PacksDir),
     {UPass0, UFail0} = run_unit_checks(),
     {PPass, PFail} = run_profile_checks(),
     {CostPass, CostFail} = run_cost_check(),
-    {UPass, UFail} = {UPass0 + PPass + CostPass, UFail0 + PFail + CostFail},
-    {MPass, MFail} = {MPass0 + RPass, MFail0 + RFail},
+    {XPass, XFail} = run_ext_encode_checks(Engine),
+    {UPass, UFail} = {UPass0 + PPass + CostPass + XPass, UFail0 + PFail + CostFail + XFail},
+    {MPass, MFail} = {MPass0 + RPass + BPass, MFail0 + RFail + BFail},
     {KPass, KFail} = run_concurrent(PacksDir, ModelsDir),
     io:format("vectors: ~p/~p passed~n", [Pass, Pass + Fail]),
     io:format("load vectors: ~p/~p passed~n", [LPass, LPass + LFail]),
@@ -721,7 +723,7 @@ self_contained(Pack, PackFiles) ->
 %% The input of the first ?PER_PACK conversion vectors of each pack, and of
 %% every vector of the packs `conformance-malformed-*`, `conformance-tlv*`,
 %% `conformance-armor*`, `conformance-sixbit*`, `conformance-uper*` (0.19)
-%% and `conformance-cbor*` (0.28),
+%% `conformance-cbor*` (0.28) and `conformance-cdr*` (0.61),
 %% is cut short at prefixes and has
 %% single bytes replaced, and each result is converted as the vector
 %% converts. A case passes when convert returns bytes or fails with a
@@ -741,7 +743,9 @@ self_contained(Pack, PackFiles) ->
                 %% raised where decode or encode reaches an `inner` line (0.34)
                 'unknown-format', 'bad-directive', 'distribution-violation',
                 %% a run that does not hold one message (0.92)
-                'message-count']).
+                'message-count',
+                %% an entry or container item (0.62)
+                'extension-invalid', 'extension-too-large']).
 
 run_malformed(Engine, PacksDir) ->
     {P, F, _, _} =
@@ -753,7 +757,8 @@ run_malformed(Engine, PacksDir) ->
                                      orelse lists:prefix("conformance-armor", Pack)
                                      orelse lists:prefix("conformance-sixbit", Pack)
                                      orelse lists:prefix("conformance-uper", Pack)
-                                     orelse lists:prefix("conformance-cbor", Pack) of
+                                     orelse lists:prefix("conformance-cbor", Pack)
+                                     orelse lists:prefix("conformance-cdr", Pack) of
                                  true -> malformed_vector(Engine, Pack, File, Index);
                                  false -> {0, 0}
                              end,
@@ -1272,6 +1277,70 @@ cost_tries(Try, Left, Seen) ->
         false -> cost_tries(Try, Left - 1, [{Small, Large} | Seen])
     end.
 
+%% The checks of Encode of 0.62, which no conversion reaches (decode gives
+%% only valid entries): ruling 17 (a field's failure is reported before an
+%% entry's), rulings 5 and 9, the bound of 16, and a valid entry written.
+run_ext_encode_checks(Engine) ->
+    P = <<"conformance-ext-xml-carry">>,
+    Entry = fun(Extra) ->
+                    #{model => maps:merge(#{<<"ext_key">> => <<"a">>, <<"ext_type">> => <<"int">>,
+                                            <<"ext_int">> => 1, <<"ext_source">> => <<"s/1">>,
+                                            <<"ext_producer">> => <<"p@1">>}, Extra),
+                      lists => #{}}
+            end,
+    Ent = fun(Model, Entries) ->
+                  Lists = case Entries of [] -> #{}; _ -> #{<<"extensions">> => Entries} end,
+                  #{model => maps:merge(#{<<"uid">> => <<"c1">>}, Model), lists => Lists,
+                    residue => [], kind => undefined}
+          end,
+    Enc = fun(E) ->
+                  try gt_engine:encode(Engine, P, E) of
+                      Out -> {ok, Out}
+                  catch error:{convert_error, K, _} -> {convert_error, K}
+                  end
+          end,
+    BadField = #{<<"lat">> => <<"not a number">>},
+    BadEntry = Entry(#{<<"ext_type">> => <<"bool">>}),
+    FieldAlone = Enc(Ent(BadField, [])),
+    Cases =
+        [{"17: the field's failure alone is a conversion error other than an entry's",
+          case FieldAlone of
+              {convert_error, K} -> not lists:member(K, ['extension-invalid', 'extension-too-large']);
+              _ -> false
+          end},
+         {"17: a field's failure is reported before an entry's extension-invalid",
+          Enc(Ent(BadField, [BadEntry])) =:= FieldAlone},
+         {"17: a field's failure is reported before an entry's extension-too-large",
+          Enc(Ent(BadField, [Entry(#{}) || _ <- lists:seq(1, 17)])) =:= FieldAlone},
+         {"an entry of a bad ext_type is extension-invalid",
+          Enc(Ent(#{}, [BadEntry])) =:= {convert_error, 'extension-invalid'}},
+         {"5: ext_type naming an absent value key is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_type">> => <<"text">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"5: a second value key is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_text">> => <<"x">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"9: a key other than the eight is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"uid">> => <<"x">>})])) =:= {convert_error, 'extension-invalid'}},
+         {"9: an empty unit is extension-invalid",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => <<>>})])) =:= {convert_error, 'extension-invalid'}},
+         {"a unit of 33 bytes is extension-too-large",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => binary:copy(<<"u">>, 33)})]))
+              =:= {convert_error, 'extension-too-large'}},
+         {"invalid before too-large within one entry",
+          Enc(Ent(#{}, [Entry(#{<<"ext_unit">> => binary:copy(<<"u">>, 33), <<"ext_key">> => <<"A">>})]))
+              =:= {convert_error, 'extension-invalid'}},
+         {"a 17th entry is extension-too-large",
+          Enc(Ent(#{}, [Entry(#{}) || _ <- lists:seq(1, 17)])) =:= {convert_error, 'extension-too-large'}},
+         {"sixteen valid entries are written",
+          case Enc(Ent(#{}, [Entry(#{}) || _ <- lists:seq(1, 16)])) of
+              {ok, Out} -> length(binary:matches(Out, <<"<entry ">>)) =:= 16;
+              _ -> false
+          end}],
+    lists:foldl(fun({_, true}, {Pa, F}) -> {Pa + 1, F};
+                   ({Name, _}, {Pa, F}) ->
+                        io:format("FAIL unit 0.62 encode: ~s~n", [Name]),
+                        {Pa, F + 1}
+                end, {0, 0}, Cases).
+
 run_ruling_cases(Engine) ->
     Packs = gt_engine:packs(Engine),
     lists:foldl(
@@ -1350,7 +1419,7 @@ malformed_case(Engine, From, To, Input, Context) ->
 run_reduced(PacksDir, ModelsDir, Wires0) ->
     Wires = [list_to_binary(W) || W <- Wires0],
     SpecWires = [<<"xml">>, <<"geojson">>, <<"json">>, <<"bits">>, <<"protobuf">>,
-                 <<"text">>, <<"tlv">>, <<"cbor">>],
+                 <<"text">>, <<"tlv">>, <<"cbor">>, <<"cdr">>],
     Models = lists:foldl(fun({_F, Bin}, E) -> gt_engine:load_model(E, Bin) end,
                          gt_engine:new(), gt_engine:model_texts(ModelsDir)),
     {ok, Entries} = file:list_dir(PacksDir),
@@ -1500,3 +1569,69 @@ why(Other) -> io_lib:format("~tp", [Other]).
 %% Long messages are shown from a little before their first difference.
 clip(Bin) when byte_size(Bin) =< 2000 -> Bin;
 clip(Bin) -> <<(binary:part(Bin, 0, 2000))/binary, " ... (", (integer_to_binary(byte_size(Bin)))/binary, " bytes)">>.
+
+%% ---- the `cdr` wire (0.61): cases on the bytes, not the hex text ----
+%% For every vector of the packs `conformance-cdr*` whose input is hex
+%% text: the input cut at every byte length; every byte replaced by each of
+%% 00, 01, 7f, 80 and ff; and 64 inputs of a fixed pseudo-random sequence,
+%% the header of the vector's input followed by 0 to 95 random bytes. Each
+%% is converted as the vector converts, and passes as a malformed case does.
+%% A build without the cdr wire has no such pack loaded and runs no case.
+-if(?W_CDR).
+run_cdr_bytes(Engine, PacksDir) ->
+    lists:foldl(
+      fun({Pack, File}, {P, F}) ->
+              case lists:prefix("conformance-cdr", Pack) of
+                  false -> {P, F};
+                  true ->
+                      {P1, F1} = cdr_bytes_vector(Engine, Pack, File),
+                      {P + P1, F + F1}
+              end
+      end, {0, 0}, vector_files(PacksDir)).
+
+cdr_bytes_vector(Engine, Pack, File) ->
+    try
+        {ok, Bin} = file:read_file(File),
+        Obj = gt_json:parse(Bin),
+        {ok, From} = gt_json:get(Obj, <<"from">>),
+        {ok, To} = gt_json:get(Obj, <<"to">>),
+        {ok, Input} = gt_json:get(Obj, <<"input">>),
+        Packs = gt_engine:packs(Engine),
+        true = maps:is_key(From, Packs) andalso maps:is_key(To, Packs),
+        {From, To, gt_hex:hex_to_bytes(Input)}
+    of
+        {From1, To1, Bytes} ->
+            N = byte_size(Bytes),
+            Cuts = [binary:part(Bytes, 0, L) || L <- lists:seq(0, N - 1)],
+            Subs = [<<B:Pos/binary, V, A/binary>>
+                    || Pos <- lists:seq(0, N - 1), V <- [0, 1, 16#7f, 16#80, 16#ff],
+                       <<B:Pos/binary, Old, A/binary>> <- [Bytes], Old =/= V],
+            Seed = rand:seed_s(exsss, {N, 43, erlang:phash2(File)}),
+            Head = binary:part(Bytes, 0, min(4, N)),
+            {Rand, _} = lists:foldl(
+                          fun(_, {Acc, S0}) ->
+                                  {Len, S1} = rand:uniform_s(96, S0),
+                                  {Rnd, S2} = rand_bytes(Len - 1, S1, []),
+                                  {[<<Head/binary, Rnd/binary>> | Acc], S2}
+                          end, {[], Seed}, lists:seq(1, 64)),
+            Cases = Cuts ++ Subs ++ Rand,
+            Bad = [{C, Why} || C <- Cases,
+                               {error, Why} <- [malformed_case(Engine, From1, To1,
+                                                               gt_hex:bytes_to_hex(C), none)]],
+            case Bad of
+                [] -> {length(Cases), 0};
+                [{C, Why} | _] ->
+                    io:format("FAIL ~s/~s: cdr bytes ~s: ~0P~n",
+                              [Pack, filename:basename(File), gt_hex:bytes_to_hex(C), Why, 12]),
+                    {length(Cases) - length(Bad), length(Bad)}
+            end
+    catch _:_ -> {0, 0}
+    end.
+
+rand_bytes(0, S, Acc) -> {list_to_binary(Acc), S};
+rand_bytes(K, S0, Acc) ->
+    {V, S1} = rand:uniform_s(256, S0),
+    rand_bytes(K - 1, S1, [V - 1 | Acc]).
+-else.
+run_cdr_bytes(_Engine, _PacksDir) -> {0, 0}.
+-endif.

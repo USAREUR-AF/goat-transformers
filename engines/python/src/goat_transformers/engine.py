@@ -6,14 +6,19 @@ import os
 
 from ._build import WIRES as BUILD_WIRES
 from .errors import (
+    ExtensionShadowsKey, ExtensionLimit, DuplicateExtension, ExtensionRead, ExtensionTooLarge, ExtensionInvalid,
     GTError, BadDirective, DistributionRefused, DistributionViolation, DuplicateFormat, DuplicateModule, KeyTypeMismatch,
     MalformedWire, MessageCount,
     ModuleNotUsed, NoKind, TransformDecodeFailure, TransformEncodeFailure, UndeclaredKey, UnknownFormat,
     UnknownModule,
 )
+from . import extensions
 from .licence import Licences, check_profile, rank_name
 from .modeldef import parse_model_text, scan_uses
-from .packdef import CORE, DISTRIBUTIONS, load_pack, parse_pack_text, split_key
+from .packdef import (
+    CORE, DISTRIBUTIONS, EXT_KEYS, EXT_KEY_NAMES, EXT_LIST, EXT_MAX, EXT_VALUE_KEY, load_pack, parse_pack_text,
+    split_key,
+)
 from . import parts
 from .entity import Entity, Item, NoEntry, _build_via, _via_decode, _via_encode, apply_range, failure, via_may_fail
 from .transforms import (
@@ -186,6 +191,72 @@ def _check_unread_numbers(doc, read, fmt):
             raise MalformedWire("number %s is outside the double range" % (node[:40],), format=fmt)
 
 
+def _check_ext_model(core, fmt):
+    """0.62 ruling 1: `core` declares the list `extensions` and the eight keys
+    of an entry with their types; every missing name before any wrong type."""
+    names = [(EXT_LIST, "list")] + list(EXT_KEYS)
+    for name, want in names:
+        if name not in core.keys and name not in core.lists:
+            raise UndeclaredKey("module core declares no %s %r, which 'extend' and 'extensions' need"
+                                % ("list" if want == "list" else "key", name), format=fmt)
+    for name, want in names:
+        have = "list" if name in core.lists else core.keys[name].type
+        if have != want:
+            raise KeyTypeMismatch("core declares %s as %s; 'extend' and 'extensions' need %s" % (name, have, want),
+                                  format=fmt)
+
+
+def _check_ext_lines(pack, core, keyed):
+    """The load kinds of 0.62 after `key-type-mismatch`, each over every line
+    before the next: `extension-shadows-key`, `extension-limit`,
+    `duplicate-extension`, `extension-read`."""
+    fmt = pack.name
+    extends = pack.extends
+    for f, _ in extends:
+        k = f.ext.ext_key
+        if k in core.keys or k in core.lists:
+            raise ExtensionShadowsKey(
+                "ext_key %s is a key of core: map the value with 'field', at line %d" % (k, f.lineno),
+                format=fmt, locator=f.locator,
+            )
+    if extends:
+        if len(extends) > EXT_MAX:
+            raise ExtensionLimit("%d 'extend' lines; a pack has at most %d" % (len(extends), EXT_MAX), format=fmt)
+        longest = max((len(k.name.encode("utf-8")) for k in pack.kinds), default=None)
+        for f, kind in extends:
+            if kind is not None:
+                n = len(kind.name.encode("utf-8")) + 1
+            else:
+                n = 0 if longest is None else longest + 1
+            n += len(fmt.encode("utf-8")) + 1 + len(f.locator.encode("utf-8"))
+            if n > 128:
+                raise ExtensionLimit("the ext_source of the line at %d is %d bytes; at most 128" % (f.lineno, n),
+                                     format=fmt, locator=f.locator)
+        producer = "%s@%s" % (fmt, pack.version)
+        if len(producer.encode("utf-8")) > 64:
+            raise ExtensionLimit("the ext_producer %s is over 64 bytes" % producer, format=fmt)
+        common = set()
+        per_kind = {}
+        for f, kind in extends:
+            k = f.ext.ext_key
+            if kind is None:
+                twice = k in common or any(k in s for s in per_kind.values())
+                common.add(k)
+            else:
+                mine = per_kind.setdefault(id(kind), set())
+                twice = k in common or k in mine
+                mine.add(k)
+            if twice:
+                raise DuplicateExtension("ext_key %s twice among the common lines and one kind, at line %d"
+                                         % (k, f.lineno), format=fmt, locator=f.locator)
+    for key, ref, (m, k) in keyed:
+        if getattr(ref, "ext", None) is not None or m != CORE:
+            continue
+        if k in EXT_KEY_NAMES or k == EXT_LIST:
+            raise ExtensionRead("a line names %s; only 'extend' and 'extensions' touch the entries" % key,
+                                format=fmt, locator=getattr(ref, "locator", None))
+
+
 def _ref_for(pack, first, second):
     """The first of two recorded kinds that names `pack`'s format, or None (0.34, Encode)."""
     if first is not None and first[0] == pack.name:
@@ -302,6 +373,8 @@ class Engine:
                     raise DistributionViolation(
                         "public pack uses %s module %s" % (self.models[m].distribution, m), format=fmt
                     )
+        if pack.extends or pack.ext_container:  # 0.62 ruling 1 (order: ruling 19)
+            _check_ext_model(self.models[CORE], fmt)
         # Every `field` and `group` line of every kind and of every group
         # body, every `requires` key and every `default` key, in line order.
         # `requires` and `default` keys are checked like mapped keys, but have
@@ -426,6 +499,7 @@ class Engine:
             vc.canon = frozenset(canon)
             if vc.what == "case":
                 vc.target.canon = vc.canon
+        _check_ext_lines(pack, self.models[CORE], keyed)  # 0.62: before the `at` checks (ruling 19)
         if pack.late_errors:  # 0.33: the `at` checks run last among the module checks (ruling 25)
             raise pack.late_errors[0]
         kinds = pack.kinds
@@ -648,6 +722,8 @@ class Engine:
         both in the source's order; the grade is `full` when nothing is
         dropped, `none` when nothing carries, else `partial`."""
         theirs = set(self.model_keys(to_fmt))
+        if not self.pack(to_fmt).ext_container:  # 0.62: only an `extensions` line carries the list
+            theirs.discard("extensions[]")
         mine = self.model_keys(from_fmt)
         carried = [k for k in mine if k in theirs]
         dropped = [k for k in mine if k not in theirs]
@@ -741,6 +817,8 @@ class Engine:
         data = self._text(pack, data)
         if pack.seq is not None:
             return wire_seq.decode(pack, data, limit, self, discard, exact)
+        if pack.wire == "cdr":  # 0.61: lines in order, no locator; its own reader (`wire_cdr`)
+            return _CODECS["cdr"].decode(pack, data, limit)
         wire = pack.wire
         codec = _CODECS[wire]
         if wire == "geojson":
@@ -772,6 +850,20 @@ class Engine:
         keep_in_residue = self._decode_scope(
             pack, wire, codec, plan, msg, ent.fields, ent.lists, failures, "", budget, read, discard
         )
+        ext_got = container = None
+        if pack.extends:  # 0.62: the values of the `extend` lines leave the fields
+            fields = ent.fields
+            ext_got = [(f, fields.pop(f.key)) for f in plan.fields if f.ext is not None and f.key in fields]
+        elif pack.ext_container:
+            for g in plan.groups:
+                if g.is_ext:
+                    container = g
+        skip = ()
+        if container is not None and wire == "json":
+            skip = (container.cpath and ".".join(container.cpath),)
+            value = extensions.json_container(msg, container)
+            if value is not None:
+                extensions.json_numbers(value, read)
         if read is not None:
             _check_unread_numbers(msg, read, fmt)
         if exact:  # 0.34, an inner message: ahead of any transform-decode (ruling 17)
@@ -779,8 +871,10 @@ class Engine:
 
         mapped = plan.mapped - keep_in_residue if keep_in_residue else plan.mapped
         res = None
-        if wire == "xml" or wire == "json":
+        if wire == "xml":
             res = codec.residue(pack, msg, mapped)
+        elif wire == "json":
+            res = codec.residue(pack, msg, mapped, skip)
         elif wire == "text" or wire == "tlv":
             res = codec.residue(pack, msg, plan)
         elif wire == "cbor":
@@ -809,6 +903,18 @@ class Engine:
             raise TransformDecodeFailure(
                 "%d field(s) could not be decoded" % len(failures), format=fmt, entity=ent, absent=failures
             )
+        # 0.62: the entries, after every other line of the decode: the
+        # container's items, then the `extend` lines that gave a value
+        entries = None
+        if container is not None:
+            if wire == "xml":
+                entries = extensions.xml_items(pack, msg, container)
+            else:
+                entries = extensions.json_items(pack, msg, container)
+        if ext_got:
+            entries = extensions.extend_entries(pack, kind, ext_got, 0)
+        if entries:
+            ent.lists[EXT_LIST] = entries
         return ent
 
     def _decode_scope(self, pack, wire, codec, plan, ctx, fields, lists, failures, prefix, budget, read=None,
@@ -914,6 +1020,8 @@ class Engine:
         # from the wire is compared before the items are laid out.
         count = getattr(codec, "count", None)
         for g in plan.groups:
+            if g.is_ext:
+                continue  # 0.62: an `extensions` container is read by `_decode_pack`
             free = dropped or (discard and g.list in discard)
             if count is not None and not (free and g.count_loc is None):  # ruling 7 of 0.34: not read from the wire
                 n = count(pack, ctx, g)
@@ -965,6 +1073,10 @@ class Engine:
                 if m in self.models and k in self.models[m].lists:  # ruling 18 of 0.7
                     raise KeyTypeMismatch("context key %s is a list, not a scalar key" % key)
                 raise UndeclaredKey("context key %s is declared by no loaded module" % key)
+            m, k = split_key(key)
+            if m == CORE and k in EXT_KEY_NAMES:  # 0.62
+                raise ExtensionRead("context key %s is a key of an entry; only 'extend' and 'extensions' touch "
+                                    "the entries" % key)
             ok = True
             if isinstance(value, str):
                 try:
@@ -1059,11 +1171,21 @@ class Engine:
     def _encode_pack(self, pack, entity, ref):
         if pack.seq is not None:
             return wire_seq.encode(pack, entity, ref, self).encode("utf-8")
+        if pack.wire == "cdr":  # 0.61: the kind as on every wire (0.5, 0.34), then its own writer (`wire_cdr`)
+            kind = self._select_encode_kind(pack, entity, ref) if pack.kinds else None
+            return _CODECS["cdr"].encode(pack, entity, kind).encode("utf-8")
         wire = pack.wire
         codec = _CODECS[wire]
         kind = self._select_encode_kind(pack, entity, ref) if pack.kinds else None
         plan = pack.plan(kind)
         enc = self._encode_scope(pack, plan, entity.fields, entity.lists)
+        if pack.ext_container:  # 0.62: each entry checked, after every other line (ruling 17)
+            items = entity.lists.get(EXT_LIST)
+            if items:
+                for i, g in plan.igroups:
+                    if g.is_ext:
+                        extensions.check_for_encode(pack, items, g.locator)
+                        enc.groups[i] = [self._encode_scope(pack, g.plan, it.fields, it.lists) for it in items]
         if wire == "bits":
             return codec.write(pack, enc).encode("utf-8")
         if wire == "protobuf":
@@ -1152,6 +1274,8 @@ class Engine:
                 enc.defaulted.discard(i)
                 enc.errors[i] = err  # a block that is not held writes nothing (0.17)
         for i, g in plan.igroups:
+            if g.is_ext:
+                continue  # 0.62: written by `_encode_pack` once every other line is encoded
             items = lists.get(g.list)
             if items is None:
                 continue

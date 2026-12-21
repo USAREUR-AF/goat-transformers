@@ -98,19 +98,17 @@ selects a kind only when it holds them.
 
 ## What is not mapped
 
+The 1 definitions of this class whose payload length is not fixed, and that
+this pack cannot state, are kinds of the sequential pack `ubx-log-var`:
+LOG-STRING SET.
+
 Definitions with no kind:
 
 | Definition | Mode | Identity | Reason |
 |---|---|---|---|
 | LOG-ERASE | SET | 0x21 0x03 | an empty payload: a kind needs at least one field |
-| LOG-STRING | SET | 0x21 0x04 | a group repeated to the end of the payload |
 | LOG-BATCH | POLL | 0x21 0x11 | an empty payload: a kind needs at least one field |
 | LOG-INFO | POLL | 0x21 0x08 | an empty payload: a kind needs at least one field |
-
-1 of them have a variable part the pack cannot state: a group that does not
-end the payload or whose items vary, a group repeated to the end of the
-payload, or text that runs to the end. Stating one needs a group counted by a
-field that is not last, or a trailing field of the remaining length.
 
 - The checksum (see The message), and frames whose payload length is not the
   definition's fixed length: such a frame selects no kind (`no-kind`).
@@ -123,4 +121,8 @@ field that is not last, or a trailing field of the remaining length.
 frame written by a UBX serializer in the generator from sample values; a kind
 with a counted group has one with two items and one with none (`-no-items`).
 
-11 vectors.
+`vectors/err-<class><id>-<kind>-truncated.json`: one frame cut one byte short of
+its last field, its stated payload length unchanged, is `malformed-wire`: the input
+must reach every field (engine-spec 0.5, bits wire).
+
+12 vectors.

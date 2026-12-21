@@ -62,7 +62,7 @@ The methods of `Engine`:
 | `try_capability(from, to)`, `try_model_keys(format)` | the same, `unknown-format` for a format that is not loaded |
 | `key_type(key)` | the declared type of a model key |
 
-A message of a binary wire (`bits`, `protobuf`, `tlv`, `cbor`) is hex text. A decode, a
+A message of a binary wire (`bits`, `protobuf`, `tlv`, `cbor`, `cdr`) is hex text. A decode, a
 context and an encode by hand:
 
 ```rust
@@ -196,6 +196,7 @@ zz-first-by-format	lic-aa	Apache-2.0	open
 | `tests/fuzz.rs` | random, cut and mutated input and hostile shapes for every pack: never a panic, only a named error | 7441424 inputs over 5052 packs and the 25819 conversion vectors that have an `input` |
 | `tests/embed.rs` | packs compiled into the binary with `include_str!` | 1 test |
 | `tests/cbor.rs` | spec 0.28: the `cbor` wire on byte strings built by hand from RFC 8949: heads of every length, the core deterministic encoding (key order, shortest floats), the depth limit, equal keys, UTF-8 across chunks, tags, residue and the `tag` directive | 17 tests |
+| `tests/cdr.rs` | spec 0.61: the `cdr` wire on bytes built by hand from the specification: alignment after the 4-byte header, `int64` on 8 under `cdr 1` and on 4 under `cdr 2`, strings, sequences and arrays with and without a DHEADER, trailing padding and the option byte, the other byte order, kinds by `when <n>`, the item limit, and the load checks (built only with the `cdr` feature) | 11 tests |
 | `tests/uper.rs` | ASN.1 unaligned PER checks derived by hand (spec 0.19) | 9 tests |
 | `tests/parse_once.rs` | spec 0.25, ruling 1: every conversion vector, failing ones included, gives the same output or error on one instance in line order, in reverse order and on four threads at once; the benchmark set and one failing vector of each wire give the same on a new instance; a second load is still a duplicate (the debug build runs the reverse order and the threads on every eighth vector and every failing one, and the new instance for the failing vectors only) | 3 tests |
 | `tests/seconds.rs` | spec 0.26, ruling 1: the transform `iso8601_s` loads on the xml, geojson, json and text wires; it is `bad-directive` on another wire and with a parameter; it gives an integer, so on a key of another type it is `key-type-mismatch`; writing drops the milliseconds and keeps to the years 0001 to 9999 | 5 tests |
@@ -271,8 +272,8 @@ packs the set names.
 
 Spec 0.24 (`spec/engine-spec.md`, Version 0.24) lets the engine be built with
 the codecs of only some wires. Each wire is a Cargo feature of the same name:
-`xml`, `geojson`, `json`, `bits`, `protobuf`, `text`, `tlv`, `cbor` (0.28). The default
-features are all eight, so a build that names no set has every wire. To name
+`xml`, `geojson`, `json`, `bits`, `protobuf`, `text`, `tlv`, `cbor` (0.28), `cdr`
+(0.61). The default features are all nine, so a build that names no set has every wire. To name
 a set, turn the defaults off and list the wires:
 
 ```
@@ -308,7 +309,7 @@ It builds the engine with `xml`, `json` and `geojson` (into
 `tests/vectors.rs`, which loads every pack on those wires and runs every
 conversion, load and capability vector whose packs are on them, and
 `tests/reduced.rs`, which loads one pack of the repository on each of
-`bits`, `protobuf`, `text`, `tlv` and `cbor` and requires `unknown-wire` with the
+`bits`, `protobuf`, `text`, `tlv`, `cbor` and `cdr` and requires `unknown-wire` with the
 wire named in the message. It then builds `goat-xf` both ways and prints the
 sizes. It exits non-zero on any failure. `GOAT_WIRES=<w>,<w>...` checks
 another set. Measured on 2026-11-24 with rustc 1.99.1 on x86_64 Linux:
@@ -318,7 +319,7 @@ another set. Measured on 2026-11-24 with rustc 1.99.1 on x86_64 Linux:
 | conversion vectors | 8519 run, 1 failed (17300 on other wires left out) |
 | load vectors | 402 run, 0 failed (1351 left out) |
 | capability vectors | 16 run, 0 failed (13 left out) |
-| `unknown-wire` loads | 5 of 5: `adsb` (bits), `apollo-ch` (protobuf), `aprs` (text), `conformance-cond-tlv` (tlv), `conformance-cbor` (cbor) |
+| `unknown-wire` loads | 6 of 6: `adsb` (bits), `apollo-ch` (protobuf), `aprs` (text), `conformance-cond-tlv` (tlv), `conformance-cbor` (cbor), `conformance-cdr` (cdr) |
 
 | Release artifact | All eight wires | `xml,json,geojson` |
 |---|---|---|

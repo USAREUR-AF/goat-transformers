@@ -1,0 +1,12 @@
+{
+  "name": "text-value-escapes",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"note\",\"type\":\"text\",\"value\":\"a\\\"b\\\\c\\u0001\",\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "expect": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"note\",\"type\":\"text\",\"value\":\"a\\\"b\\\\c\\u0001\",\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "model": {
+    "extensions[0].ext_text": "a\"b\\c\u0001"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 3: a text value is written as is, escaped as the wire escapes text (0.5 canonical output and ruling 12 of 0.5: `\\u00XX` in lower-case hex)"
+}

@@ -1,0 +1,48 @@
+# Conformance probe pack for `extend` (spec 0.62) on a fixed `bits` layout,
+# most significant bit first, one-byte words. Public. Three kinds; every
+# `extend` line names its transform (the default
+# transforms `int`, `float` and `string` are not transforms of `bits`).
+#
+#   byte  0       message kind: 1 is `a`, 2 is `b`, 3 is `c`
+#   bytes 1-4     lat  sscale:1/10000000, signed
+#   bytes 5-8     lon  sscale:1/10000000, signed
+#   bytes 9-14    by kind
+#     a   9-10    extend temp   float  unit degC  sscale:1/100
+#         11      extend level  int    uint
+#     b   9-12    extend label  text   ascii
+#         13-14   extend temp   float  unit degC  sscale:1/100
+#   bytes 15-16   hae  sscale:1/10, signed; also read by the common
+#                 `extend hae_raw int uint` (both kept)
+#   byte  17      kind c only: extend far  int  unit s  uint
+#
+# A message of kind a or b is 17 bytes; one of kind c is 18, because the bits
+# an `extend` line reads count toward the length (ruling 10 of 0.62). Encode
+# writes no entry, so a round trip writes zero where only `extend` reads.
+# An entry's ext_source is `conformance-ext-bits/<kind>/<locator>`, the
+# common line naming the kind the decode selected (ruling 11), its
+# ext_producer `conformance-ext-bits@0.62.0`. The pack is a source only: its
+# vectors convert to `conformance-ext-xml-carry` and
+# `conformance-ext-json-carry`, which carry the entries, and to
+# `conformance-ext-plain`, which drops them.
+format  conformance-ext-bits
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    bits
+word_bytes 1
+bit_order  msb
+field   lat  0:8:32    sscale:1/10000000
+field   lon  0:40:32   sscale:1/10000000
+field   hae  0:120:16  sscale:1/10
+extend  hae_raw  0:120:16  int  uint
+kind    a
+when    0:0:8  1
+extend  temp   0:72:16   float  unit degC  sscale:1/100
+extend  level  0:88:8    int    uint
+kind    b
+when    0:0:8  2
+extend  label  0:72:32   text   ascii
+extend  temp   0:104:16  float  unit degC  sscale:1/100
+kind    c
+when    0:0:8  3
+extend  far    0:136:8   int    unit s  uint

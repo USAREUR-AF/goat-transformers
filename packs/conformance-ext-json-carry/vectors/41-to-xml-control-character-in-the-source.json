@@ -1,0 +1,9 @@
+{
+  "name": "to-xml-control-character-in-the-source",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-xml-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"text\",\"value\":\"v\",\"unit\":\"m\",\"source\":\"a\\u0001b\",\"producer\":\"p@1\"}]}}",
+  "expect_error": "transform-encode",
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 22: U+0001 in the source of an entry cannot be written on xml"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "ubx-esf-var-esf_meas-truncated-is-malformed",
+  "from": "ubx-esf-var",
+  "to": "ubx-esf-var",
+  "input": "b562100218003ac12807691144b80fc40b26e4c6ee3b0fc40b73e4c6ee",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-1002-esf_meas.json, written by tools/gen/ubx2pack.py from sample values, without its last byte",
+  "reference": "a frame of esf_meas whose payload length states 24 bytes and which holds 23: the length extent ends beyond the input (engine-spec 0.83, ruling 17)"
+}

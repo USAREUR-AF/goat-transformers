@@ -54,6 +54,10 @@ splits the token, encode checks a held whole token against the parts or
 joins the parts; a later line of a key whose table has no entry for its
 value fails the decode on every wire, ruling 26, and a `switch` key's every
 written line is read back, ruling 31),
+reads and writes one value of a final IDL struct in OMG CDR, XCDR version 1
+or 2 (the `cdr` wire, spec Version 0.61: `cdr <1 | 2>`, `representation
+<hex>`, field lines with a type in place of a locator, `group <list> <seq |
+array:<n>>`, kinds chosen by `when <n> <values>` on a common line),
 and converts between formats via the shared model.
 
 ## Build and run the conformance harness
@@ -142,8 +146,9 @@ BENCH_NUMBERS
 ## Builds with fewer wires (spec Version 0.24)
 
 `-Dwires=<wire>,<wire>…` names the wires of the build, any of `xml`,
-`geojson`, `json`, `bits`, `protobuf`, `text`, `tlv` and `cbor` (spec Version
-0.28, ruling 38). With no `-Dwires` the build has all eight. It applies to every step: the harness, `goat-xf`
+`geojson`, `json`, `bits`, `protobuf`, `text`, `tlv`, `cbor` (spec Version
+0.28, ruling 38) and `cdr` (spec Version 0.61, ruling 30). With no `-Dwires`
+the build has all nine. It applies to every step: the harness, `goat-xf`
 (`zig build cli`), the module and its test.
 
 ```
@@ -158,7 +163,7 @@ binary. `bits` takes the sequential layout, six-bit armor and `encoding uper`
 with it (ruling 1d); `geojson` needs nothing of the `json` wire (the JSON
 reader they share is in the build whenever either is). The checks a pack on a
 wire of the build can fail stay whole, so such a pack loads, converts and
-fails exactly as in a build with all eight (ruling 1b).
+fails exactly as in a build with all nine (ruling 1b).
 
 A pack whose `wire` is a wire the build does not have is `unknown-wire` at
 line check 6, with the message `line <n>: wire <w> is a wire of the
@@ -175,10 +180,11 @@ The reduced-build check, from the repository root:
 engines/zig/reduced-check.sh
 ```
 
-builds the engine with all eight wires and with `xml`, `json` and `geojson`
+builds the engine with all nine wires and with `xml`, `json` and `geojson`
 (`-Doptimize=ReleaseSmall`; `OPTIMIZE=` chooses another), runs every vector
 of the packs on those three wires through the reduced harness, loads a pack
-on `bits` (fixed and sequential), `protobuf`, `text`, `tlv` and `cbor`, each of which
+on `bits` (fixed and sequential), `protobuf`, `text`, `tlv`, `cbor` and `cdr`
+(`packs/conformance-cdr`), each of which
 must be `unknown-wire` naming its wire, and prints the sizes of both builds.
 It exits non-zero on any failure. Measured on 2026-11-27 (Zig 0.13.0, x86_64
 Linux, `ReleaseSmall`):
@@ -340,6 +346,12 @@ An input that is not a well-formed message of its wire fails with
   never ends meets the end of the input. Then the outermost tag under `tag
   <n>` and the type of the top item. Output is the core deterministic
   encoding of RFC 8949 4.2.1.
+- `cdr`: the hex text as for `bits`; the 4-byte header is checked before any
+  line is read. Every value, count, string length and DHEADER is read only
+  after its alignment and its size are checked against the bytes left; a
+  count or an array's `n` larger than the bytes left is refused before any
+  memory is taken for its elements, and a string's length is compared with
+  the bytes left before it is read.
 - `bits`, sequential: every read is checked against the end of the input, of
   the stated whole length and of the enclosing `length` extent, with
   arithmetic that cannot wrap.

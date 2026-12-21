@@ -1,0 +1,9 @@
+{
+  "name": "one-byte-below-min",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "01000b0000001100001234ffffff",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: the stated extent is compared with m before any line of the block is read; an extent below m is malformed-wire. Kind a, stated length 11 with 11 bytes present: one below min 12."
+}

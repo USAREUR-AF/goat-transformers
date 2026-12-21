@@ -1,0 +1,24 @@
+{
+  "name": "kind-c-extend-bits-count-toward-the-length",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-bits",
+  "input": "03122dee40cd09bc40000000000000007d05",
+  "expect": "03122dee40cd09bc40000000000000007d00",
+  "model": {
+    "@kind": "c",
+    "extensions.#": "2",
+    "extensions[0].ext_key": "hae_raw",
+    "extensions[0].ext_type": "int",
+    "extensions[0].ext_int": "125",
+    "extensions[0].ext_source": "conformance-ext-bits/c/0:120:16",
+    "extensions[0].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_key": "far",
+    "extensions[1].ext_type": "int",
+    "extensions[1].ext_int": "5",
+    "extensions[1].ext_source": "conformance-ext-bits/c/0:136:8",
+    "extensions[1].ext_producer": "conformance-ext-bits@0.62.0",
+    "extensions[1].ext_unit": "s"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62 ruling 10: byte 17, read only by `extend far`, counts toward the length: a kind c message is 18 bytes and encode writes 18 bytes, byte 17 zero; ruling 11: the common line names kind c"
+}

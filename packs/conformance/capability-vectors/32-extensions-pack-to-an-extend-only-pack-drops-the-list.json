@@ -1,0 +1,16 @@
+{
+  "name": "32-extensions-pack-to-an-extend-only-pack-drops-the-list",
+  "from": "conformance-ext-xml-carry",
+  "to": "conformance-ext-xml",
+  "grade": "partial",
+  "carried": [
+    "uid",
+    "lat",
+    "lon",
+    "hae"
+  ],
+  "dropped": [
+    "extensions[]",
+    "how"
+  ]
+}

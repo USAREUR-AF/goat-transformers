@@ -3,7 +3,7 @@
 #
 #   engines/zig/single-wire-check.sh            (from the repository root)
 #
-# For each of the eight wires:
+# For each of the nine wires:
 #
 # 1. Builds the harness and goat-xf with that wire alone (`-Dwires=<w>`), and
 #    with every wire but it.
@@ -25,7 +25,7 @@ root="$(cd "$here/../.." && pwd)"
 packs="$root/packs"
 optimize="${OPTIMIZE:-ReleaseSmall}"
 jobs="${JOBS:-4}"
-all="xml geojson json bits protobuf text tlv cbor"
+all="xml geojson json bits protobuf text tlv cbor cdr"
 wires="${GOAT_WIRES:-$all}"
 out="$here/zig-out/single-wire"
 

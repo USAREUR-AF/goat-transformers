@@ -1,0 +1,17 @@
+{
+  "name": "byte-block-at-min-after-padding",
+  "from": "conformance-seq-length-min-units",
+  "to": "conformance-seq-length-min-units",
+  "input": "0103112216a002ab9f",
+  "expect": "0103112216a002ab90",
+  "model": {
+    "probe.n": "1",
+    "probe.x": "17",
+    "probe.y": "34",
+    "probe.z": "21",
+    "probe.c1": "171",
+    "probe.w": "9"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, ruling 5: on encode a block counted in bytes is compared with m after its padding to a whole byte; block 3 holds 12 bits (c1, w), padded to 2 bytes, not below min 2. The input's 4 padding bits are 1111: content of the extent no line reads is skipped (0.8 Lengths) and encode writes zero bits, so the last byte 9f is written 90. Layout: n | length 8 bytes plus 1 min 2 (x, y) | length 6 bits min 5 (z) | align 8 | length 8 bytes min 2 (c1 8 bits, w 4 bits)."
+}

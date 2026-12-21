@@ -1,0 +1,9 @@
+{
+  "name": "unread-number-beyond-the-double-range-is-reported-before-entries",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":30.5,\"lon\":-85.5},\"other\":1e999,\"meta\":{\"ext\":[{\"key\":\"a\",\"type\":\"bool\",\"value\":\"v\",\"unit\":\"m\",\"source\":\"s/1\",\"producer\":\"p@1\"}]}}",
+  "expect_error": "malformed-wire",
+  "source": "synthetic",
+  "reference": "spec 0.62, The entries of one decode: entries are checked after the residue; `other` has no canonical text, and the entry type bool is invalid"
+}

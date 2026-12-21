@@ -1,0 +1,12 @@
+{
+  "name": "to-xml-carry-writes-the-entries",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"u1\" note=\"hello\" label=\"L1\" seen=\"2021-02-27T20:00:00.000Z\" n=\"007\" gain=\"-3.50\"><pos lat=\"30.5\" lon=\"-85.5\" alt=\"12.25\"/></msg>",
+  "expect": "<msg id=\"u1\"><pos lat=\"30.5\" lon=\"-85.5\" hae=\"12.25\"/><detail><ext><entry key=\"alt_m\" type=\"float\" value=\"12.25\" unit=\"m\" source=\"conformance-ext-xml/pos/@alt\" producer=\"conformance-ext-xml@0.62.0\"/><entry key=\"note\" type=\"text\" value=\"hello\" source=\"conformance-ext-xml/@note\" producer=\"conformance-ext-xml@0.62.0\"/><entry key=\"label\" type=\"text\" value=\"L1\" source=\"conformance-ext-xml/@label\" producer=\"conformance-ext-xml@0.62.0\"/><entry key=\"seen\" type=\"int\" value=\"1614456000000\" source=\"conformance-ext-xml/@seen\" producer=\"conformance-ext-xml@0.62.0\"/><entry key=\"count\" type=\"int\" value=\"7\" source=\"conformance-ext-xml/@n\" producer=\"conformance-ext-xml@0.62.0\"/><entry key=\"gain\" type=\"float\" value=\"-3.5\" unit=\"dB\" source=\"conformance-ext-xml/@gain\" producer=\"conformance-ext-xml@0.62.0\"/></ext></detail></msg>",
+  "model": {
+    "extensions.#": "6"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extensions`, Encode and rulings 3 and 4; the entries of 01 in line order, attributes key, type, value, unit, source, producer, unit left out when absent; int and float values as the int and float transforms write them (007 is 7, -3.50 is -3.5); the source's residue is not written into another format"
+}

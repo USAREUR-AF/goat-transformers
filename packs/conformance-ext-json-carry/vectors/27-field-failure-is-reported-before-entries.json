@@ -1,0 +1,9 @@
+{
+  "name": "field-failure-is-reported-before-entries",
+  "from": "conformance-ext-json-carry",
+  "to": "conformance-ext-json-carry",
+  "input": "{\"id\":\"j1\",\"pos\":{\"lat\":\"x\",\"lon\":-85.5},\"meta\":{\"ext\":{}}}",
+  "expect_error": "transform-decode",
+  "source": "synthetic",
+  "reference": "spec 0.62, The entries of one decode: entries are checked after every field has been read; a string at a `float` field is transform-decode (0.5) and is reported first"
+}

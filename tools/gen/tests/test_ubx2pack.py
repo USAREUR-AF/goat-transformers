@@ -18,6 +18,7 @@ import support
 
 import json
 import os
+import struct
 import tempfile
 import unittest
 
@@ -164,11 +165,39 @@ class Layout(UbxCase):
 
     def test_what_is_not_built(self):
         for row in (
-                    "| NAV-TEXT | GET | 0x01 0x52 | text that runs to the end of the payload |",
                     "| NAV-MIXED | SET | 0x01 0x50 | the same class, id and payload length as kind `nav_mixed` |",
                     "| NAV-PVT | POLL | 0x01 0x07 | an empty payload: a kind needs at least one field |"):
             self.assertIn(row, self.md)
         self.assertFalse(os.path.exists(os.path.join(self.root, "packs", "ubx-foo")))
+        self.assertNotIn("| NAV-TEXT |", self.md)
+        self.assertIn("The 3 definitions of this class whose payload length is not fixed, and that\n"
+                      "this pack cannot state, are kinds of the sequential pack `ubx-nav-var`:\n"
+                      "NAV-TEXT GET, NAV-REST GET, NAV-MIDCOUNT GET.", self.md)
+
+    def test_variable_definitions_in_a_sequential_pack(self):
+        var = self.text(self.root, "packs", "ubx-nav-var", "pack.def")
+        self.assertIn("layout        sequential\n", var)
+        self.assertIn("when  8  181\nwhen  8  98\nwhen  8  1\n", var)
+        # text to the end of the payload: a rest group of bytes
+        self.assertIn("kind  nav_text\nwhen  8  82\nrequires  ubxnav.nav_text_code\nlength  16  bytes  min  2\n"
+                      "  field  ubxnav.nav_text_code  16  uint\n  group  ubxnav.nav_text_text  rest\n"
+                      "    field  ubxnav.nav_text_text_byte  8  uint\n  end\nend\n", var)
+        # a group repeated to the end, its bit field's unnamed bits a pad
+        self.assertIn("  group  ubxnav.nav_rest_sv  rest\n    field  ubxnav.nav_rest_sv_svid  8  uint\n"
+                      "    field  ubxnav.nav_rest_sv_used  1  uint\n    field  ubxnav.nav_rest_sv_health  2  uint\n"
+                      "    pad  5\n  end\n", var)
+        # a counted group followed by a field: the count field's line is the count
+        self.assertIn("  count  n_numsv  8\n  group  ubxnav.nav_midcount_sv  count @n_numsv\n"
+                      "    field  ubxnav.nav_midcount_sv_svid  8  uint\n  end\n"
+                      "  field  ubxnav.nav_midcount_tail  16  uint\nend\n", var)
+        mod = self.text(self.root, "model", "ubxnav.def")
+        self.assertNotIn("key  nav_midcount_numsv ", mod)
+        vec = json.loads(self.text(self.root, "packs", "ubx-nav-var", "vectors", "rt-0154-nav_midcount.json"))
+        frame = bytes.fromhex(vec["input"])
+        self.assertEqual(struct.unpack("<H", frame[4:6])[0], len(frame) - 6)
+        self.assertEqual(frame[6], 2)                     # the count: two items
+        self.assertEqual(len(frame) - 6, 1 + 2 + 2)       # count, two svId, tail
+        self.assertEqual(vec["model"]["ubxnav.nav_midcount_sv.#"], "2")
 
     def test_a_counted_group_ending_the_payload(self):
         self.assertIn("kind      nav_counted\nwhen      0:24:8 81\nfield     ubxnav.payload_length 0:32:16 uint\n"
@@ -181,6 +210,11 @@ class Layout(UbxCase):
         vdir = os.path.join(self.root, "packs", "ubx-nav", "vectors")
         for name in sorted(os.listdir(vdir)):
             vec = json.loads(self.text(vdir, name))
+            if "expect_error" in vec:
+                with self.assertRaises(gen.CodecError, msg=name) as raised:
+                    gen.decode(pack, bytes.fromhex(vec["input"]))
+                self.assertEqual(str(raised.exception), vec["expect_error"], name)
+                continue
             kind, ent = gen.decode(pack, bytes.fromhex(vec["input"]))
             self.assertEqual(kind, vec["model"]["@kind"], name)
         cross = json.loads(self.text(vdir, "x-01-nav_pvt-to-geojson.json"))
@@ -230,6 +264,21 @@ class Serializer(unittest.TestCase):
         self.assertEqual(gen.scale_of_name("P2_P4"), F(16))
         self.assertIsNone(gen.scale_of_name("U4"))
         self.assertEqual(gen.exact(0.25, "t"), F(1, 4))
+
+
+class RetiredKeys(unittest.TestCase):
+    def test_a_key_the_run_no_longer_declares_stays_declared(self):
+        class Plan:
+            keys = {"m_a": ("int", "M", "GET", "a")}
+            lists = {"m_grp": "the items"}
+        before = "\n".join(['module  ubxm',
+                             'key  m_a  int  -  "field a of GET M"',
+                             'key  m_n  int  -  "field n of GET M"',
+                             'list  m_grp  "the items"'])
+        line = 'key  m_n  int  -  "field n of GET M%s"' % gen.RETIRED
+        self.assertEqual(gen.retired_keys(Plan, before), [line])
+        self.assertEqual(gen.retired_keys(Plan, line), [line])        # a second run keeps it as it is
+        self.assertEqual(gen.retired_keys(Plan, None), [])
 
 
 if __name__ == "__main__":

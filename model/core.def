@@ -2,7 +2,7 @@
 # Keys of this module are written bare in a pack (`lat`); keys of every other
 # module are written `<module>.<key>`. spec/shared-model.md.
 module        core
-version       0.3.0
+version       0.4.0
 distribution  public
 source        "goat-transformers spec/shared-model.md; type and how tokens follow the public Cursor on Target event schema"
 key  uid       string  -      "stable identifier of the entity"
@@ -30,3 +30,14 @@ key  time_text   string  -    "time_ms as the sender wrote it, unparsed, for a c
 key  stale_text  string  -    "stale_ms as the sender wrote it, unparsed"
 key  access    string  -      "the handling value the sender gives the report (CoT event/@access); passed through as text, never chosen by a conversion"
 key  display_name  string  -  "the name the sender shows for the entity where it differs from callsign (CoT detail/uid/@Droid)"
+# Extension entries (spec 0.62, ADR 0007): a value no output writes today,
+# typed and bounded. Only the extend and extensions directives touch them.
+list extensions  "entries for values the model has no key for yet; one item per entry"
+key  ext_key       string  -   "the entry's name, [a-z][a-z0-9_]*, at most 48 bytes"
+key  ext_type      string  -   "which value key holds the value: text, int or float"
+key  ext_text      string  -   "the value when ext_type is text, at most 256 bytes"
+key  ext_int       int     -   "the value when ext_type is int"
+key  ext_float     float   -   "the value when ext_type is float"
+key  ext_unit      string  -   "the value's unit, at most 32 bytes; absent when it has none"
+key  ext_source    string  -   "where the value was read: <format>/<kind>/<locator>, at most 128 bytes"
+key  ext_producer  string  -   "the pack that wrote the entry: <format>@<version>, at most 64 bytes"

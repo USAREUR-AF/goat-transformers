@@ -1,0 +1,19 @@
+{
+  "name": "three-items-roundtrip",
+  "from": "conformance-seq-length-min",
+  "to": "conformance-seq-length-min",
+  "input": "01000f0000001100001234ffffffff0708ff",
+  "expect": "01000f0000001100001234ffffffff0708ff",
+  "model": {
+    "@kind": "a",
+    "probe.x": "17",
+    "probe.y": "4660",
+    "probe.z": "4294967295",
+    "probe.nums.#": "3",
+    "probe.nums[0].probe.val": "7",
+    "probe.nums[1].probe.val": "8",
+    "probe.nums[2].probe.val": "255"
+  },
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode (an extent of m or more is read as 0.8 states); Version 0.21, a list to the end of its extent. Stated length 15 = 12 bytes of fields and three items."
+}

@@ -76,7 +76,7 @@ def scalar_text(value, fmt=None):
     return None
 
 
-def residue(pack, doc, mapped):
+def residue(pack, doc, mapped, skip=()):
     """-> {path: canonical JSON text} of the unmapped scalar members, in input order."""
     out = {}
 
@@ -85,6 +85,8 @@ def residue(pack, doc, mapped):
             if "." in name:
                 continue
             path = prefix + name
+            if path in skip:
+                continue  # 0.62: an `extensions` container is not residue
             if isinstance(value, dict):
                 walk(value, path + ".")
                 continue

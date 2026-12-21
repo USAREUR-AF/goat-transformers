@@ -73,7 +73,9 @@ class TestParts(unittest.TestCase):
         for body in ("wire bits\nlayout sequential\nfield m.n 8 uint unlisted\n",
                      "wire bits\nlayout sequential\nconst 8 part:-:0 c\n",
                      "wire bits\nword_bytes 1\nconst 0:0:8 part:-:0 c\n", "wire cbor\nconst a part:-:0 c\n",
-                     "wire protobuf\nconst 1 part:-:0 c\n", "wire tlv\nconst 5 part:-:0 c\n"):
+                     "wire protobuf\nconst 1 part:-:0 c\n", "wire tlv\nconst 5 part:-:0 c\n",
+                     "wire cdr\ncdr 1\nrepresentation 0000\nfield m.n uint8 unlisted\n",
+                     "wire cdr\ncdr 1\nrepresentation 0000\nconst uint8 part:-:0 c\n"):
             with self.assertRaises(BadDirective):
                 engine(body)
             with self.assertRaises(GTError) as e:

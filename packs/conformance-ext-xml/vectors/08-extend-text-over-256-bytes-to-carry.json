@@ -1,0 +1,9 @@
+{
+  "name": "extend-text-over-256-bytes-to-carry",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml-carry",
+  "input": "<msg id=\"u8\" note=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"><pos lat=\"1.5\" lon=\"2.5\"/></msg>",
+  "expect_error": "extension-too-large",
+  "source": "synthetic",
+  "reference": "spec 0.62, Model additions (ext_text at most 256 bytes) and Encode (an entry is checked by the rules of Decode before it is written: extension-too-large); The entries of one decode"
+}

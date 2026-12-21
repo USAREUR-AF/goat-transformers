@@ -256,12 +256,17 @@ func (x *xmlReader) element(depth int) (*xnode, bool) {
 		c := x.s[x.i]
 		switch {
 		case c == '&':
+			from := n.text.Len()
 			if !x.reference(&n.text) {
 				return nil, false
 			}
+			n.markStray(from)
 		case c != '<':
 			n.text.WriteByte(c)
 			x.i++
+			if !isXMLSpace(c) {
+				n.markStray(n.text.Len() - 1)
+			}
 		case x.has("</"):
 			x.i += 2
 			end := x.name()
@@ -278,7 +283,9 @@ func (x *xmlReader) element(depth int) (*xnode, bool) {
 			if j < 0 {
 				return nil, x.fail("a CDATA section has no end")
 			}
+			from := n.text.Len()
 			n.text.WriteString(x.s[x.i : x.i+j])
+			n.markStray(from)
 			x.i += j + 3
 		default:
 			if read, ok := x.misc(); read {
@@ -348,4 +355,18 @@ func parseXML(format string, b []byte) (*xnode, error) {
 		return nil, bad("the input holds no element")
 	}
 	return root, nil
+}
+
+// markStray records that the text from byte from on holds a character other
+// than whitespace, if it does, before the next child element.
+func (n *xnode) markStray(from int) {
+	t := n.text.String()[from:]
+	for i := 0; i < len(t); i++ {
+		if !isXMLSpace(t[i]) {
+			if k := len(n.children); len(n.stray) == 0 || n.stray[len(n.stray)-1] != k {
+				n.stray = append(n.stray, k)
+			}
+			return
+		}
+	}
 }

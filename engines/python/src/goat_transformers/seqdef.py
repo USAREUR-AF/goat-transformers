@@ -45,7 +45,8 @@ class Node:
               messages, `withs`: the entries the `with` options in reach name (0.92, ruling 9)
     chain     `parts`: the lines between `fx` lines; `ends_fx`: the last line is `fx`
     length    `length`, `unit` ("bytes" | "bits"), `plus`, `body`; `length @<name> units <u>` (0.83):
-              `length` None, `count_node`, the `count` line, and `size`, the bits of one unit
+              `length` None, `count_node`, the `count` line, and `size`, the bits of one unit; `least`: the
+              `min <m>` of the line in its units, 0 without one (0.60)
     whole     `length`, `plus`
     ext       `body` (0.19)
     choice    `n`, `ext`, `alts`: the `alt` nodes in line order, `index`: alt index -> node (0.19)
@@ -65,7 +66,7 @@ class Node:
                  "scope", "parts", "ends_fx", "unit", "plus", "locator", "uper", "n", "ext", "alts", "index",
                  "lb", "ub", "key", "cases", "other", "key_type", "ranges", "named_static", "chain", "key_lines",
                  "count_node", "count_nodes", "tail_rest", "until", "as_key", "at", "partial", "as_optional",
-                 "reach", "size", "run", "withs")
+                 "reach", "size", "run", "withs", "least")
 
     is_field = False
     is_const = False
@@ -85,6 +86,7 @@ class Node:
         self.as_optional = False
         self.at = None
         self.size = None
+        self.least = 0
         for k, v in kw.items():
             setattr(self, k, v)
 
@@ -1009,6 +1011,8 @@ def parse_seq_pack_text(text, *, source="pack.def"):
         where = "%s:%d" % (source, lineno)
         prev_field, last_field = last_field, None
         try:
+            if kw == "extend":  # 0.62: not in a sequential layout
+                raise bad("'extend' in a sequential layout", lineno, args[1])
             if wired is None and kw in NEEDS_WIRE and kw != "layout":
                 wired = kw
             if stack and stack[-1].what == "switch" and kw not in ("case", "else", "end"):  # ruling 20 of 0.20
@@ -1077,6 +1081,8 @@ def parse_seq_pack_text(text, *, source="pack.def"):
                     ch.index[i] = alt
                 fr.nodes = alt.body
                 fr.presences = {}  # each `alt` is a block of its own for presence names (ruling 21 of 0.19)
+            elif kw == "cdr" or kw == "representation":  # ruling 10 of 0.61
+                text_dirs.append((lineno, bad("%r is a directive of the cdr wire" % kw, lineno, kw)))
             elif kw == "word_bytes":
                 deferred.append((lineno, bad("'word_bytes' is not used in a sequential pack", lineno, "word_bytes")))
             elif kw == "root":
@@ -1349,8 +1355,9 @@ def parse_seq_pack_text(text, *, source="pack.def"):
                 unit = None
                 plus = None
                 whole = False
+                least = None  # `min <m>` (0.60)
                 i = 1
-                while i < len(args):
+                while i < len(args):  # the words in any order, each at most once (ruling 1 of 0.60)
                     opt = args[i]
                     if opt in ("bytes", "bits") and unit is None:
                         unit = opt
@@ -1362,10 +1369,25 @@ def parse_seq_pack_text(text, *, source="pack.def"):
                             plus = read_int_text(args[i])  # integer text (ruling 2c of 0.11)
                         except ValueError:
                             raise bad("'plus' takes an integer, got %r" % args[i], lineno, args[0])
+                    elif opt == "min" and least is None:
+                        if i + 1 >= len(args):
+                            raise bad("'min' takes an unsigned decimal integer", lineno, args[0])
+                        i += 1
+                        try:
+                            least = read_uint_text(args[i])  # an unsigned decimal integer (ruling 2 of 0.11)
+                        except ValueError:
+                            raise bad("'min' takes an unsigned decimal integer, got %r" % args[i], lineno, args[0])
                     else:
-                        raise bad("a 'length' line is: length <len> [bytes|bits] [plus <n>] [whole]; got %r" % opt,
-                                  lineno, args[0])
+                        raise bad("a 'length' line is: length <len> [bytes|bits] [plus <n>] [whole] [min <m>]; "
+                                  "got %r" % opt, lineno, args[0])
                     i += 1
+                if least is not None:
+                    if whole:  # 0.60 Load errors
+                        raise bad("'min' is not taken with 'whole'", lineno, args[0])
+                    largest = (1 << length) - 1 - (plus or 0)
+                    if least > largest:  # 0.60 Load errors: 2^len - 1 - n
+                        raise bad("'min %d' is above the largest extent the length can state, %d" % (least, largest),
+                                  lineno, args[0])
                 if whole:
                     if unit == "bits":  # ruling 8 of 0.8
                         raise bad("'length ... bits whole': the whole message is counted in bytes", lineno, args[0])
@@ -1374,7 +1396,7 @@ def parse_seq_pack_text(text, *, source="pack.def"):
                     wholes.append(nd)
                 else:
                     nd = Node(T_LENGTH, lineno, length=length, unit=unit or "bytes", plus=plus or 0, body=[],
-                              locator=args[0])
+                              locator=args[0], least=least or 0)
                     target(body).append(nd)
                     stack.append(_Frame("length", nd, nd.body, lineno))
             elif kw == "group":

@@ -9,10 +9,11 @@
 -export([parse/1, serialize/1, name/1, attrs/1,
          new/1, get_attr/2, get_text/1, find_child/2,
          children/2, set_attr/3, set_text/3, add_root_attr/3, append_children/3,
-         ensure/2]).
+         ensure/2, text_position/2]).
 
 %% Elements nest at most this deep; the root element is level 1.
 -define(MAX_DEPTH, 64).
+-define(TEXT_POS, {gt_xml, text_pos}).
 
 -define(WS(C), (C =:= $\s orelse C =:= $\t orelse C =:= $\r orelse C =:= $\n)).
 
@@ -126,7 +127,7 @@ parse_content(Bin, Name, Attrs, ChAcc, TxtAcc, Level) ->
             parse_content(skip_until(R, <<"-->">>), Name, Attrs, ChAcc, TxtAcc, Level);
         <<"<![CDATA[", R/binary>> ->
             {Raw, R1} = split_at(R, <<"]]>">>, unterminated_cdata),
-            parse_content(R1, Name, Attrs, ChAcc, [{raw, Raw} | TxtAcc], Level);
+            parse_content(R1, Name, Attrs, ChAcc, [at(ChAcc, {raw, Raw}) | TxtAcc], Level);
         <<"<?", R/binary>> ->
             parse_content(skip_until(R, <<"?>">>), Name, Attrs, ChAcc, TxtAcc, Level);
         <<"<", _/binary>> ->
@@ -136,7 +137,7 @@ parse_content(Bin, Name, Attrs, ChAcc, TxtAcc, Level) ->
             case binary:match(Bin, <<"<">>) of
                 {Pos, 1} ->
                     <<Chunk:Pos/binary, R/binary>> = Bin,
-                    parse_content(R, Name, Attrs, ChAcc, [Chunk | TxtAcc], Level);
+                    parse_content(R, Name, Attrs, ChAcc, [at(ChAcc, Chunk) | TxtAcc], Level);
                 nomatch -> bad(unterminated_element)
             end
     end.
@@ -146,13 +147,52 @@ parse_content(Bin, Name, Attrs, ChAcc, TxtAcc, Level) ->
 %% has none (ruling 1m of 0.11).
 text([]) -> undefined;
 text(Acc) ->
-    S = iolist_to_binary([case P of
-                              {raw, Raw} -> Raw;
-                              _ -> decode_entities(P)
-                          end || P <- lists:reverse(Acc)]),
-    case S of
-        <<>> -> undefined;
+    Runs = [{N, chunk_text(P)} || {at, N, P} <- [as_at(P) || P <- lists:reverse(Acc)]],
+    S = iolist_to_binary([T || {_, T} <- Runs]),
+    case {S, get(?TEXT_POS)} of
+        {<<>>, _} -> undefined;
+        {_, true} -> {text_at, S, [N || {N, T} <- Runs, not all_ws(T)]};
         _ -> S
+    end.
+
+chunk_text({raw, Raw}) -> Raw;
+chunk_text(P) -> decode_entities(P).
+
+%% Only text_position/2 records where each character-data run stands: the
+%% number of child elements before it.
+at(ChAcc, P) ->
+    case get(?TEXT_POS) of
+        true -> {at, length(ChAcc), P};
+        _ -> P
+    end.
+
+as_at({at, _, _} = A) -> A;
+as_at(P) -> {at, 0, P}.
+
+all_ws(T) -> lists:all(fun(C) -> ?WS(C) end, binary_to_list(T)).
+
+%% Where the first run of text that is not whitespace alone stands among the
+%% child elements of the element at Path (child names, each the first of its
+%% name) in the document Bin: the number of child elements before it, or
+%% none (ruling 15 of 0.62). The document is read again with the positions
+%% recorded; parse/1 does not keep them.
+text_position(Bin, Path) ->
+    put(?TEXT_POS, true),
+    try parse(Bin) of
+        Root ->
+            case pos_navigate(Root, Path) of
+                {element, _, _, _, {text_at, _, [N | _]}} -> N;
+                _ -> none
+            end
+    after
+        erase(?TEXT_POS)
+    end.
+
+pos_navigate(E, []) -> E;
+pos_navigate(E, [H | T]) ->
+    case find_child(E, H) of
+        {ok, C} -> pos_navigate(C, T);
+        absent -> none
     end.
 
 %% A name runs to whitespace, `/`, `>` or `=`; it has at least one byte and

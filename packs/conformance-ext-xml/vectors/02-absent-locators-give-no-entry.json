@@ -1,0 +1,13 @@
+{
+  "name": "absent-locators-give-no-entry",
+  "from": "conformance-ext-xml",
+  "to": "conformance-ext-xml",
+  "input": "<msg id=\"u2\"><pos lat=\"1.5\" lon=\"2.5\"/></msg>",
+  "expect": "<msg id=\"u2\"><pos lat=\"1.5\" lon=\"2.5\"/></msg>",
+  "model": {
+    "uid": "u2",
+    "extensions.#": "absent"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend`, Absent: a locator absent on the wire gives no entry; Model additions: an entity with no entries has no `extensions` list"
+}

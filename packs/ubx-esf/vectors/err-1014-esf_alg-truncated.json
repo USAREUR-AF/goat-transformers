@@ -1,0 +1,9 @@
+{
+  "name": "ubx-esf-esf_alg-truncated-is-malformed",
+  "from": "ubx-esf",
+  "to": "ubx-esf",
+  "input": "b56210141000f8550109cf0a02d9b0f4232587c85e",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-1014-esf_alg.json, written by tools/gen/ubx2pack.py from sample values, cut after 15 payload bytes",
+  "reference": "a frame of esf_alg whose payload length states 16 bytes and which holds 15: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

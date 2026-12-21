@@ -1,0 +1,9 @@
+{
+  "name": "block-3-below-min",
+  "from": "conformance-seq-length-min-units",
+  "to": "conformance-seq-length-min-units",
+  "input": "0103112216a001ab",
+  "expect_error": "malformed-wire",
+  "source": "constructed",
+  "reference": "spec/engine-spec.md Version 0.60, Decode: block 3 stated 1 byte, below min 2: malformed-wire. Without min c1 would be read and w absent (0.8 ruling 7). Layout: n | length 8 bytes plus 1 min 2 (x, y) | length 6 bits min 5 (z) | align 8 | length 8 bytes min 2 (c1 8 bits, w 4 bits)."
+}

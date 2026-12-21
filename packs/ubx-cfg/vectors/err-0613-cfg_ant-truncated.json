@@ -1,0 +1,9 @@
+{
+  "name": "ubx-cfg-cfg_ant-truncated-is-malformed",
+  "from": "ubx-cfg",
+  "to": "ubx-cfg",
+  "input": "b5620613040015007c",
+  "expect_error": "malformed-wire",
+  "source": "synthetic: the input of vectors/rt-0613-cfg_ant.json, written by tools/gen/ubx2pack.py from sample values, cut after 3 payload bytes",
+  "reference": "a frame of cfg_ant whose payload length states 4 bytes and which holds 3: its last field lies beyond the input (engine-spec 0.5, bits wire)"
+}

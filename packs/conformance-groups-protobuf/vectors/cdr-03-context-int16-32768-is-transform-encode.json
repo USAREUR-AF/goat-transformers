@@ -1,0 +1,12 @@
+{
+  "name": "cdr-03-context-int16-32768-is-transform-encode",
+  "from": "conformance-groups-protobuf",
+  "to": "conformance-cdr",
+  "input": "0a0275313d0000c03f3d000080be",
+  "expect_error": "transform-encode",
+  "context": {
+    "probe.n": "32768"
+  },
+  "source": "constructed",
+  "reference": "0.61 ruling 7: int16 takes -32768 to 32767"
+}

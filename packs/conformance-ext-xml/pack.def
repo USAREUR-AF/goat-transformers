@@ -1,0 +1,35 @@
+# Conformance probe pack for `extend` (spec 0.62) on the `xml` wire. Public.
+# No kinds. Four `field` lines and seven `extend` lines:
+#
+#   @id            uid            field
+#   pos/@lat, @lon lat, lon       field
+#   pos/@alt       hae            field; also read by `extend alt_m` (both kept)
+#   @note          note   text    default transform `string`, no unit
+#   @label         label  text    explicit `string`
+#   @seen          seen   int     explicit `iso8601_ms`, which yields int
+#   @n             count  int     default transform `int`, no unit
+#   @gain          gain   float   unit dB, explicit `float`
+#   @spare         spare  int     unit s; absent from every input: no entry
+#
+# The root attributes an `extend` line reads and no `field` maps stay residue,
+# so a same-format round trip writes them back unchanged. An entry's
+# ext_source is `conformance-ext-xml/<locator>` (no kinds) and its
+# ext_producer `conformance-ext-xml@0.62.0`. The pack has no `extensions` line
+# (ruling 2 of 0.62): `convert` to this pack drops the entries.
+format  conformance-ext-xml
+version 0.62.0
+distribution public
+source  "goat-transformers spec/engine-spec.md (synthetic probe format, no external standard)"
+wire    xml
+root    msg
+field   uid    @id       string
+field   lat    pos/@lat  float
+field   lon    pos/@lon  float
+field   hae    pos/@alt  float
+extend  alt_m  pos/@alt  float  unit m
+extend  note   @note     text
+extend  label  @label    text   string
+extend  seen   @seen     int    iso8601_ms
+extend  count  @n        int
+extend  gain   @gain     float  unit dB  float
+extend  spare  @spare    int    unit s

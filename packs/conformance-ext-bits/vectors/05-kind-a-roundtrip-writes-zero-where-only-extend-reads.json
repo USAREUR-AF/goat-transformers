@@ -1,0 +1,13 @@
+{
+  "name": "kind-a-roundtrip-writes-zero-where-only-extend-reads",
+  "from": "conformance-ext-bits",
+  "to": "conformance-ext-bits",
+  "input": "01122dee40cd09bc4008662a000000007d",
+  "expect": "01122dee40cd09bc40000000000000007d",
+  "model": {
+    "@kind": "a",
+    "extensions.#": "3"
+  },
+  "source": "synthetic",
+  "reference": "spec 0.62, `extend`, Encode: extend writes nothing; ruling 10: encode writes a message of the length the lines reach, with the bits no line writes zero; the kind is kept (same format) and its `when` value 1 written (0.5)"
+}
